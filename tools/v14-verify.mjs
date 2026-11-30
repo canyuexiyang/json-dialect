@@ -533,6 +533,33 @@ for (const width of WIDTHS) {
       { lockState, unlockState },
     );
 
+    // ── v1.8.2 / 下载图标必须是 DSH 官方实心图标，不是线性倒三角 ──
+    const downloadIcon = await page.evaluate(() => {
+      const svg = document.querySelector('#btnDownload .ico');
+      if (!svg) return { present: false };
+      const path = svg.querySelector('path');
+      const cs = getComputedStyle(svg);
+      const r = svg.getBoundingClientRect();
+      return {
+        present: true,
+        fill: cs.fill,
+        stroke: cs.stroke,
+        d: path?.getAttribute('d') ?? '',
+        w: Math.round(r.width),
+        h: Math.round(r.height),
+      };
+    });
+    check(
+      'v1.8.2/360px 下载按钮使用 DSH 实心下载图标（非倒三角）',
+      downloadIcon.present &&
+        downloadIcon.fill !== 'none' &&
+        downloadIcon.stroke === 'none' &&
+        downloadIcon.d.startsWith('M15.3695') &&
+        downloadIcon.w === 14 &&
+        downloadIcon.h === 14,
+      downloadIcon,
+    );
+
     // ── v1.8 / 侧边栏更多菜单：默认收拢，打开后不越界，chip 也能开 ──
     const menuProbe = await page.evaluate(() => {
       const trigger = document.getElementById('moreActions');

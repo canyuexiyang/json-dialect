@@ -100,6 +100,17 @@ describe('v1.8.0 / 官方令牌与源码契约', () => {
     }
   });
 
+  it('v1.8.2：下载按钮使用 DSH 官方实心下载图标，而不是线性倒三角', () => {
+    const shell = source('src/ui/shell.ts');
+    const css = code('src/ui/styles.css');
+    expect(shell).toContain('M15.3695 11.411');
+    expect(shell).toContain("ico('download', 'ico ico--fill')");
+    expect(css).toMatch(/\.ico\s*\{[^}]*fill:\s*none/s);
+    expect(css).toMatch(/\.ico\s*\{[^}]*stroke:\s*currentColor/s);
+    expect(css).toMatch(/\.ico--fill\s*\{[^}]*fill:\s*currentColor/s);
+    expect(css).toMatch(/\.ico--fill\s*\{[^}]*stroke:\s*none/s);
+  });
+
   it('v1.8.1：空态提示层必须点穿，只有示例按钮接收事件', () => {
     const css = code('src/ui/styles.css');
     expect(css).toMatch(/\.emptyhints\s*\{[^}]*pointer-events:\s*none/s);

@@ -378,6 +378,29 @@ body {
   background: var(--dsw-alias-sel-bg);
 }
 
+/* ---- 图标 ---------------------------------------------------------------
+   v1.8.2 修复：v1.8 重写时漏掉 .ico 基础规则，线性图标的开放路径被浏览器
+   按默认 fill:black 填充，下载图标看起来就像一个倒三角。
+   所有线性图标统一 stroke:currentColor / fill:none；官方实心下载图标用
+   .ico--fill 覆盖。 */
+.ico {
+  flex: none;
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  vertical-align: -2px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ico--fill {
+  fill: currentColor;
+  stroke: none;
+}
+
 /* DSH 滚动条：5px 可见、透明轨道 */
 ::-webkit-scrollbar {
   width: 10px;
