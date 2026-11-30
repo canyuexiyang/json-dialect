@@ -51,6 +51,8 @@ export interface DomRefs {
   modeChip?: HTMLButtonElement;
   /** v1.8：格式化 tab 的「输出 · 标准 JSON」提示 */
   targetHint?: HTMLElement;
+  /** v1.8.1：手动锁定来源后隐藏「自动识别」徽章，避免两个状态并存 */
+  autoBadge?: HTMLElement;
   /** v1.8：下载按钮内的文字节点（保留图标，不再被 textContent 清掉） */
   downloadLabel?: HTMLElement;
   /** v1.8：复制按钮内的文字节点（保留图标） */
@@ -600,6 +602,8 @@ export class AppController {
       const v = this.dom.escapeStyleSelect!.value;
       if (isEscapeStyle(v)) this.escapeStyle = v;
       void this.persist();
+      // v1.8.1：风格变化也要刷新状态行的模式 chip（原先只在切 tab 时刷新）
+      this.syncModeMeta();
       this.run(this.in.getDoc());
     });
 
@@ -625,6 +629,29 @@ export class AppController {
         const ex = EXAMPLE_INPUTS[btn.dataset.example as keyof typeof EXAMPLE_INPUTS];
         if (ex) this.setInput(ex);
       });
+    });
+
+    // v1.8.1：空态提示层不得拦截编辑器。CSS 用 pointer-events:none 点穿；
+    // 首次点进/聚焦输入区时收起提示，让光标立即可见（点「示例」按钮不触发这里）。
+    this.dom.editorIn.addEventListener('pointerdown', () => {
+      if (this.in.getDoc().trim() === '' && this.dom.emptyHints) this.dom.emptyHints.hidden = true;
+    });
+    this.dom.editorIn.addEventListener('focusin', () => {
+      if (this.in.getDoc().trim() === '' && this.dom.emptyHints) this.dom.emptyHints.hidden = true;
+    });
+
+    // v1.8.1：面板刚打开时焦点可能不在编辑器里，直接按 Ctrl/Cmd+V 会落空。
+    // 空输入且焦点不在任何可编辑控件时，把剪贴板文本交给工具；非空输入不抢，
+    // 避免在用户浏览/选择时静默替换已有内容。粘贴后聚焦输入区，便于继续修改。
+    document.addEventListener('paste', (e) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('.cm-editor, input, textarea, select, [contenteditable="true"]')) return;
+      if (this.in.getDoc().trim() !== '') return;
+      const text = e.clipboardData?.getData('text/plain') ?? '';
+      if (!text) return;
+      e.preventDefault();
+      this.setInput(text);
+      this.in.view.focus();
     });
 
     // v1.5 / D26：清空输入
@@ -1478,6 +1505,7 @@ export class AppController {
     this.locked = v;
     this.dom.lockBadge.hidden = v === null;
     this.dom.resetAuto.hidden = v === null;
+    if (this.dom.autoBadge) this.dom.autoBadge.hidden = v !== null;
     if (!this.dom.fmtLabel.hidden) {
       this.dom.fmtLabel.classList.toggle('is-locked', v !== null);
       this.dom.fmtLabel.classList.remove('is-idle');
@@ -1959,6 +1987,8 @@ export class AppController {
    */
   private setStatus(msg: string, kind: 'info' | 'error' = 'info'): void {
     this.dom.statusMsg.textContent = msg;
+    // 320px 下长错误会被省略号截断；title 让悬停仍能读到完整文案。
+    this.dom.statusMsg.title = msg;
     this.dom.statusMsg.classList.toggle('statusmsg--error', kind === 'error');
 
     const led = this.dom.statusLed;
@@ -1982,8 +2012,23 @@ export class AppController {
     this.clearOversizeHint();
     this.clearPath();
     // v1.5 / D12：空态给一键示例，并撤掉判定条上误导性的「标准 JSON」默认值
-    if (this.dom.emptyHints) this.dom.emptyHints.hidden = false;
-    if (this.dom.emptyOut) this.dom.emptyOut.hidden = false;
+    if (this.dom.emptyHints) {
+      // v1.8.1：转义是纯文本通道，提示文案不能继续写「自动识别方言」
+      const title = this.dom.emptyHints.querySelector<HTMLElement>('.emptyhints__title');
+      const text = this.dom.emptyHints.querySelector<HTMLElement>('.emptyhints__text');
+      if (title) title.textContent = this.tab === 'escape' ? '粘贴任意文本，按当前方向处理' : '粘贴内容，自动识别方言';
+      if (text) {
+        text.innerHTML = this.tab === 'escape'
+          ? '转义是纯文本通道：不解析结构，也不会自动识别方言。'
+          : 'JSON · Python 字面量 · Java 转义串 · Map.toString()<br />识别后按同一套规则格式化或转换';
+      }
+      this.dom.emptyHints.hidden = false;
+    }
+    if (this.dom.emptyOut) {
+      // v1.8.1：转义 tab 的输出不是「转换结果」
+      this.dom.emptyOut.textContent = this.tab === 'escape' ? '转义结果会实时出现在这里' : '转换结果会实时出现在这里';
+      this.dom.emptyOut.hidden = false;
+    }
     if (this.dom.targetHint) this.dom.targetHint.hidden = true;
     this.setFmtLabel('待输入');
     this.syncModeMeta();

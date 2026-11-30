@@ -7,7 +7,7 @@
 > **零网络 · 零埋点 · 零落盘。** 全部转换在浏览器本地完成，
 > manifest 仅声明 `["storage", "sidePanel"]` 两项权限，**无任何 host 权限**。
 >
-> **当前版本 v1.8.0**（2026-11-27）—— **DSH「中性精修」视觉重构**：单一令牌层 + 0.5px 发丝线 + 反色主按钮；侧边栏「模式 chip + 更多菜单」；CM6 语法高亮改 CSS 变量 `HighlightStyle`（移除 `oneDark`）；空态/报错/类型面板/对比浮层全部令牌化。业务语义、隐私、权限零变化。Vitest **416**、真机 **95/95**。视觉规范见 [`docs/03-研发/v1.8-UI设计规范.md`](docs/03-研发/v1.8-UI设计规范.md)，交付说明见 [`v1.8.0`](docs/03-研发/v1.8.0-交付说明.md)。本次发布版 v1.8.0 见 [Release v1.8.0](https://github.com/canyuexiyang/json-dialect/releases/tag/v1.8.0)；上一版 v1.7.1 见 [Release v1.7.1](https://github.com/canyuexiyang/json-dialect/releases/tag/v1.7.1)。
+> **当前版本 v1.8.1**（2026-11-30）—— **空态输入 P0 回归修复**：v1.8.0 视觉重写丢失空态提示层的 `pointer-events:none`，导致三个 tab 的输入区在空态下无法点击/键入/粘贴/拖文件；已恢复点穿、首次点击收起、空输入直接粘贴兜底，并清查/修复窄视口对比浮层、转义空态文案、风格 chip、锁定徽章、状态 title 等 8 项回归/既有缺陷。业务语义、隐私、权限零变化。Vitest **417**、真机 **100/100**。缺陷记录见 [`v1.8.1 缺陷修复`](docs/05-缺陷/2026-11-30-v1.8.1-输入面板缺陷修复.md)，交付说明见 [`v1.8.1`](docs/03-研发/v1.8.1-交付说明.md)。本次发布版 v1.8.1 见 Release；上一版 v1.8.0 见 [Release v1.8.0](https://github.com/canyuexiyang/json-dialect/releases/tag/v1.8.0)。
 >
 > **最低 Chrome 版本 114**（`sidePanel` 于 114 引入；`sidePanel.close()` 需 141+，代码已有能力检测与 `window.close()` 兜底）。
 
@@ -43,14 +43,14 @@ npm run build           # 构建 → dist/
 |---|---|---|
 | `typecheck` | `tsc --noEmit`，严格模式 | 0 错误 |
 | `check:notices` | `THIRD-PARTY-NOTICES.md` 与生产依赖树逐项一致（18 个组件） | 通过 |
-| `test` | Vitest 全量（22 个文件，含 `v151-regressions.test.ts` 21 项、`v16-features.test.ts` 9 项、`v17-features.test.ts` 15 项、`v172-maintenance.test.ts` 2 项、`v18-ui-refactor.test.ts` 4 项，以及体检新增 3 项继承/快照回归） | **416 通过 / 0 失败**（v1.7.2 为 412） |
+| `test` | Vitest 全量（22 个文件，含 `v151-regressions.test.ts` 21 项、`v16-features.test.ts` 9 项、`v17-features.test.ts` 15 项、`v172-maintenance.test.ts` 2 项、`v18-ui-refactor.test.ts` 5 项，以及体检新增 3 项继承/快照回归） | **417 通过 / 0 失败**（v1.8.0 为 416） |
 | `build` | Vite 构建 + manifest 拷入产物（含侧边栏/worker 存在性断言） | 通过 |
 | `verify:python` | 当前引擎运行 67 个 convert 样本 + 16 个转义样本，用目标语言解释器 / 独立 Python 实现反解并与黄金样本比对 | **83 项全部通过** |
 | `check:privacy` | 隐私与权限静态审查 | 通过 |
 
 单跑某一类：`npm run test:unit` / `test:prop` / `test:ac` / `bench`。
 
-**`npm run verify:ui`（v1.5 起为第二门禁，改 UI 必跑）**：puppeteer 驱动真实 Chrome，**95 项断言**（v1.8.0 起，v1.7.2 为 94 项） —— CM6 部件令牌落地（`getComputedStyle` 实测）、三档宽度 resize 无溢出、浮层不被裁、`Ctrl+F` 搜索面板造型与切 tab 后的焦点兜底、深色 computed style、类型面板真降级、空态示例、`Tab` 焦点链、macOS Option 键位、`Esc` 二次确认等 jsdom 测不出的检查。
+**`npm run verify:ui`（v1.5 起为第二门禁，改 UI 必跑）**：puppeteer 驱动真实 Chrome，**100 项断言**（v1.8.1 起，v1.8.0 为 95 项） —— CM6 部件令牌落地（`getComputedStyle` 实测）、三档宽度 resize 无溢出、浮层不被裁、`Ctrl+F` 搜索面板造型与切 tab 后的焦点兜底、深色 computed style、类型面板真降级、空态示例、`Tab` 焦点链、macOS Option 键位、`Esc` 二次确认等 jsdom 测不出的检查。
 
 > **前置**：脚本以 `http://127.0.0.1:8794` 访问构建产物，需另开终端先跑
 > `python3 -m http.server 8794 --directory dist`（服务需保持运行）；未起服务会直接连接被拒。
@@ -294,9 +294,9 @@ docs/                     全过程文档（见下）
 
 | 目录 | 内容 |
 |---|---|
-| `docs/01-需求/` | `需求规格.md`（要什么）、`PRD.md` **v1.13**（做成什么样算对，§8 含 AC-01~166，唯一正本；v1.5.1 见 §6 FR-R / §8.13，v1.6.0 见 §6 FR-S / §8.14，v1.7.0 见 §6 FR-T / §8.15，v1.7.1 见 §6 FR-U / §8.16，v1.7.2 见 §6 FR-U9 / §8.17，v1.8.0 见 §6 FR-V / §8.18） |
+| `docs/01-需求/` | `需求规格.md`（要什么）、`PRD.md` **v1.14**（做成什么样算对，§8 含 AC-01~171，唯一正本；v1.5.1 见 §6 FR-R / §8.13，v1.6.0 见 §6 FR-S / §8.14，v1.7.0 见 §6 FR-T / §8.15，v1.7.1 见 §6 FR-U / §8.16，v1.7.2 见 §6 FR-U9 / §8.17，v1.8.0 见 §6 FR-V / §8.18，v1.8.1 见 §6 FR-W / §8.19） |
 | `docs/02-评审/` | `技术评审报告.md` v1.0（代码怎么写：架构、IR、目录分层、任务拆分） |
-| `docs/03-研发/` | `研发任务清单.md`、`spike-记录.md`、各版交付/发布说明；**现行：`v1.8.0-交付说明.md`** + **`v1.8-UI设计规范.md`**（版本存档：v1.1 ~ v1.7.2）；**`v1.5.1-v1.6.0-迭代交付总览.md`**（两版合并台账：N/E 清单逐条去向、门禁/产物/commit/tag 对照）；各版变更条目已并入 PRD v1.13 正文与本文档版本表 |
+| `docs/03-研发/` | `研发任务清单.md`、`spike-记录.md`、各版交付/发布说明；**现行：`v1.8.1-交付说明.md`** + **`v1.8-UI设计规范.md`**（版本存档：v1.1 ~ v1.8.0）；**`v1.5.1-v1.6.0-迭代交付总览.md`**（两版合并台账：N/E 清单逐条去向、门禁/产物/commit/tag 对照）；各版变更条目已并入 PRD v1.14 正文与本文档版本表 |
 | `docs/04-验收/` | `PRD-8-验收标准.md`（v1.0 基线 AC-01~52，历史存档；现行 AC-01~162 见 PRD §8）、`验收结论报告.md` |
 | `docs/05-缺陷/` | `缺陷7-UI初始化被storage阻塞.md`（真机 P0；v1.5.1 在放大页入口发现同类复发 N11） |
 | `docs/06-迭代/` | `v1.1-迭代提案.md`、`v1.1-需求变更清单.md` v4、`PRD-v1.3` / `PRD-v1.5` / `PRD-v1.6-变更条目.md`（均已合并存档）、`v1.3-承载形态调研与优化建议.md` 与 `v1.3-研发方案与改动清单.md`（已实施存档）、**`2026-11-02-项目全面梳理与优化建议.md`**（v1.5.0 全量采纳 + 2026-11-10 四象限复核，落地 v1.5.1 / v1.6.0，决策依据存档） |
@@ -317,6 +317,7 @@ docs/                     全过程文档（见下）
 
 | 版本 | 日期 | 要点 | 门禁 |
 |---|---|---|---|
+| **v1.8.1** | **2026-11-30** | **空态输入 P0 修复**：恢复 `.emptyhints` 的 `pointer-events:none`（v1.8.0 重写丢失，导致三 tab 空态无法点击/键入/粘贴/拖文件）；补空输入全局粘贴、首次点击收起提示；修复窄视口对比浮层（单栏）、转义空态文案、风格 chip、锁定「自动识别」徽章、状态 title、宽度引导文案；PRD 升 v1.14（FR-W1～W6 / AC-167～171） | **417 测试 / 83 项交叉 + 真机 100/100**；缺陷记录 `docs/05-缺陷/2026-11-30-v1.8.1-输入面板缺陷修复.md`；交付说明 `docs/03-研发/v1.8.1-交付说明.md`；tag/Release |
 | **v1.8.0** | **2026-11-27** | **DSH「中性精修」视觉重构**：单一令牌层 + 0.5px 发丝线 + 反色主按钮；侧边栏模式 chip + 更多菜单；CM6 语法高亮改 CSS 变量 `HighlightStyle`（移除 `oneDark`）；空态/报错/类型面板/对比浮层令牌化；PRD 升 v1.13（FR-V1～V5 / AC-164～166）；新增视觉规范 `v1.8-UI设计规范.md`、9 张真机截图 | **416 测试 / 83 项交叉 + 真机 95/95**（产物 515.63 kB / gzip 171.75 kB）；交付说明 `docs/03-研发/v1.8.0-交付说明.md`；tag `v1.8.0` / [Release](https://github.com/canyuexiyang/json-dialect/releases/tag/v1.8.0) |
 | **v1.7.2** | **2026-11-17** | **维护批次**：`@codemirror/*` 补丁升级（view 6.43.15 / state 6.7.6 / language 6.13.1 / autocomplete 6.20.4）；修复切 tab 后首次 `Ctrl+F` 失效（根因是焦点留在 tab 按钮，全局键位兜底接管）；新增 `THIRD-PARTY-NOTICES.md` 与 `check:notices` 门禁；PRD 升 v1.12（FR-U9 / AC-163） | **412 测试 / 83 项交叉 + 真机 94/94**（产物 509.92 kB / gzip 170.31 kB）；交付说明 `docs/03-研发/v1.7.2-交付说明.md`；本次仅提交推送，未打 tag / 未发布 Release |
 | v1.0.0 | 2026-09-21 | M0~M3 四个里程碑、28 个子任务全部完成 | 141 测试 / 40 样本，AC 51/52 |

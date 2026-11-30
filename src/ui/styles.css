@@ -2205,6 +2205,10 @@ body.theme-dark .cmp__dialog {
   background: var(--bg-inset);
   text-align: center;
   overflow: auto;
+  /* v1.8.1 缺陷修复：空态是覆盖在编辑器上的提示层，不能参与命中测试。
+     旧版只有 pointer-events:none 才允许点穿到 CodeMirror；v1.8 重写时丢失，
+     导致空面板无法点击、粘贴、拖文件，只有点「示例」按钮才能进入编辑。 */
+  pointer-events: none;
 }
 
 .emptyhints__badge {
@@ -2245,6 +2249,8 @@ body.theme-dark .cmp__dialog {
   justify-content: center;
   gap: 6px;
   margin-top: 4px;
+  /* 只有示例按钮接收事件；容器其余区域继续点穿到编辑器 */
+  pointer-events: auto;
 }
 
 .emptyhints__kbd {
@@ -2664,31 +2670,53 @@ body.theme-dark .cmp__dialog {
   font-size: 11px;
 }
 
-.app--panel .cmp {
-  padding: 12px;
-}
+/* 窄视口（侧边栏 / 窄标签页）：对比浮层改为上下堆叠，避免 272px 双栏不可读。
+   注意：浮层挂在 body 下，`.app--panel` 不会成为它的祖先，不能用 app 类选择器。 */
+@media (max-width: 600px) {
+  .cmp {
+    padding: 12px;
+  }
 
-.app--panel .cmp__dialog {
-  width: 100%;
-  height: calc(100vh - 24px);
-}
+  .cmp__dialog {
+    width: 100%;
+    height: calc(100vh - 24px);
+  }
 
-.app--panel .cmp__body {
-  grid-template-columns: 1fr;
-  overflow: auto;
-}
+  .cmp__head {
+    min-height: 56px;
+    padding: 8px 12px;
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
 
-.app--panel .cmp__colwrap {
-  min-height: 220px;
-}
+  .cmp__sub {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 
-.app--panel .cmp__colwrap + .cmp__colwrap {
-  border-left: 0;
-  border-top: var(--rule) solid var(--dsw-alias-border-l1);
-}
+  .cmp__body {
+    grid-template-columns: 1fr;
+    overflow: auto;
+  }
 
-.app--panel .cmp__col {
-  min-height: 150px;
+  .cmp__colwrap {
+    min-height: 220px;
+  }
+
+  .cmp__colwrap + .cmp__colwrap {
+    border-left: 0;
+    border-top: var(--rule) solid var(--dsw-alias-border-l1);
+  }
+
+  .cmp__col {
+    min-height: 150px;
+  }
+
+  .cmp__foot {
+    gap: 6px;
+    padding: 0 10px;
+  }
 }
 
 /* 320px 兜底：动作行只保留核心 + 更多 */

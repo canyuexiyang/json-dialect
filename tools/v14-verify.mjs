@@ -396,6 +396,63 @@ for (const width of WIDTHS) {
     await fill(page, 'x');
     await page.keyboard.press('Backspace');
     await sleep(400);
+    // ── v1.8.1 / 空态输入回归：提示层不得拦截点击与粘贴 ──
+    // 在编辑器靠左上角的空白处点击（不是示例按钮），验证 pointer-events 点穿。
+    const editorPoint = await page.evaluate(() => {
+      const el = document.querySelector('#editorIn .cm-content');
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: r.left + 18, y: r.top + 14 };
+    });
+    if (editorPoint) await page.mouse.click(editorPoint.x, editorPoint.y);
+    await sleep(140);
+    await page.keyboard.type('abc');
+    await sleep(320);
+    const typedFromEmpty = await page.evaluate(() => {
+      const text = document.querySelector('#editorIn .cm-content')?.textContent ?? '';
+      const hints = document.getElementById('emptyHints');
+      return { hasText: text.includes('abc'), hintsHidden: !!hints?.hidden };
+    });
+    check(
+      'v1.8.1/360px 空态可直接点击输入区键入（提示层点穿）',
+      typedFromEmpty.hasText && typedFromEmpty.hintsHidden,
+      typedFromEmpty,
+    );
+
+    // 清空回到空态
+    await page.keyboard.down('Meta');
+    await page.keyboard.press('a');
+    await page.keyboard.up('Meta');
+    await page.keyboard.press('Backspace');
+    await sleep(450);
+
+    // 空输入且焦点不在编辑器时，直接 Ctrl/Cmd+V 也要能粘贴进工具
+    const pasted = await page.evaluate(() => {
+      const dt = new DataTransfer();
+      dt.setData('text/plain', '{"paste":"v181"}');
+      const ev = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(ev, 'clipboardData', { value: dt });
+      document.body.dispatchEvent(ev);
+      return true;
+    });
+    await sleep(420);
+    const pastedState = await page.evaluate(() => {
+      const text = document.querySelector('#editorIn .cm-content')?.textContent ?? '';
+      return { hasPaste: text.includes('v181'), hintsHidden: !!document.getElementById('emptyHints')?.hidden };
+    });
+    check(
+      'v1.8.1/360px 空态可直接粘贴（无需先聚焦编辑器）',
+      pasted && pastedState.hasPaste && pastedState.hintsHidden,
+      pastedState,
+    );
+
+    // 清空，供 D12 示例断言使用
+    await page.keyboard.down('Meta');
+    await page.keyboard.press('a');
+    await page.keyboard.up('Meta');
+    await page.keyboard.press('Backspace');
+    await sleep(450);
+
     const emptyState = await page.evaluate(() => {
       const hints = document.getElementById('emptyHints');
       const label = document.getElementById('fmtLabel')?.textContent?.trim();
@@ -415,6 +472,66 @@ for (const width of WIDTHS) {
     });
     check('D12/360px 点击示例即灌入输入区', filled);
     await page.screenshot({ path: `${OUT}/v15-360-empty-examples.png` });
+
+    // ── v1.8.1 / 转义空态文案 + 风格切换后的模式 chip ──
+    await page.click('[data-tab="escape"]');
+    await sleep(320);
+    const escapeEmpty = await page.evaluate(() => ({
+      out: document.getElementById('emptyOut')?.textContent?.trim() ?? '',
+      title: document.querySelector('.emptyhints__title')?.textContent?.trim() ?? '',
+    }));
+    check(
+      'v1.8.1/360px 转义空态文案不再说「自动识别方言」',
+      escapeEmpty.out.includes('转义结果') && escapeEmpty.title.includes('任意文本'),
+      escapeEmpty,
+    );
+    await page.evaluate(() => {
+      const sel = document.getElementById('escapeStyleSelect');
+      if (!sel) return;
+      sel.value = 'base64';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await sleep(320);
+    const escapeChip = await page.evaluate(() => document.getElementById('modeChip')?.textContent?.trim() ?? '');
+    check('v1.8.1/360px 转义风格变化同步状态 chip', escapeChip.includes('Base64'), { escapeChip });
+    await page.evaluate(() => {
+      const sel = document.getElementById('escapeStyleSelect');
+      if (!sel) return;
+      sel.value = 'json';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.click('[data-tab="format"]');
+    await sleep(350);
+
+    // ── v1.8.1 / 手动锁定来源后不能同时显示「自动识别」 ──
+    const lockState = await page.evaluate(() => {
+      const sel = document.getElementById('fmtSelect');
+      if (sel) {
+        sel.value = 'python';
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      return {
+        autoHidden: !!document.getElementById('autoBadge')?.hidden,
+        lockHidden: !!document.getElementById('lockBadge')?.hidden,
+        resetHidden: !!document.getElementById('resetAuto')?.hidden,
+      };
+    });
+    await sleep(260);
+    const unlockState = await page.evaluate(() => {
+      document.getElementById('resetAuto')?.click();
+      return {
+        autoHidden: !!document.getElementById('autoBadge')?.hidden,
+        lockHidden: !!document.getElementById('lockBadge')?.hidden,
+        resetHidden: !!document.getElementById('resetAuto')?.hidden,
+      };
+    });
+    await sleep(280);
+    check(
+      'v1.8.1/360px 手动锁定/重置时自动识别徽章状态正确',
+      lockState.autoHidden && !lockState.lockHidden && !lockState.resetHidden &&
+        !unlockState.autoHidden && unlockState.lockHidden && unlockState.resetHidden,
+      { lockState, unlockState },
+    );
 
     // ── v1.8 / 侧边栏更多菜单：默认收拢，打开后不越界，chip 也能开 ──
     const menuProbe = await page.evaluate(() => {

@@ -124,7 +124,7 @@ __WIDTH_HINT__
   </label>
 
   <span class="detectbar__spacer"></span>
-  <span class="badge badge--plain auto-badge">自动识别</span>
+  <span class="badge badge--plain auto-badge" id="autoBadge">自动识别</span>
 </header>
 
 <!-- ①b 路径条（v1.4 / FR-P9）：只在格式化 / 转换 tab 出现 -->
@@ -229,7 +229,7 @@ const MORE_BLOCK = `
 const WIDTH_HINT_BLOCK = `
 <div id="widthHint" class="widthhint" hidden>
   <span class="widthhint__icon" aria-hidden="true">${ico('info')}</span>
-  <span class="widthhint__text">侧边栏宽度由 Chrome 控制（可拖动左边缘调宽）。需要更大空间？点右上角「标签页」。</span>
+  <span class="widthhint__text">侧边栏宽度由 Chrome 控制（可拖动左边缘调宽）。需要更大空间？点右上角的展开图标（在标签页中打开）。</span>
   <button id="widthHintClose" class="widthhint__close" type="button">知道了</button>
 </div>`;
 
@@ -300,6 +300,7 @@ export function mountShell(surface: SurfaceKind): DomRefs {
     statusMeta: qOpt('statusMeta'),
     modeChip: qOpt<HTMLButtonElement>('modeChip'),
     targetHint: qOpt('targetHint'),
+    autoBadge: qOpt('autoBadge'),
     downloadLabel: qOpt('downloadLabel'),
     copyLabel: qOpt('copyLabel'),
     btnConvert: q<HTMLButtonElement>('btnConvert'),

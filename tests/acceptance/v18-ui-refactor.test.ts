@@ -99,4 +99,13 @@ describe('v1.8.0 / 官方令牌与源码契约', () => {
       expect(shell, `缺少 #${id}`).toContain(`id="${id}"`);
     }
   });
+
+  it('v1.8.1：空态提示层必须点穿，只有示例按钮接收事件', () => {
+    const css = code('src/ui/styles.css');
+    expect(css).toMatch(/\.emptyhints\s*\{[^}]*pointer-events:\s*none/s);
+    expect(css).toMatch(/\.emptyhints__btns\s*\{[^}]*pointer-events:\s*auto/s);
+    const ctrl = code('src/ui/controller.ts');
+    expect(ctrl).toContain("addEventListener('paste'");
+    expect(ctrl).toContain('emptyHints.hidden = true');
+  });
 });
