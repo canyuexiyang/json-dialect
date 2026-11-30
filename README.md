@@ -7,7 +7,7 @@
 > **零网络 · 零埋点 · 零落盘。** 全部转换在浏览器本地完成，
 > manifest 仅声明 `["storage", "sidePanel"]` 两项权限，**无任何 host 权限**。
 >
-> **当前版本 v1.8.2**（2026-11-30）—— **下载图标与 `.ico` 基础样式修复**：v1.8.0 漏掉全局 `.ico` 规则，线性图标的开放路径被默认 `fill:black` 填成实心块，下载按钮看起来像倒三角；已恢复 `fill:none + currentColor` 描边，下载图标改用 DSH 官方 `ic_ds_download_outline_16` 实心托盘 + 下箭头。业务语义、隐私、权限零变化。Vitest **418**、真机 **101/101**。缺陷记录见 [`v1.8.2 图标修复`](docs/05-缺陷/2026-11-30-v1.8.2-下载图标基础样式修复.md)，交付说明见 [`v1.8.2`](docs/03-研发/v1.8.2-交付说明.md)。本次发布版 v1.8.2 见 Release；上一版 v1.8.1 见 [Release v1.8.1](https://github.com/canyuexiyang/json-dialect/releases/tag/v1.8.1)。
+> **当前版本 v1.8.2**（2026-11-30）—— **下载图标与 `.ico` 基础样式修复**：v1.8.0 漏掉全局 `.ico` 规则，线性图标的开放路径被默认 `fill:black` 填成实心块，下载按钮看起来像倒三角；已恢复 `fill:none + currentColor` 描边，下载图标改用 DSH 官方 `ic_ds_download_outline_16` 实心托盘 + 下箭头。业务语义、隐私、权限零变化。Vitest **418**、真机 **101/101**。缺陷记录见 [`v1.8.2 图标修复`](docs/05-缺陷/2026-11-30-v1.8.2-下载图标基础样式修复.md)，交付说明见 [`v1.8.2`](docs/03-研发/v1.8.2-交付说明.md)。本次发布版 v1.8.2 见 [Release v1.8.2](https://github.com/canyuexiyang/json-dialect/releases/tag/v1.8.2)；上一版 v1.8.1 见 [Release v1.8.1](https://github.com/canyuexiyang/json-dialect/releases/tag/v1.8.1)。
 > **最低 Chrome 版本 114**（`sidePanel` 于 114 引入；`sidePanel.close()` 需 141+，代码已有能力检测与 `window.close()` 兜底）。
 
 ---
@@ -316,7 +316,7 @@ docs/                     全过程文档（见下）
 
 | 版本 | 日期 | 要点 | 门禁 |
 |---|---|---|---|
-| **v1.8.2** | **2026-11-30** | **下载图标与 `.ico` 基础样式修复**：v1.8.0 漏掉 `.ico` 的 `fill:none + stroke:currentColor`，所有线性图标被默认 fill 填成实心；恢复基类，下载改用 DSH 官方实心图标 `ic_ds_download_outline_16`（托盘 + 下箭头）。PRD 不变（纯视觉） | **418 测试 / 83 项交叉 + 真机 101/101**；交付说明 `docs/03-研发/v1.8.2-交付说明.md`；缺陷记录 `docs/05-缺陷/2026-11-30-v1.8.2-下载图标基础样式修复.md`；tag/Release |
+| **v1.8.2** | **2026-11-30** | **下载图标与 `.ico` 基础样式修复**：v1.8.0 漏掉 `.ico` 的 `fill:none + stroke:currentColor`，所有线性图标被默认 fill 填成实心；恢复基类，下载改用 DSH 官方实心图标 `ic_ds_download_outline_16`（托盘 + 下箭头）。PRD 不变（纯视觉） | **418 测试 / 83 项交叉 + 真机 101/101**；交付说明 `docs/03-研发/v1.8.2-交付说明.md`；缺陷记录 `docs/05-缺陷/2026-11-30-v1.8.2-下载图标基础样式修复.md`；tag `v1.8.2` / [Release](https://github.com/canyuexiyang/json-dialect/releases/tag/v1.8.2) |
 | **v1.8.1** | **2026-11-30** | **空态输入 P0 修复**：恢复 `.emptyhints` 的 `pointer-events:none`（v1.8.0 重写丢失，导致三 tab 空态无法点击/键入/粘贴/拖文件）；补空输入全局粘贴、首次点击收起提示；修复窄视口对比浮层（单栏）、转义空态文案、风格 chip、锁定「自动识别」徽章、状态 title、宽度引导文案；PRD 升 v1.14（FR-W1～W6 / AC-167～171） | **417 测试 / 83 项交叉 + 真机 100/100**；缺陷记录 `docs/05-缺陷/2026-11-30-v1.8.1-输入面板缺陷修复.md`；交付说明 `docs/03-研发/v1.8.1-交付说明.md`；tag `v1.8.1` / [Release](https://github.com/canyuexiyang/json-dialect/releases/tag/v1.8.1) |
 | **v1.8.0** | **2026-11-27** | **DSH「中性精修」视觉重构**：单一令牌层 + 0.5px 发丝线 + 反色主按钮；侧边栏模式 chip + 更多菜单；CM6 语法高亮改 CSS 变量 `HighlightStyle`（移除 `oneDark`）；空态/报错/类型面板/对比浮层令牌化；PRD 升 v1.13（FR-V1～V5 / AC-164～166）；新增视觉规范 `v1.8-UI设计规范.md`、9 张真机截图 | **416 测试 / 83 项交叉 + 真机 95/95**（产物 515.63 kB / gzip 171.75 kB）；交付说明 `docs/03-研发/v1.8.0-交付说明.md`；tag `v1.8.0` / [Release](https://github.com/canyuexiyang/json-dialect/releases/tag/v1.8.0) |
 | **v1.7.2** | **2026-11-17** | **维护批次**：`@codemirror/*` 补丁升级（view 6.43.15 / state 6.7.6 / language 6.13.1 / autocomplete 6.20.4）；修复切 tab 后首次 `Ctrl+F` 失效（根因是焦点留在 tab 按钮，全局键位兜底接管）；新增 `THIRD-PARTY-NOTICES.md` 与 `check:notices` 门禁；PRD 升 v1.12（FR-U9 / AC-163） | **412 测试 / 83 项交叉 + 真机 94/94**（产物 509.92 kB / gzip 170.31 kB）；交付说明 `docs/03-研发/v1.7.2-交付说明.md`；本次仅提交推送，未打 tag / 未发布 Release |

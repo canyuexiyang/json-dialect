@@ -38,7 +38,7 @@
 
 | 文件 | 版本 | 说明 |
 |---|---|---|
-| `03-研发/v1.8.2-交付说明.md` | **v1.8.2** | **现行版本**：下载图标与 `.ico` 基础样式修复、DSH 官方实心下载图标、418 用例 + 101 真机项、安装包与 SHA-256、Release |
+| `03-研发/v1.8.2-交付说明.md` | **v1.8.2** | **现行版本**：下载图标与 `.ico` 基础样式修复、DSH 官方实心下载图标、418 用例 + 101 真机项、安装包与 SHA-256、[Release v1.8.2](https://github.com/canyuexiyang/json-dialect/releases/tag/v1.8.2) |
 | `03-研发/v1.8.1-交付说明.md` | v1.8.1（存档） | 空态输入 P0 修复（FR-W1～W6）、点穿/粘贴/拖文件、窄视口对比单栏、转义文案/风格 chip/锁定徽章/状态 title、417 用例 + 100 真机项、[Release v1.8.1](https://github.com/canyuexiyang/json-dialect/releases/tag/v1.8.1) |
 | `03-研发/v1.8.0-交付说明.md` | v1.8.0（存档） | DSH「中性精修」视觉重构（FR-V1～V5）、侧边栏模式 chip + 更多菜单、CM6 HighlightStyle 去 oneDark、9 张真机截图、416 用例 + 95 真机项、[Release v1.8.0](https://github.com/canyuexiyang/json-dialect/releases/tag/v1.8.0) |
 | `03-研发/v1.7.2-交付说明.md` | v1.7.2（存档） | 维护批次（FR-U9）、`@codemirror/*` 补丁升级、切 tab 后 `Ctrl+F` 焦点兜底、第三方许可清单与 `check:notices` 门禁、412 用例 + 83 交叉 + 真机 94/94；仅提交推送，未打 tag / 未发布 Release |
