@@ -126,6 +126,49 @@ describe('v1.7 / FR-T1：折叠能力按语言档分流', () => {
 });
 
 describe('v1.7 / FR-T2：折叠为 [+] 占位符并可靠折叠/恢复', () => {
+  it.each(['json', 'python'] as const)('%s：Alt 点击后一个节点的箭头，折叠并展开全部同级', (lang) => {
+    const { handle, host } = makeEditor(lang, lang === 'json' ? JSON_DOC : PY_DOC, lang === 'python');
+    const view = handle.view;
+    const state = view.state;
+    const first = state.doc.line(2);
+    const last = state.doc.line(6);
+    const firstRange = foldable(state, first.from, first.to)!;
+    const lastRange = foldable(state, last.from, last.to)!;
+    const gutter = host.querySelector('.cm-foldGutter')!;
+    // jsdom 没有坐标布局。只替代行块定位，保留 gutter 的真实事件及折叠事务。
+    const lineAtHeight = vi.spyOn(view, 'lineBlockAtHeight').mockReturnValue(view.lineBlockAt(last.from));
+    try {
+      gutter.dispatchEvent(new MouseEvent('click', { bubbles: true, altKey: true }));
+      expect(foldsOf(view)).toEqual([firstRange, lastRange]);
+
+      lineAtHeight.mockReturnValue(view.lineBlockAt(last.from));
+      gutter.dispatchEvent(new MouseEvent('click', { bubbles: true, altKey: true }));
+      expect(foldsOf(view)).toEqual([]);
+    } finally {
+      handle.destroy();
+    }
+  });
+
+  it('关闭语法着色后保留已折叠节点，切到纯文本才移除折叠槽', () => {
+    const { handle, host } = makeEditor('json', JSON_DOC);
+    const { view } = handle;
+    const line = view.state.doc.line(2);
+    const range = foldable(view.state, line.from, line.to)!;
+    view.dispatch({ effects: foldEffect.of(range) });
+    try {
+      handle.setHighlight(false);
+      expect(foldsOf(view)).toEqual([range]);
+      expect(host.querySelector('.cm-foldGutter')).not.toBeNull();
+      handle.setLang('java');
+      expect(foldsOf(view)).toEqual([]);
+      expect(host.querySelector('.cm-foldGutter')).toBeNull();
+      handle.setLang('python');
+      expect(host.querySelector('.cm-foldGutter')).not.toBeNull();
+    } finally {
+      handle.destroy();
+    }
+  });
+
   it('foldEffect 折叠后 foldedRanges 包含区间；DOM 出现 [+] 占位符（AC-148）', () => {
     const { handle, host } = makeEditor('json', JSON_DOC);
     const state = handle.view.state;
@@ -228,11 +271,10 @@ describe('v1.7 / FR-T7：占位符与折叠槽令牌化（源码断言）', () =
     expect(css).toContain('body.theme-dark .editor .cm-foldGutter');
   });
 
-  it('editor.ts：占位符 [+] 文本 + 手风琴 mousedown（FR-T3/T7 决策落地）', () => {
+  it('editor.ts：保留折叠快捷键和 [+] 占位符（FR-T4/T7）', () => {
     const src = code('src/ui/editor.ts');
     expect(src).toContain("placeholderText: '[+]'");
     expect(src).toContain('...foldKeymap');
-    expect(src).toContain('altKey');
   });
 });
 

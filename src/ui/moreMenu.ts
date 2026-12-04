@@ -73,7 +73,7 @@ export function setupMoreMenu(): void {
   // 选中任一项后收起；按钮自身的 click 监听由控制器持有，先执行，再关。
   menu.addEventListener('click', (event) => {
     const btn = (event.target as HTMLElement).closest('button');
-    if (btn) window.setTimeout(() => setOpen(false), 0);
+    if (btn) setOpen(false);
   });
 
   document.addEventListener('click', (event) => {

@@ -106,90 +106,50 @@ function foldExtensions(): Extension[] {
       closedText: '▸',
       domEventHandlers: {
         /** FR-T3：Alt+Click 手风琴 —— 折该节点 + 全部同级（CM6 默认不带，需自实现） */
-        mousedown: (view, line, event) => {
-          if (!(event as MouseEvent).altKey) return false;
-          return foldSiblings(view, line.from);
-        },
+        click: (view, line, event) =>
+          (event as MouseEvent).altKey && toggleSiblingFolds(view, line.from, line.to),
       },
     }),
   ];
 }
 
 /**
- * FR-T3：手风琴模式 —— 折叠 lineFrom 所在节点及其全部同级节点。
- * 同级 = 与该节点在文档中同层并列的可折叠区间（起止行对齐判断）。
- * 返回 true 表示已处理（阻止 gutter 默认 click 折单个）。
+ * FR-T3：与 CodeMirror 普通点击一致，优先识别该行已有的折叠区间。
+ * 用同一批同级区间折叠和展开，点击组内任一节点都操作整组。
  */
-function foldSiblings(view: EditorView, lineFrom: number): boolean {
+function toggleSiblingFolds(view: EditorView, lineFrom: number, lineTo: number): boolean {
   const state = view.state;
-  // 该行的可折叠区间
-  const first = foldable(state, lineFrom, lineFrom);
-  if (!first) {
-    // 点的是已折叠行 → 展开同级（含自身）
-    const folded = foldedRanges(state).iter();
-    let target: { from: number; to: number } | null = null;
-    while (folded.value) {
-      const r = folded.from < lineFrom + 1 && folded.to > lineFrom ? { from: folded.from, to: folded.to } : null;
-      if (r) { target = r; break; }
-      folded.next();
-    }
-    if (!target) return false;
-    return unfoldSiblings(view, target);
-  }
-  // 收集同级：扫描全文档所有可折叠顶层区间，取与 first 同层（父区间相同）的
-  const siblings = collectSiblings(view, first);
-  const effects = siblings.map((r) => foldEffect.of(r));
-  if (effects.length) {
-    view.dispatch({ effects });
-    return true;
-  }
-  return false;
-}
-
-/** 展开与 target 同层且起点在 target 父区间内的已折叠节点（FR-T3 展开侧） */
-function unfoldSiblings(view: EditorView, target: { from: number; to: number }): boolean {
-  const state = view.state;
-  const parent = containingRange(view, target);
-  const folded = foldedRanges(state).iter();
-  const effects: ReturnType<typeof unfoldEffect.of>[] = [];
-  while (folded.value) {
-    const r = { from: folded.from, to: folded.to };
-    const p = containingRange(view, r);
-    if (sameParent(parent, p) && r.from >= target.from) {
-      effects.push(unfoldEffect.of(r));
-    }
-    folded.next();
-  }
-  if (effects.length) {
-    view.dispatch({ effects });
-    return true;
-  }
-  view.dispatch({ effects: unfoldEffect.of(target) });
+  const folded = foldedRanges(state).iter(lineFrom);
+  const closed = folded.value && folded.from <= lineTo ? { from: folded.from, to: folded.to } : null;
+  const target = closed ?? foldable(state, lineFrom, lineTo);
+  if (!target) return false;
+  const effect = closed ? unfoldEffect : foldEffect;
+  const siblings = collectSiblings(state, target);
+  view.dispatch({ effects: siblings.map((range) => effect.of(range)) });
   return true;
 }
 
-/** 收集与 first 同层（父区间相同）的全部可折叠区间，含 first 自身 */
-function collectSiblings(view: EditorView, first: { from: number; to: number }): Array<{ from: number; to: number }> {
-  const state = view.state;
-  const parent = containingRange(view, first);
-  const out: Array<{ from: number; to: number }> = [];
-  // 逐行扫可折叠区间太粗（一行可能有多个括号对）；改用「顶层区间收集」：
-  // 从文档头开始，每找到一个可折叠区间就跳到区间尾，收集全部互不嵌套的顶层区间；
-  // 再递归进入 parent 区间内部收集与其同层者。first 的层级由 parent 决定。
-  const topRanges = collectTopRanges(state, 0, state.doc.length);
-  if (!parent) return topRanges; // 顶层：全部顶层区间即同级
-  // parent 内部的顶层区间 = first 的同级
-  return collectTopRanges(state, parent.from, parent.to);
+/** 从最外层逐级进入包含目标的区间，返回与目标同一层的节点。 */
+function collectSiblings(state: EditorState, target: { from: number; to: number }): Array<{ from: number; to: number }> {
+  let siblings = collectTopRanges(state, 0, state.doc.length);
+  let parent = siblings.find((range) => range.from < target.from && range.to > target.to);
+  while (parent) {
+    siblings = collectTopRanges(state, parent.from + 1, parent.to);
+    parent = siblings.find((range) => range.from < target.from && range.to > target.to);
+  }
+  return siblings.some((range) => range.from === target.from && range.to === target.to)
+    ? siblings
+    : [target];
 }
 
 /** 收集 [from, to) 内互不嵌套的顶层可折叠区间（foldAll 同款扫描法） */
-function collectTopRanges(state: import('@codemirror/state').EditorState, from: number, to: number): Array<{ from: number; to: number }> {
+function collectTopRanges(state: EditorState, from: number, to: number): Array<{ from: number; to: number }> {
   const out: Array<{ from: number; to: number }> = [];
   let pos = from;
   while (pos < to) {
     const line = state.doc.lineAt(pos);
     const lineTo = Math.min(line.to, to);
-    const range = foldable(state, line.from, lineTo);
+    const range = foldable(state, Math.max(line.from, from), lineTo);
     if (range && range.to <= to) {
       out.push(range);
       pos = range.to + 1;
@@ -198,39 +158,6 @@ function collectTopRanges(state: import('@codemirror/state').EditorState, from: 
     }
   }
   return out;
-}
-
-/** 找包含 range 的最小可折叠区间（父区间）；无则 null。只在同层扫描可见范围 */
-function containingRange(view: EditorView, range: { from: number; to: number }): { from: number; to: number } | null {
-  const state = view.state;
-  const top = collectTopRanges(state, 0, state.doc.length);
-  return findContainer(top, range, state, 0);
-}
-
-function findContainer(
-  ranges: Array<{ from: number; to: number }>,
-  target: { from: number; to: number },
-  state: import('@codemirror/state').EditorState,
-  depth: number,
-): { from: number; to: number } | null {
-  for (const r of ranges) {
-    if (r.from < target.from && r.to > target.to) {
-      // r 包含 target；再看 r 内部有没有更小的包含者
-      const inner = collectTopRanges(state, r.from, r.to);
-      const deeper = findContainer(inner, target, state, depth + 1);
-      return deeper ?? r;
-    }
-  }
-  return null;
-}
-
-function sameParent(
-  a: { from: number; to: number } | null,
-  b: { from: number; to: number } | null,
-): boolean {
-  if (a == null && b == null) return true;
-  if (a == null || b == null) return false;
-  return a.from === b.from && a.to === b.to;
 }
 
 function langExt(lang: EditorLang): Extension[] {
@@ -324,6 +251,7 @@ export function createEditor(
   // 两个编辑器共用同一个键。虽然 Compartment 本身无状态、不会串台，
   // 但局部化后每个实例的生命周期一目了然。
   const editableCompartment = new Compartment();
+  const languageCompartment = new Compartment();
   const highlightCompartment = new Compartment();
   const lang = opts.lang ?? 'json';
   const readOnly = opts.readOnly ?? false;
@@ -344,7 +272,7 @@ export function createEditor(
     dropCursor(),
     EditorState.allowMultipleSelections.of(true),
     indentOnInput(),
-    syntaxHighlighting(dshHighlight),
+    highlightCompartment.of(syntaxHighlighting(dshHighlight)),
     bracketMatching(),
     closeBrackets(),
     highlightActiveLine(),
@@ -369,7 +297,7 @@ export function createEditor(
     errorLineField,
     errorLineDeco,
     errorGutter,
-    highlightCompartment.of(langExt(lang)),
+    languageCompartment.of(langExt(lang)),
     editableCompartment.of([EditorView.editable.of(!readOnly), EditorState.readOnly.of(readOnly)]),
     EditorView.lineWrapping,
     EditorView.contentAttributes.of({ tabindex: '0' }),
@@ -431,18 +359,17 @@ export function createEditor(
     setHighlight(on: boolean) {
       if (on === highlightOn) return;
       highlightOn = on;
+      // 大文本停用着色，语法树继续给折叠槽提供结构。
       view.dispatch({
-        effects: highlightCompartment.reconfigure(on ? langExt(currentLang) : []),
+        effects: highlightCompartment.reconfigure(on ? syntaxHighlighting(dshHighlight) : []),
       });
     },
     setLang(next: EditorLang) {
       if (next === currentLang) return;
       currentLang = next;
-      if (highlightOn) {
-        view.dispatch({
-          effects: highlightCompartment.reconfigure(langExt(next)),
-        });
-      }
+      view.dispatch({
+        effects: languageCompartment.reconfigure(langExt(next)),
+      });
     },
     /**
      * v1.8：主题色全部由 CSS 变量驱动，切深浅色只切一个类，不重建编辑器

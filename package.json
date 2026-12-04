@@ -1,6 +1,6 @@
 {
   "name": "json-dialect",
-  "version": "1.8.2",
+  "version": "1.8.3",
   "private": true,
   "description": "Python 字面量 / JSON / Java 转义串 / Map.toString() 四向转换的纯本地 Chrome 扩展（MV3）",
   "type": "module",

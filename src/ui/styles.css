@@ -1234,6 +1234,13 @@ body.theme-dark .seg__btn--on {
   white-space: nowrap;
 }
 
+#statsIn {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .pane__clear {
   flex: none;
 }

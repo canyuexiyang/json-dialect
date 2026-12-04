@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import '../setup/cm6-jsdom.js';
-import { language } from '@codemirror/language';
+import { highlightingFor, language } from '@codemirror/language';
+import { tags } from '@lezer/highlight';
 import { EditorState } from '@codemirror/state';
 import { AppController } from '../../src/ui/controller.js';
 import { mountShell } from '../../src/ui/shell.js';
@@ -77,10 +78,19 @@ describe('审查回归：用户操作与状态',()=>{
     const host=document.createElement('div');document.body.appendChild(host);const editor=createEditor(host,{doc:'abc\nxyz'});
     editor.view.dispatch({selection:{anchor:6}});editor.highlightLine(1);expect(editor.view.state.selection.main.anchor).toBe(6);editor.destroy();
   });
-  it('关闭高亮真正卸载语言，且保留光标和编辑历史',()=>{
-    const host=document.createElement('div');document.body.appendChild(host);const editor=createEditor(host,{doc:'{"a":1}',lang:'json'});
-    editor.setHighlight(true);editor.view.dispatch({selection:{anchor:3}});editor.setHighlight(false);
-    expect(editor.view.state.facet(language)).toBeNull();expect(editor.view.state.selection.main.anchor).toBe(3);editor.destroy();
+  it('关闭语法着色后保留语言和光标', () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const editor = createEditor(host, { doc: '{"a":1}', lang: 'json' });
+    const { view } = editor;
+    expect(highlightingFor(view.state, [tags.number])).toBeTruthy();
+    const parser = view.state.facet(language);
+    view.dispatch({ selection: { anchor: 3 } });
+    editor.setHighlight(false);
+    expect(highlightingFor(view.state, [tags.number])).toBeNull();
+    expect(view.state.facet(language)).toBe(parser);
+    expect(view.state.selection.main.anchor).toBe(3);
+    editor.destroy();
   });
   it('复制失败不解除只读',async()=>{
     const {app,dom}=await setup();app.setInput('{"a":1}');dom.btnCopy.click();await Promise.resolve();await Promise.resolve();

@@ -1,6 +1,6 @@
 # 第三方组件许可声明
 
-本项目（json-dialect 1.8.2）的构建产物包含下列第三方组件。
+本项目（json-dialect 1.8.3）的构建产物包含下列第三方组件。
 本文件由 `npm run notices` 依据当前 `package-lock.json` 与已安装的 **生产依赖** 生成，
 请勿手工编辑；升级依赖后运行 `npm run notices` 重新生成。
 

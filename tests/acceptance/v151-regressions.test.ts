@@ -58,7 +58,8 @@ function mount(): DomRefs {
       <section class="pane pane--out" id="paneOut"><div class="pane__head"><span id="statsOut"></span><span id="staleBadge" hidden></span></div>
         <div id="editorOut"></div><div id="typePanel" hidden></div>
       </section>
-      <footer><span id="statusMsg" aria-live="polite"></span></footer>
+      <footer><span id="statusMsg" aria-live="polite"></span><span id="statusMeta"></span></footer>
+      <span id="targetHint" hidden></span>
       <button id="btnConvert"></button><button id="btnFormat"></button><button id="btnCompact"></button>
       <button id="btnSnippet">存为片段</button><button id="btnCompare">对比</button>
       <button id="btnCopy"></button><button id="btnDownload"></button>
@@ -78,7 +79,8 @@ function mount(): DomRefs {
     btnSnippet: q<HTMLButtonElement>('btnSnippet'), btnCompare: q<HTMLButtonElement>('btnCompare'),
     paneIn: q('paneIn'), paneOut: q('paneOut'), statsIn: q('statsIn'), statsOut: q('statsOut'),
     staleBadge: q('staleBadge'), fixbar: q('fixbar'), typePanel: q('typePanel'),
-    statusMsg: q('statusMsg'), btnConvert: q<HTMLButtonElement>('btnConvert'),
+    statusMsg: q('statusMsg'), statusMeta: q('statusMeta'), targetHint: q('targetHint'),
+    btnConvert: q<HTMLButtonElement>('btnConvert'),
     btnFormat: q<HTMLButtonElement>('btnFormat'), btnCompact: q<HTMLButtonElement>('btnCompact'),
     btnCopy: q<HTMLButtonElement>('btnCopy'), btnDownload: q<HTMLButtonElement>('btnDownload'),
     splitter: q('splitter'),
@@ -281,6 +283,64 @@ describe('v1.5.1 回归：P0 修复', () => {
     expect(document.getElementById('compareOverlay')).not.toBeNull();
     ctrl.switchTab('escape');
     expect(document.getElementById('compareOverlay')).toBeNull();
+  });
+
+  it('对比打开时聚焦关闭按钮，Tab 留在浮层，关闭时归还焦点', () => {
+    ctrl.setInput('{"a": 1}');
+    dom.btnCompare!.focus();
+    dom.btnCompare!.click();
+    const overlay = document.getElementById('compareOverlay')!;
+    const [first, last] = Array.from(overlay.querySelectorAll('button'));
+    expect(document.activeElement).toBe(first);
+    expect(dom.root!.inert).toBe(true);
+
+    first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(last);
+    last.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(first);
+    first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(document.getElementById('compareOverlay')).toBeNull();
+    expect(dom.root!.inert).toBe(false);
+    expect(document.activeElement).toBe(dom.btnCompare);
+  });
+
+  it('格式化失败时隐藏输出格式，恢复成功时重新显示', () => {
+    ctrl.setInput('{"a":');
+    expect(dom.targetHint!.hidden).toBe(true);
+    ctrl.setInput('{"a": 1}');
+    expect(dom.targetHint!.hidden).toBe(false);
+    ctrl.setInput('{"a":');
+    expect(dom.targetHint!.hidden).toBe(true);
+  });
+
+  it('格式化和转换输出压缩时不显示缩进宽度', () => {
+    ctrl.toggleCompact();
+    expect(dom.statusMeta!.textContent).toBe('严格 · 压缩');
+    ctrl.switchTab('convert');
+    expect(dom.statusMeta!.textContent).toBe('压缩');
+    ctrl.toggleCompact();
+    expect(dom.statusMeta!.textContent).toBe('美化 · 2 空格');
+  });
+
+  it('大文本在统计条明示关闭高亮，换回普通输入时清除提示', () => {
+    ctrl.setInput('{"a":"' + 'x'.repeat(100_001) + '"}');
+    expect(dom.statsIn.textContent).toContain('已关闭高亮（文本较大）');
+    ctrl.setInput('{"a": 1}');
+    expect(dom.statsIn.textContent).not.toContain('已关闭高亮');
+  });
+
+  it('从结构化结果切到转义时，空态和解码失败的输出都没有折叠槽', () => {
+    ctrl.setInput('{\n  "a": 1\n}');
+    expect(dom.editorOut.querySelector('.cm-foldGutter')).not.toBeNull();
+    ctrl.switchTab('escape');
+    expect(dom.editorIn.querySelector('.cm-foldGutter')).toBeNull();
+    expect(dom.editorOut.querySelector('.cm-foldGutter')).toBeNull();
+    dom.escapeStyleSelect!.value = 'base64';
+    dom.escapeStyleSelect!.dispatchEvent(new Event('change', { bubbles: true }));
+    ctrl.setEscapeDir('decode');
+    ctrl.setInput('%%%');
+    expect(dom.statusMsg.classList.contains('statusmsg--error')).toBe(true);
+    expect(dom.editorOut.querySelector('.cm-foldGutter')).toBeNull();
   });
 
   it('v1.6 / N16：跨 tab 载入片段时明示来源通道', () => {

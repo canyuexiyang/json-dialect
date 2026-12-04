@@ -473,14 +473,15 @@ export class AppController {
   private syncModeMeta(): void {
     const strict = this.strict ? '严格' : '容错';
     const compact = this.compact ? '压缩' : '美化';
-    let meta = `${strict} · ${compact} · 2 空格`;
+    const layout = this.compact ? compact : `${compact} · 2 空格`;
+    let meta = `${strict} · ${layout}`;
     let chip = `${strict} · ${compact}`;
     if (this.tab === 'escape') {
       const style = ESCAPE_LABEL[this.escapeStyle].replace(' 字符串', '');
       meta = `${style} · ${ESCAPE_DIR_LABEL[this.escapeDir]}`;
       chip = meta;
     } else if (this.tab === 'convert') {
-      meta = `${compact} · 2 空格`;
+      meta = layout;
       chip = compact;
     }
     if (this.dom.statusMeta) this.dom.statusMeta.textContent = meta;
@@ -494,7 +495,7 @@ export class AppController {
   private syncTargetHint(): void {
     const el = this.dom.targetHint;
     if (!el) return;
-    if (this.tab !== 'format' || !this.state) {
+    if (this.tab !== 'format' || !this.state?.output) {
       el.hidden = true;
       return;
     }
@@ -999,6 +1000,13 @@ export class AppController {
    */
   private bindGlobalKeys(): void {
     document.addEventListener('keydown', (e) => {
+      if (this.compareEl) {
+        if (e.key === 'Escape') {
+          this.closeCompare();
+          e.preventDefault();
+        }
+        return;
+      }
       const mod = e.metaKey || e.ctrlKey;
       // v1.7.2：切 tab 后焦点留在 tab 按钮上（点击与 Alt+1/2/3 都是），
       // CM6 的 searchKeymap 只在编辑器内触发，Ctrl+F 会落到浏览器原生查找。
@@ -1064,10 +1072,6 @@ export class AppController {
         }
       }
       if (e.key === 'Escape') {
-        if (this.closeCompare()) {
-          e.preventDefault();
-          return;
-        }
         if (closeOpenSelect()) return;
         const focusInCm = (document.activeElement as HTMLElement | null)?.closest?.('.cm-editor');
         if (!focusInCm && this.opts.surface === 'panel') {
@@ -1237,6 +1241,10 @@ export class AppController {
     const right = document.createElement('pre');
     left.className = 'cmp__col';
     right.className = 'cmp__col';
+    left.tabIndex = 0;
+    right.tabIndex = 0;
+    left.setAttribute('aria-label', '输入内容');
+    right.setAttribute('aria-label', '输出内容');
     for (let i = 0; i < rows; i++) {
       const a = inLines[i];
       const b = outLines[i];
@@ -1292,14 +1300,29 @@ export class AppController {
     overlay.addEventListener('click', (e) => {
       if (e.target === overlay) this.closeCompare();
     });
+    dialog.addEventListener('keydown', (e) => {
+      if (e.key !== 'Tab') return;
+      const boundary = e.shiftKey ? closeHead : closeFoot;
+      if (document.activeElement !== boundary) return;
+      e.preventDefault();
+      (e.shiftKey ? closeFoot : closeHead).focus();
+    });
     document.body.appendChild(overlay);
     this.compareEl = overlay;
+    if (this.dom.root) this.dom.root.inert = true;
+    closeHead.focus();
   }
 
   private closeCompare(): boolean {
     if (!this.compareEl) return false;
     this.compareEl.remove();
     this.compareEl = null;
+    if (this.dom.root) this.dom.root.inert = false;
+    const compareButton = this.dom.btnCompare;
+    const trigger = compareButton?.closest('#moreMenu')
+      ? document.getElementById('moreActions')
+      : compareButton;
+    trigger?.focus();
     return true;
   }
 
@@ -1379,6 +1402,8 @@ export class AppController {
   private syncTabControls(): void {
     const isEscape = this.tab === 'escape';
     const isFormat = this.tab === 'format';
+    // 转义结果始终是纯文本，空态和解码失败也不沿用上一通道的折叠槽。
+    if (isEscape) this.out.setLang('java');
     this.dom.fmtSelect.hidden = isEscape;
     this.dom.resetAuto.hidden = isEscape || this.locked === null;
     // v1.5.1 / N07：转义 tab 是纯文本通道，来源标签与「手动锁定」徽标都得收起，
@@ -1536,6 +1561,7 @@ export class AppController {
     this.clearSuggestion();
     this.state = null;
     this.escapeOutput = '';
+    this.syncTargetHint();
     this.setButtons(false);
     this.dom.staleBadge.hidden = !this.lastGoodOutput;
     this.dom.editorOut.classList.toggle('is-stale', !!this.lastGoodOutput);
@@ -1768,9 +1794,6 @@ export class AppController {
 
     this.lastGoodOutput = res.output;
     this.out.setDoc(res.output);
-    // v1.6 / N16：转义输出是纯文本，不该沿用上一通道的 JSON/Python 语法高亮。
-    // EditorLang 的 'java' 是「无高亮」档（见 editor.ts / FR-A18）。
-    this.out.setLang('java');
     this.dom.staleBadge.hidden = true;
     this.dom.editorOut.classList.remove('is-stale');
     this.in.clearHighlight();
@@ -2038,7 +2061,10 @@ export class AppController {
   private updateStats(inText: string, outText: string): void {
     const a = computeStats(inText);
     const b = computeStats(outText);
-    this.dom.statsIn.textContent = `行 ${a.lines} · 字符 ${a.chars}`;
+    const highlightNotice = this.tab !== 'escape' && a.chars > T1 ? ' · 已关闭高亮（文本较大）' : '';
+    const inStats = `行 ${a.lines} · 字符 ${a.chars}${highlightNotice}`;
+    this.dom.statsIn.textContent = inStats;
+    this.dom.statsIn.title = highlightNotice ? inStats : '';
     this.dom.statsOut.textContent = `行 ${b.lines} · 字符 ${b.chars}`;
   }
 
