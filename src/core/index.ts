@@ -21,7 +21,7 @@ import { toPython, type TypeOverride } from './serialize/toPython.js';
 import { toJavaEsc } from './serialize/toJavaEsc.js';
 import { marksToFixes, dedupeFixes, clipSnippet, type FixEntry, type DuplicateInfo } from './fixLog.js';
 import { Deadline, ParseError, TimeoutError } from './errors.js';
-import { findLogPrefix } from './logPrefix.js';
+import { findLogPrefixCandidates } from './logPrefix.js';
 import { applyOverrides } from './overrides.js';
 import { keyToString, type JVal } from './ir.js';
 import {
@@ -94,6 +94,8 @@ export interface ConvertOptions {
    * 传入后不再解析该前缀，并把「剥离了什么」写进修正记录 —— 剥离本身必须可见。
    */
   strippedPrefix?: string;
+  /** 内部：候选验证时不再递归生成前缀建议 */
+  noPrefixHint?: boolean;
 }
 
 interface ParserOpts {
@@ -303,7 +305,26 @@ function convertWithDeadline(text: string, opts: ConvertOptions, deadline: Deadl
 
   // 全部失败（FR-D13）：若主干结构之前存在疑似日志前缀，给出一键剥离入口。
   // 注意只在此处「建议」，是否真的剥离由用户点击决定 —— 绝不自动剥。
-  const hint = prefixMark ? null : findLogPrefix(text, tokens, deadline);
+  // v1.10 / Y-8（D4 拍板）：候选必须按锁定格式与档位验证可解析，
+  // 只展示「剥掉后确实能处理」的主体，绝不给可处理假象。
+  let hint: { prefix: string; body: string } | null = null;
+  if (!prefixMark && !opts.noPrefixHint) {
+    const candidates = findLogPrefixCandidates(text, tokens, deadline);
+    for (const c of candidates) {
+      const probe = convert(c.body, {
+        force: opts.force ?? undefined,
+        strictOnly: opts.strictOnly,
+        noPrefixHint: true,
+        timeoutMs: opts.timeoutMs,
+      });
+      // 只接受首选格式直接解析成功；跨格式回退（如 `[main]` 被 Map 兜住）
+      // 不算「可处理」，否则线程名方括号会被错当成主体。
+      if (probe.status === 'ok' || probe.status === 'fixed') {
+        hint = { prefix: c.prefix, body: c.body };
+        break;
+      }
+    }
+  }
 
   return {
     status: 'error',

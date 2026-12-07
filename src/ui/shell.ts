@@ -138,7 +138,17 @@ __WIDTH_HINT__
   <code class="pathbar__path pathbar__path--empty" id="pathText" role="status" aria-live="polite">点选 JSON 中的键或值</code>
   <span class="badge badge--kind" id="pathKind" hidden></span>
   <span class="pathbar__hint">点击输入或输出中的键 / 值即可定位</span>
-  <button id="pathCopy" class="btn btn--ghost btn--xs pathbar__copy" type="button" disabled>复制</button>
+  <button id="pathCopy" class="btn btn--ghost btn--xs pathbar__copy" type="button" disabled>复制路径</button>
+</div>
+
+<!-- ①c 路径导航行（v1.10 / FR-Y1～Y3）：仅在选中有效节点时出现，独占一行不挤占路径文本 -->
+<div id="pathNav" class="pathnav" role="group" aria-label="结构导航">
+  <span class="pathnav__label">导航</span>
+  <button id="pathParent" class="btn btn--ghost btn--xs pathbar__nav" type="button" title="前往父节点" aria-label="前往父节点" disabled>↑ 父</button>
+  <button id="pathPrev" class="btn btn--ghost btn--xs pathbar__nav" type="button" title="上一个同级" aria-label="上一个同级" disabled>← 上一个</button>
+  <button id="pathNext" class="btn btn--ghost btn--xs pathbar__nav" type="button" title="下一个同级" aria-label="下一个同级" disabled>下一个 →</button>
+  <button id="pathFindKey" class="btn btn--ghost btn--xs pathbar__nav" type="button" title="查找下一处相同键" aria-label="查找下一处相同键" disabled>同名</button>
+  <button id="pathCopyValue" class="btn btn--ghost btn--xs pathbar__nav" type="button" title="复制当前值" aria-label="复制当前值" disabled>复制值</button>
 </div>
 
 <!-- ② 输入区（可编辑） -->
@@ -308,9 +318,15 @@ export function mountShell(surface: SurfaceKind): DomRefs {
     paneIn: qOpt('paneIn'),
     paneOut: qOpt('paneOut'),
     pathBar: qOpt('pathBar'),
+    pathNav: qOpt('pathNav'),
     pathText: qOpt('pathText'),
     pathKind: qOpt('pathKind'),
     pathCopy: qOpt<HTMLButtonElement>('pathCopy'),
+    pathParent: qOpt<HTMLButtonElement>('pathParent'),
+    pathPrev: qOpt<HTMLButtonElement>('pathPrev'),
+    pathNext: qOpt<HTMLButtonElement>('pathNext'),
+    pathFindKey: qOpt<HTMLButtonElement>('pathFindKey'),
+    pathCopyValue: qOpt<HTMLButtonElement>('pathCopyValue'),
     statsIn: q('statsIn'),
     statsOut: q('statsOut'),
     staleBadge: q('staleBadge'),

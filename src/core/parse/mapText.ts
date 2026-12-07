@@ -100,7 +100,20 @@ export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseO
       const counts = new Map<string, number>();
       for (let i = 0; i < boundaries.length - 1; i++) {
         const [a, b] = trim(boundaries[i] + 1, boundaries[i + 1]);
-        if (a === b) continue;
+        if (a === b) {
+          // v1.10 / Y-7（D3 拍板）：空分隔项 `{a=1,,b=2}` 不再静默吞掉。
+          // 严格档报错并定位；容错档记入修正记录（修复前后均可见）。
+          const p = span(boundaries[i] + 1, boundaries[i] + 1);
+          if (opts.strict) fail(p.start, 'unexpected_token', 'Map 存在空分隔项（连续分隔符）');
+          marks.push({
+            type: 'separator_fixed',
+            line: p.line,
+            col: p.col,
+            before: text.slice(boundaries[i], boundaries[i + 1] + 1),
+            after: text.slice(boundaries[i], boundaries[i + 1]),
+          });
+          continue;
+        }
         if (raw[0] === '[') {
           items.push(node(a, b, makePath(path, items.length), depth + 1));
           continue;

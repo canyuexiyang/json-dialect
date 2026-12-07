@@ -20,7 +20,13 @@ export function looksLikeJavaEscaped(text: string): boolean {
   const t = text.trim();
   if (t.length < 2) return false;
   if (!(t[0] === '"' && t[t.length - 1] === '"')) return false;
-  return t.slice(1, -1).includes('\\"');
+  const body = t.slice(1, -1);
+  if (body.includes('\\"')) return true;
+  // v1.10 / Y-7（D3 拍板）：Java 目标可产出不含 \" 的合法字符串（如 "[1, 2]"）。
+  // 手动锁定 Java 的严格档应接受「整段包裹 + 解码后是完整 JSON 容器」，
+  // 否则自产出无法回读。纯标量（如 "hello"）仍不算 Java 转义串。
+  const inner = body.replace(/\\"/g, '"');
+  return /^\s*[{[]/.test(inner) && /[}\]]\s*$/.test(inner);
 }
 
 export function unescapeJavaText(text: string, deadline?: Deadline): string {

@@ -32,31 +32,80 @@ const BRACKET_SEGMENT = /^\s*\[[^\]]*\]\s*/;
  * 后面跟的是值。判据简单可靠，不涉及穷举日志格式。
  */
 function isBracketSegment(text: string, at: number): boolean {
-  return BRACKET_SEGMENT.test(text.slice(at));
+  const rest = text.slice(at);
+  if (!BRACKET_SEGMENT.test(rest)) return false;
+  // v1.10 / Y-8：以 { 或 [ 开头的是数据结构（数组/嵌套数组），不是日志线程名。
+  const inner = rest.slice(1, rest.indexOf(']')).trim();
+  if (/^[{[]/.test(inner)) return false;
+  return true;
 }
 
 /**
- * 定位主干结构之前的前缀。
+ * v1.10 / Y-8（D4 拍板）：按**平衡括号**提取候选主体，而不是「第一个 { 或 [」。
  *
- * 返回 null 的三种情况：找不到结构起始 token / 它就在最开头（无前缀）/ 前缀全是空白。
- * 是否真的提供「一键剥离」入口由调用方决定（还需验证剥离后能解析成功）。
+ * 原缺陷：`INFO [{"id":1}]` 会把数组内的 `{` 当成主体起点，剥掉 `INFO [` 后
+ * 留下 `{"id":1}]` 这条非法尾部；`INFO [1,2]` 则完全没有建议。
+ * 新实现从每个候选开括号扫描到**配对闭合**，只把完整结构作为候选，
+ * 并按「最外层优先」排序（先 `[`，再它内部的 `{`）。调用方仍需按锁定格式
+ * 与档位验证候选能解析成功，才会展示建议。
  */
-export function findLogPrefix(text: string, tokens: readonly Token[] = lex(text).tokens, deadline?: Deadline): LogPrefix | null {
-  let start = -1;
+export interface LogPrefixCandidate extends LogPrefix {
+  /** 候选主体（平衡括号内的完整文本） */
+  body: string;
+}
+
+function matchingClose(text: string, open: number, openCh: string, closeCh: string): number {
+  let depth = 0;
+  let quote = '';
+  for (let i = open; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\') i++;
+      else if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (ch === openCh) depth++;
+    else if (ch === closeCh) {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+export function findLogPrefixCandidates(
+  text: string,
+  tokens: readonly Token[] = lex(text).tokens,
+  deadline?: Deadline,
+): LogPrefix[] {
+  const out: LogPrefix[] = [];
+  const seen = new Set<number>();
   for (const t of tokens) {
     deadline?.check();
     if (t.type !== 'punct') continue;
-    if (t.raw === '{') {
-      start = t.start;
-      break;
+    const openCh = t.raw;
+    const closeCh = openCh === '{' ? '}' : openCh === '[' ? ']' : '';
+    if (!closeCh || seen.has(t.start)) continue;
+    // v1.10 / Y-8：不再按正则猜「线程名方括号段」—— 交给后续按格式/档位验证。
+    // `[main]` 不是合法 JSON，会自然被否决；`[1,2]` 合法，会保留。
+    const close = matchingClose(text, t.start, openCh, closeCh);
+    if (close < 0) continue;
+    // 吞掉该配对范围内的内层开括号，避免给出半截主体的建议
+    for (const inner of tokens) {
+      if (inner.type === 'punct' && inner.start > t.start && inner.start < close) seen.add(inner.start);
     }
-    if (t.raw === '[' && !isBracketSegment(text, t.start)) {
-      start = t.start;
-      break;
-    }
+    const prefix = text.slice(0, t.start);
+    if (prefix.trim() === '') continue;
+    out.push({ prefix, body: text.slice(t.start, close + 1), start: t.start });
   }
-  if (start <= 0 || start >= text.length) return null;
-  const prefix = text.slice(0, start);
-  if (prefix.trim() === '') return null;
-  return { prefix, body: text.slice(start), start };
+  return out;
+}
+
+/**
+ * 定位主干结构之前的前缀（兼容旧调用）。
+ * 现在返回按平衡括号提取的**第一个（最外层）候选**。
+ */
+export function findLogPrefix(text: string, tokens: readonly Token[] = lex(text).tokens, deadline?: Deadline): LogPrefix | null {
+  return findLogPrefixCandidates(text, tokens, deadline)[0] ?? null;
 }

@@ -189,6 +189,98 @@ export function locate(ir: JVal | null | undefined, text: string, offset: number
   return null;
 }
 
+/**
+ * v1.10 / Y-1：路径段的父子与同级导航（纯函数，不读 DOM）。
+ *
+ * 语义：
+ *  - 父节点 = 去掉最后一段；根节点无父（返回 null）。
+ *  - 同级 = 同一父容器下、与最后一段同类型的相邻成员。对象的同级是相邻键，
+ *    数组的同级是相邻下标；不同类型（对象成员 vs 数组元素）不互跳。
+ *  - 用户点 key 与点 value 同路径（FR-P 决策 D-4），因此导航只看 segments。
+ */
+export function parentPath(segments: PathSegment[]): PathSegment[] | null {
+  return segments.length === 0 ? null : segments.slice(0, -1);
+}
+
+export function siblingPath(segments: PathSegment[], dir: -1 | 1, ir: JVal): PathSegment[] | null {
+  if (segments.length === 0) return null;
+  const parent = resolveSegments(ir, segments.slice(0, -1));
+  if (!parent) return null;
+  const last = segments[segments.length - 1];
+  if (parent.k === 'obj' && last.kind === 'key') {
+    const i = parent.entries.findIndex((e) => keyToString(e.key) === last.key);
+    if (i < 0) return null;
+    const next = parent.entries[i + dir];
+    if (!next) return null;
+    return [...segments.slice(0, -1), keySegment(next.key)];
+  }
+  if (parent.k === 'arr' && last.kind === 'index') {
+    const next = segments.slice(0, -1).concat({ kind: 'index', index: last.index + dir });
+    return resolveSegments(ir, next) ? next : null;
+  }
+  return null;
+}
+
+/** 从 IR 根节点按路径段解析出节点；任何越界 / 键不存在均返回 null */
+export function resolveSegments(ir: JVal, segments: PathSegment[]): JVal | null {
+  let node: JVal = ir;
+  for (const seg of segments) {
+    if (seg.kind === 'key') {
+      if (node.k !== 'obj') return null;
+      const found = node.entries.find((e) => keyToString(e.key) === seg.key);
+      if (!found) return null;
+      node = found.val;
+    } else {
+      if (node.k !== 'arr' || seg.index < 0 || seg.index >= node.items.length) return null;
+      node = node.items[seg.index];
+    }
+  }
+  return node;
+}
+
+/**
+ * 节点的 IR 值文本（供「复制值」取程序产物；不读编辑器 DOM）。
+ * 数字一律用 raw，全程不 Number()（FR-A11 精度承诺）。容器用稳定的
+ * JSON 片段拼装，字符串走 JSON.stringify 以保留正确转义。
+ */
+export function valueTextOf(node: JVal): string {
+  switch (node.k) {
+    case 'str': return node.value;
+    case 'num': return node.raw;
+    case 'bool': return node.value ? 'true' : 'false';
+    case 'null': return 'null';
+    case 'arr': return '[' + node.items.map(valueTextOf).join(', ') + ']';
+    case 'obj':
+      return '{' + node.entries
+        .map((e) => JSON.stringify(keyToString(e.key)) + ': ' + valueTextOf(e.val))
+        .join(', ') + '}';
+  }
+}
+
+/**
+ * v1.10 / Y-2：从 IR 中查找下一个同名键（深度优先，循环回绕）。
+ * 返回完整路径段；找不到返回 null。
+ */
+export function findNextKey(ir: JVal, key: string, from: PathSegment[]): PathSegment[] | null {
+  const all: PathSegment[][] = [];
+  const walk = (node: JVal, path: PathSegment[]): void => {
+    if (node.k === 'obj') {
+      for (const e of node.entries) {
+        const seg: PathSegment = keySegment(e.key);
+        if (keyToString(e.key) === key) all.push([...path, seg]);
+        walk(e.val, [...path, seg]);
+      }
+    } else if (node.k === 'arr') {
+      node.items.forEach((item, i) => walk(item, [...path, { kind: 'index', index: i }]));
+    }
+  };
+  walk(ir, []);
+  if (all.length === 0) return null;
+  const cursor = formatPath(from);
+  const idx = all.findIndex((p) => formatPath(p) === cursor);
+  return all[(idx + 1) % all.length];
+}
+
 /** 输出区二次解析支持的输出语言（java 为转义串，坐标系不可映射，FR-P8） */
 export type PathLang = 'json' | 'python';
 

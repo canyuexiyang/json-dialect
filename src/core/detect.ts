@@ -103,6 +103,15 @@ export function detect(tokens: Token[], rawText: string): DetectResult {
     }
   }
 
+  // v1.10 / Y-7（D3 拍板）：根标量单引号串（如 'hello'）是 Python 字面量，
+  // 原实现无信号 → 默认 JSON → 严格档报错。给它一个 Python 信号，
+  // 与合法 JSON 双引号串及 Java 转义串区分开。
+  const rootScalar = toks.length === 1 && toks[0].type === 'string';
+  if (rootScalar && toks[0].quote === "'") {
+    scores.python += 4;
+    reasons.push('根标量单引号串 (+4，Python 字面量)');
+  }
+
   // 注释信号（取自原始 token 流，significant 已过滤，需单独统计）
   for (const t of tokens) {
     if (t.type === 'comment' && counts.pyComment < CAP) {

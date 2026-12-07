@@ -22,7 +22,10 @@ import {
   type EscapeDir,
 } from '../core/escapeText.js';
 import { suggestFormats, type FormatSuggestion } from '../core/suggestFormat.js';
-import { locate, pathIrFor, supportsPath, type PathHit, type PathLang } from '../core/path.js';
+import {
+  locate, pathIrFor, supportsPath, parentPath, siblingPath, findNextKey,
+  resolveSegments, valueTextOf, type PathHit, type PathLang, type PathSegment,
+} from '../core/path.js';
 import type { JVal } from '../core/types.js';
 import { createEditor, type EditorHandle } from './editor.js';
 import { copyText, selectAllIn } from './clipboard.js';
@@ -117,9 +120,15 @@ export interface DomRefs {
   splitter?: HTMLElement;
   /** v1.4 路径条：全部可选 —— 老测试挂的精简 DOM 里没有这些节点 */
   pathBar?: HTMLElement;
+  pathNav?: HTMLElement;
   pathText?: HTMLElement;
   pathKind?: HTMLElement;
   pathCopy?: HTMLButtonElement;
+  pathParent?: HTMLButtonElement;
+  pathPrev?: HTMLButtonElement;
+  pathNext?: HTMLButtonElement;
+  pathFindKey?: HTMLButtonElement;
+  pathCopyValue?: HTMLButtonElement;
 }
 
 /** 性能三档阈值（FR-G2/G3/G4）
@@ -244,6 +253,9 @@ export class AppController {
   private activePane: 'in' | 'out' = 'in';
   /** v1.4：当前可复制的路径（空串 = 无路径，复制按钮禁用） */
   private pathValue = '';
+  /** v1.10 / Y-1：当前路径段与所属窗格，供父子/同级/找同键导航 */
+  private pathSegments: PathSegment[] = [];
+  private pathPane: 'in' | 'out' = 'in';
   /** v1.4：路径条当前展示的完整文本（供溢出重新裁剪） */
   private pathShown = '';
   /** v1.4：路径文本的中段省略锚点；空串表示这不是一条路径（占位/原因） */
@@ -260,7 +272,7 @@ export class AppController {
   private resizeRaf = 0;
   /** v1.5 / D26：输入片段（纯内存，绝不落盘，刷新即失；上限 8 条防挤爆） */
   /** v1.6 / N16：片段带来源 tab —— 跨 tab 复用纯文本会让人误以为丢了结构 */
-  private snippets: Array<{ text: string; tab: TabId }> = [];
+  private snippets: Array<{ text: string; tab: TabId; name: string }> = [];
   /** 连续复制从最近一次成功重新计时。 */
   private copyFeedbackTimer?: number;
   /** v1.9 / X-1：输入版本号，每次输入变化递增；迟到交接用它保护新编辑 */
@@ -766,7 +778,7 @@ export class AppController {
         this.setStatus('最新片段就是它（不重复保存）');
         return;
       }
-      this.snippets.unshift({ text, tab: this.tab });
+      this.snippets.unshift({ text, tab: this.tab, name: `片段 ${this.snippets.length + 1}` });
       if (this.snippets.length > 8) this.snippets.length = 8;
       this.renderSnippets();
       this.setStatus('已存为片段（仅本次会话，刷新即失）');
@@ -848,6 +860,12 @@ export class AppController {
 
     // v1.4 路径条（FR-P6 / FR-P7）：按钮复制 + 双击路径文本复制 + 键盘复制
     this.dom.pathCopy?.addEventListener('click', () => void this.copyPath());
+    // v1.10 / Y-1～Y-3：结构导航
+    this.dom.pathParent?.addEventListener('click', () => this.navigatePath('parent'));
+    this.dom.pathPrev?.addEventListener('click', () => this.navigatePath('prev'));
+    this.dom.pathNext?.addEventListener('click', () => this.navigatePath('next'));
+    this.dom.pathFindKey?.addEventListener('click', () => this.navigatePath('findKey'));
+    this.dom.pathCopyValue?.addEventListener('click', () => void this.copyPathValue());
     this.dom.pathText?.addEventListener('dblclick', () => void this.copyPath());
     this.dom.pathBar?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
@@ -888,6 +906,56 @@ export class AppController {
       const open = this.dom.fixbar.classList.toggle('fixbar--open');
       this.dom.fixbar.setAttribute('aria-expanded', String(open));
     });
+  }
+
+  // ── v1.10 结构导航（FR-Y1～Y3） ────────────────────────────────────
+
+  private pathIr(): JVal | null | undefined {
+    if (this.pathPane === 'in') return this.state?.ir;
+    return this.irForPane('out');
+  }
+
+  private navigatePath(how: 'parent' | 'prev' | 'next' | 'findKey'): void {
+    const ir = this.pathIr();
+    if (!ir || this.pathSegments.length === 0) return;
+    let target: PathSegment[] | null = null;
+    switch (how) {
+      case 'parent': target = parentPath(this.pathSegments); break;
+      case 'prev': target = siblingPath(this.pathSegments, -1, ir); break;
+      case 'next': target = siblingPath(this.pathSegments, 1, ir); break;
+      case 'findKey': {
+        const last = this.pathSegments[this.pathSegments.length - 1];
+        if (last.kind !== 'key') return;
+        target = findNextKey(ir, last.key, this.pathSegments);
+        break;
+      }
+    }
+    if (!target || !resolveSegments(ir, target)) return;
+    this.pathSegments = target;
+    this.pathValue = '';
+    this.setPathText('$' + target.map((s) => s.kind === 'index' ? '[' + s.index + ']' : '.' + s.key).join(''), false);
+    this.syncPathNavButtons(ir);
+  }
+
+  private syncPathNavButtons(ir?: JVal | null): void {
+    const node = ir ?? this.pathIr();
+    const canNav = !!node && this.pathSegments.length > 0;
+    if (this.dom.pathParent) this.dom.pathParent.disabled = !canNav;
+    if (this.dom.pathPrev) this.dom.pathPrev.disabled = !canNav || !siblingPath(this.pathSegments, -1, node!);
+    if (this.dom.pathNext) this.dom.pathNext.disabled = !canNav || !siblingPath(this.pathSegments, 1, node!);
+    const last = this.pathSegments[this.pathSegments.length - 1];
+    if (this.dom.pathFindKey) this.dom.pathFindKey.disabled = !canNav || last?.kind !== 'key';
+    if (this.dom.pathCopyValue) this.dom.pathCopyValue.disabled = !canNav || !resolveSegments(node!, this.pathSegments);
+  }
+
+  /** v1.10 / Y-3：复制当前节点的 IR 值（程序产物，非 DOM） */
+  private async copyPathValue(): Promise<void> {
+    const ir = this.pathIr();
+    if (!ir) return;
+    const node = resolveSegments(ir, this.pathSegments);
+    if (!node) return;
+    const res = await copyText(valueTextOf(node));
+    this.setStatus(res.ok ? '已复制当前值' : res.message, res.ok ? 'info' : 'error');
   }
 
   /** v1.9 / X-6：本地文件读取的统一实现（拖入与文件选择共用，零网络） */
@@ -943,6 +1011,7 @@ export class AppController {
   /** 光标事件入口（单击 / 双击 / 拖选 / 方向键），记录所属编辑器 */
   private onCursor(pane: 'in' | 'out', offset: number): void {
     this.activePane = pane;
+    this.pathPane = pane;
     this.updatePath(pane, offset);
   }
 
@@ -1026,6 +1095,7 @@ export class AppController {
     if (!this.dom.pathBar) return;
     this.dom.pathBar.hidden = false;
     this.pathValue = hit.path;
+    this.pathSegments = hit.segments;
     this.pathHead = '$';
     this.setPathText(hit.path, false);
     const kind = this.dom.pathKind;
@@ -1034,15 +1104,19 @@ export class AppController {
       kind.textContent = hit.target === 'key' ? '键' : (KIND_LABEL[hit.valueKind] ?? '');
     }
     if (this.dom.pathCopy) this.dom.pathCopy.disabled = false;
+    // v1.10：路径变化时同步导航按钮可用态
+    this.syncPathNavButtons();
   }
 
   private showPathReason(reason: string): void {
     this.pathValue = '';
+    this.pathSegments = [];
     this.pathHead = '';
     if (this.dom.pathBar) this.dom.pathBar.hidden = false;
     this.setPathText(reason, true);
     if (this.dom.pathKind) this.dom.pathKind.hidden = true;
     if (this.dom.pathCopy) this.dom.pathCopy.disabled = true;
+    this.syncPathNavButtons(null);
     // 禁用态必须把「已复制」的临时文案收回，否则会出现
     //「路径条写着报错、按钮却写着已复制」的自相矛盾画面
     this.resetPathCopyLabel();
@@ -1051,11 +1125,14 @@ export class AppController {
   /** 清空（切 tab / 空文档）：回到占位态，且不保留任何可复制内容（FR-P9） */
   private clearPath(): void {
     this.pathValue = '';
+    this.pathSegments = [];
     this.pathHead = '';
     if (this.dom.pathBar) this.dom.pathBar.hidden = this.tab === 'escape';
+    if (this.dom.pathNav) this.dom.pathNav.hidden = this.tab === 'escape';
     this.setPathText(PATH_PLACEHOLDER, true);
     if (this.dom.pathKind) this.dom.pathKind.hidden = true;
     if (this.dom.pathCopy) this.dom.pathCopy.disabled = true;
+    this.syncPathNavButtons(null);
     this.resetPathCopyLabel();
   }
 
@@ -1276,22 +1353,42 @@ export class AppController {
     tip.className = 'snippetbar__tip';
     tip.textContent = '片段（仅本会话）：';
     bar.appendChild(tip);
-    this.snippets.forEach((s, i) => {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = 'snippetbar__chip';
-      chip.dataset.fromTab = s.tab;
-      // v1.6 / N16：来自别的 tab 的片段要标出来，避免把转义纯文本误灌进格式化通道
-      const from = TAB_TEXT[s.tab];
-      chip.title = `来自${from} · ${s.text.slice(0, 200)}`;
-      chip.textContent = s.text.replace(/\s+/g, ' ').slice(0, 18) || '(空)';
-      chip.setAttribute('aria-label', `片段 ${i + 1}，来自${from}`);
-      chip.addEventListener('click', () => {
-        this.setInput(s.text);
-        this.setStatus(s.tab === this.tab ? `已载入片段 ${i + 1}` : `已载入${from}的片段 ${i + 1}（注意来源通道不同）`);
+    // v1.10 / Y-7：过滤框（按名称 / 内容）
+    const filter = document.createElement('input');
+    filter.type = 'search';
+    filter.className = 'snippetbar__filter';
+    filter.placeholder = '过滤片段';
+    filter.setAttribute('aria-label', '过滤片段');
+    const renderChips = (): void => {
+      bar.querySelectorAll('.snippetbar__chip').forEach((el) => el.remove());
+      const q = filter.value.trim().toLowerCase();
+      this.snippets.forEach((s, i) => {
+        if (q && !`${s.name} ${s.text}`.toLowerCase().includes(q)) return;
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'snippetbar__chip';
+        chip.dataset.fromTab = s.tab;
+        // v1.6 / N16：来自别的 tab 的片段要标出来
+        const from = TAB_TEXT[s.tab];
+        chip.title = s.name + ' · 来自' + from + ' · ' + s.text.slice(0, 200);
+        chip.textContent = s.name + ': ' + (s.text.replace(/\s+/g, ' ').slice(0, 14) || '(空)');
+        chip.setAttribute('aria-label', `片段 ${s.name}，来自${from}，点击载入，Alt+点击删除`);
+        chip.addEventListener('click', (e) => {
+          if (e.altKey) {
+            this.snippets.splice(i, 1);
+            this.renderSnippets();
+            this.setStatus('已删除片段 ' + s.name);
+            return;
+          }
+          this.setInput(s.text);
+          this.setStatus(s.tab === this.tab ? `已载入 ${s.name}` : `已载入${from}的 ${s.name}（注意来源通道不同）`);
+        });
+        bar.appendChild(chip);
       });
-      bar.appendChild(chip);
-    });
+    };
+    filter.addEventListener('input', renderChips);
+    bar.appendChild(filter);
+    renderChips();
     const clear = document.createElement('button');
     clear.type = 'button';
     clear.className = 'btn btn--ghost snippetbar__clear';
@@ -1635,6 +1732,7 @@ export class AppController {
       this.dom.pathBar.hidden = isEscape;
       if (isEscape) this.clearPath();
     }
+    if (this.dom.pathNav) this.dom.pathNav.hidden = isEscape;
     // v1.5 / D11：tabpanel 的 labelledby 动态指向当前选中的 tab
     const activeTabId = this.tab === 'format' ? 'tabFormat' : this.tab === 'escape' ? 'tabEscape' : 'tabConvert';
     this.dom.paneIn?.setAttribute('aria-labelledby', activeTabId);

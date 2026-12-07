@@ -617,6 +617,38 @@ for (const width of WIDTHS) {
       fileProbe,
     );
 
+    // ── v1.10 / FR-Y1/Y3/Y8：路径条导航按钮启用 + 三档不溢出 ──
+    await fill(page, '{"a":{"b":[{"c":1}]}}');
+    await sleep(350);
+    await clickToken(page, '#editorIn', 'c');
+    const navProbe = await page.evaluate(() => {
+      const ids = ['pathParent', 'pathPrev', 'pathNext', 'pathFindKey', 'pathCopyValue'];
+      const btns = ids.map((id) => document.getElementById(id));
+      return {
+        present: btns.every(Boolean),
+        pathShown: !document.getElementById('pathBar')?.hidden,
+        navShown: !document.getElementById('pathNav')?.hidden,
+        enabled: btns.filter((b) => b && !b.disabled).map((b) => b.id),
+        labels: btns.map((b) => b?.getAttribute('aria-label') ?? ''),
+        inside: btns.every((b) => {
+          const r = b?.getBoundingClientRect();
+          return !!r && r.width > 0 && r.right <= innerWidth + 1;
+        }),
+      };
+    });
+    check(
+      `${width}px v1.10/FR-Y1 路径导航按钮存在、点选后启用、三档不溢出`,
+      navProbe.present && navProbe.pathShown && navProbe.navShown && navProbe.inside &&
+        navProbe.enabled.includes('pathParent') &&
+        navProbe.enabled.includes('pathFindKey') &&
+        navProbe.enabled.includes('pathCopyValue') &&
+        navProbe.labels.every((l) => l.length > 0),
+      navProbe,
+    );
+    // 复位输入，避免影响后续菜单断言
+    await fill(page, DOC);
+    await sleep(250);
+
     // ── v1.8 / 侧边栏更多菜单：默认收拢，打开后不越界，chip 也能开 ──
     const menuProbe = await page.evaluate(() => {
       const trigger = document.getElementById('moreActions');
