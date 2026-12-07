@@ -1,10 +1,10 @@
 # JSON Dialect
 
-一个**纯本地**的 Chrome 扩展（MV3），用于 **Python 字面量 ↔ 标准 JSON ↔ Java 转义字符串 ↔ `Map.toString()`** 四向互转。
+一个**纯本地**的 Chrome 扩展（MV3），读取 Python 字面量、标准 JSON、Java 转义字符串和 `Map.toString()`，并输出 Python 字面量、标准 JSON 或 Java 转义字符串。
 
 设计取向是「**格式翻译器**」而不是「JSON 校验器」——目标是把眼前这段文本变成能被目标语言直接吃掉的形态，**容错优先，能救就救**。
 
-> **零网络 · 零埋点 · 零落盘。** 全部转换在浏览器本地完成，
+> **零网络 · 零埋点。** 全部转换在浏览器本地完成。独立标签页使用浏览器页面会话存储恢复刷新前的编辑状态。
 > manifest 仅声明 `["storage", "sidePanel"]` 两项权限，**无任何 host 权限**。
 >
 > **当前版本 v1.8.3**（2026-12-04）—— 修复 Alt 同级节点折叠和展开、大文本折叠、格式化错误提示、压缩文案和对比浮层键盘焦点。在 Chrome 实际加载扩展，复测了真实侧边栏和独立标签页的三个 Tab。见 [GitHub Release](https://github.com/canyuexiyang/json-dialect/releases/tag/v1.8.3) · [实际扩展验收](docs/04-验收/v1.8.3-实际扩展验收.md) · [缺陷记录](docs/05-缺陷/2026-12-04-v1.8.3-折叠与交互修复.md)。
@@ -36,23 +36,24 @@ npm run verify:all      # 全量门禁（推荐，见下）
 npm run build           # 构建 → dist/
 ```
 
-**`npm run verify:all`** 是唯一的发布门禁，串起六项：
+**`npm run verify:all`** 串起六项自动检查。界面改动还需运行浏览器回归。
 
 | 门禁项 | 内容 | 当前结果 |
 |---|---|---|
 | `typecheck` | `tsc --noEmit`，严格模式 | 0 错误 |
 | `check:notices` | `THIRD-PARTY-NOTICES.md` 与生产依赖树逐项一致（18 个组件） | 通过 |
-| `test` | Vitest 全量（22 个文件，含 `v151-regressions.test.ts` 21 项、`v16-features.test.ts` 9 项、`v17-features.test.ts` 15 项、`v172-maintenance.test.ts` 2 项、`v18-ui-refactor.test.ts` 6 项，以及体检新增 3 项继承/快照回归） | **418 通过 / 0 失败**（v1.8.1 为 417） |
+| `test` | Vitest 全量（22 个文件，含转换、编辑器交互和性能回归） | v1.8.3 发布基线 **426 通过** |
 | `build` | Vite 构建 + manifest 拷入产物（含侧边栏/worker 存在性断言） | 通过 |
 | `verify:python` | 当前引擎运行 67 个 convert 样本 + 16 个转义样本，用目标语言解释器 / 独立 Python 实现反解并与黄金样本比对 | **83 项全部通过** |
 | `check:privacy` | 隐私与权限静态审查 | 通过 |
 
 单跑某一类：`npm run test:unit` / `test:prop` / `test:ac` / `bench`。
 
-**`npm run verify:ui`（v1.5 起为第二门禁，改 UI 必跑）**：puppeteer 驱动真实 Chrome，**101 项断言**（v1.8.2 起，v1.8.1 为 100 项） —— CM6 部件令牌落地（`getComputedStyle` 实测）、三档宽度 resize 无溢出、浮层不被裁、`Ctrl+F` 搜索面板造型与切 tab 后的焦点兜底、深色 computed style、类型面板真降级、空态示例、`Tab` 焦点链、macOS Option 键位、`Esc` 二次确认等 jsdom 测不出的检查。
+**`npm run verify:ui`（改 UI 必跑）** 使用 Puppeteer 驱动 Chrome，覆盖 CM6 样式、三档宽度和浮层、编辑器查找、深色主题、空态、过期输出统计、`Tab` 焦点链、macOS Option 键位和 `Esc` 二次确认。
 
-> **前置**：脚本以 `http://127.0.0.1:8794` 访问构建产物，需另开终端先跑
-> `python3 -m http.server 8794 --directory dist`（服务需保持运行）；未起服务会直接连接被拒。
+先运行 `npm run build`，再另开终端运行 `python3 -m http.server 8794 --bind 127.0.0.1 --directory dist`。脚本默认访问 `http://127.0.0.1:8794`，并把截图保存到 `.tmp/verify-ui/`。
+
+脚本需要 `puppeteer-core` 22.x 和 Chrome。可用 `npm install --no-save --package-lock=false puppeteer-core@22` 在项目内安装，也可设置 `JSON_DIALECT_PUPPETEER_MODULE` 指向已有模块入口。非默认 macOS 安装路径用 `JSON_DIALECT_CHROME` 指定，测试 URL 和截图目录可通过 `JSON_DIALECT_UI_URL`、`JSON_DIALECT_UI_SHOTS` 覆盖。此脚本使用模拟的扩展 API，覆盖真实 Chrome 页面内的交互。
 
 > `build` 于 v1.3 纳入 `verify:all`。此前产物审查可以被绕过 ——
 > `check:privacy` 检查的是**上一次构建留下的陈旧 `dist/`**。
@@ -108,7 +109,7 @@ npm run build           # 构建 → dist/
 | `Alt+C` | 复制输出 |
 | `Alt+S` | 下载 |
 | `Alt+A` | 全选输出并聚焦（CM6 的 `Ctrl+A` 只作用于当前编辑器） |
-| `Esc` | 依次关闭：对比浮层 → 自绘菜单 → 侧边栏（焦点在编辑器内时保留 CM6 语义） |
+| `Esc` | 先关闭对比浮层或已打开的菜单。焦点在编辑器外时可关闭侧边栏 |
 | `Tab` / `Shift+Tab` | 正常切换焦点（v1.5.1 起不再被编辑器缩进拦截；缩进用 `Ctrl/Cmd+[` / `]`） |
 | `Ctrl/Cmd+F` | **编辑器内查找**（v1.6 起恢复 CM6 搜索面板；浏览器原生查找对虚拟滚动命中率差）。**macOS 上 `Cmd+F` 被浏览器查找占用，请用 `Ctrl+F`**（编辑器已显式补 `Control-f` 键位） |
 | `Ctrl/Cmd+Shift+[` / `]` | **折叠 / 展开光标处节点**（v1.7 起；macOS 上为 `Cmd+Alt+[` / `]`） |
@@ -122,7 +123,7 @@ npm run build           # 构建 → dist/
 >
 > **已修复（v1.7.2）**：切 tab 后首次 `Ctrl/Cmd+F` 打不开搜索面板。真机探针确认根因是**焦点留在 tab 按钮上**（点击 tab 与 `Alt+1/2/3` 都如此）——CM6 的 `searchKeymap` 只监听编辑器内部，按键落到了浏览器原生查找，并非 panelPlugin 缺陷。现由控制器全局键位兜底：焦点不在任一编辑器内时接管 `Ctrl/Cmd+F`，聚焦输入区并打开查找面板；真机新增 `E5` 断言。macOS 上 `Cmd+F` 仍被浏览器查找占用，请用 `Ctrl+F`。
 >
-> **有输入时按 `Esc` 关闭侧边栏需要按两次**：首次只提示「当前输入将丢失」，3 秒内再按一次才真正关闭；空输入仍可一键关闭。这是为了避免误触后重开面板内容全失（扩展承诺输入零落盘）。
+> **任一功能页有输入时，按 `Esc` 关闭侧边栏需要两次独立按键**。首次提示输入将丢失，3 秒内再按一次才关闭。所有功能页均为空时一次即可关闭。
 >
 > 浏览器级快捷键（如 Chrome 自身的 `Ctrl/Cmd+Shift+C`）无法被网页 `preventDefault` 拦截，若某个组合不生效，请以本表的主键位为准。
 
@@ -274,11 +275,8 @@ docs/                     全过程文档（见下）
 - manifest 权限白名单**只有 `storage` 与 `sidePanel`**，无 `host_permissions`，无 `tabs` / `activeTab` / `scripting` / `cookies` / `webRequest`
   - `sidePanel` 是**非host 权限**。Chrome 官方明示侧边栏无需 host 权限即可展示 UI，
     它不授予任何读取页面数据的能力
-- **「侧边栏文档存活」≠「内容落盘」** —— 这是 v1.3 最容易被误解的一点：
-  输入内容随侧边栏文档长期存活，是因为文档没被销毁，
-  **不是**被写进了存储。FR-H4「输入零落盘」承诺不变：
-  `storage.local` 只写界面偏好（tab 记忆 / 缩进档位 / 分隔比例），
-  `storage.session` 只用于「侧边栏 → 标签页」的一次性交接且读后即清
+- 侧边栏的工作区随文档保留。`chrome.storage.local` 只写界面偏好，`chrome.storage.session` 用于侧边栏至标签页的一次性交接，读后尝试清除。
+- 独立标签页使用浏览器的 `sessionStorage` 保存当前输入和工作区状态，以支持刷新恢复。该存储按浏览器页面会话管理。详见 [MDN sessionStorage 文档](https://developer.mozilla.org/en-US/docs/Web/API/Window/sessionStorage)。
 - `npm run check:privacy` 静态审查源码与产物：无 `fetch` / `XMLHttpRequest` / `sendBeacon`、无外部 CDN 引用、无 `chrome.tabs.create`
 - 构建时关闭 Vite 的 modulepreload polyfill（其内部含 `fetch`），确保产物里不存在任何网络代码路径
 
@@ -304,7 +302,7 @@ docs/                     全过程文档（见下）
 
 ## v1.3.1 审查缺陷修复（2026-10-20）
 
-已修复非法数字输出、Python 字符串转义、严格语法边界、类型覆盖与目标格式、过期结果导出、完整处理预算、会话交接及工作区状态等问题。三个功能 tab 按 FR-L4 分别保留输入、来源锁定和类型覆盖；这些内容只存在于当前文档内存与一次性交接的 `storage.session`。
+已修复非法数字输出、Python 字符串转义、严格语法边界、类型覆盖与目标格式、过期结果导出、完整处理预算、会话交接及工作区状态等问题。三个功能 tab 按 FR-L4 分别保留输入、来源锁定和类型覆盖。独立标签页的刷新恢复范围见上文隐私说明。
 
 验证：287 个测试通过；54 个**当前引擎输出**通过目标语言解析及黄金样本语义比对；构建与隐私静态检查通过。类型、顺序和值均参与黄金样本比较，不改写期望文件。
 

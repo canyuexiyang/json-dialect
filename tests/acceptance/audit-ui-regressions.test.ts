@@ -20,6 +20,93 @@ function changeType(dom:ReturnType<typeof mountShell>, type:string) {
 afterEach(()=>{vi.useRealTimers();vi.restoreAllMocks();vi.unstubAllGlobals();document.body.innerHTML='';});
 
 describe('审查回归：用户操作与状态',()=>{
+  it('日志前缀剥离后按原输入位置定位键', async () => {
+    const { app, dom } = await setup();
+    const text = 'INFO service {"field":123}';
+    app.setInput(text);
+    document.querySelector<HTMLButtonElement>('#prefixHintBox button')!.click();
+    const { in: input } = app as unknown as { in: ReturnType<typeof createEditor> };
+    input.view.dispatch({ selection: { anchor: text.indexOf('field') } });
+    expect(dom.pathText?.textContent).toBe('$.field');
+  });
+
+  it('Esc 保护其他 tab 的内容且按住不触发二次确认', async () => {
+    const { app, dom } = await setup();
+    const close = vi.fn(async () => {});
+    vi.stubGlobal('chrome', { sidePanel: { close }, windows: { getCurrent: async () => ({ id: 1 }) } });
+    app.setInput('{"field":123}');
+    app.switchTab('escape');
+    dom.tabEscape!.focus();
+    const press = (repeat = false) => dom.tabEscape!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, repeat }),
+    );
+    press();
+    expect(dom.statusMsg.textContent).toContain('再按一次');
+    press(true);
+    expect(close).not.toHaveBeenCalled();
+    press();
+    await vi.waitFor(() => expect(close).toHaveBeenCalled());
+  });
+
+  it('连续复制在最后一次反馈结束后恢复按钮文案', async () => {
+    vi.useFakeTimers();
+    const { app, dom } = await setup();
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => {} } });
+    try {
+      app.setInput('{"field":123}');
+      dom.btnCopy.click();
+      await vi.advanceTimersByTimeAsync(1000);
+      dom.btnCopy.click();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(dom.copyLabel?.textContent).toBe('已复制');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(dom.copyLabel?.textContent).toBe('复制');
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
+  it('导入文件后保留格式化错误提示', async () => {
+    const { dom } = await setup();
+    const drop = new Event('drop');
+    Object.defineProperty(drop, 'dataTransfer', { value: { files: [
+      { name: 'broken.json', size: 7, text: async () => '{"a":1,' },
+    ] } });
+    dom.editorIn.dispatchEvent(drop);
+    await vi.waitFor(() => expect(dom.statusMsg.classList.contains('statusmsg--error')).toBe(true));
+  });
+
+  it('处理失败后输出统计与仍然显示的旧结果一致', async () => {
+    const { app, dom } = await setup();
+    app.setInput('{"field":123}');
+    const formatStats = dom.statsOut.textContent;
+    app.setInput('{"field":');
+    expect(dom.statsOut.textContent).toBe(formatStats);
+    expect(dom.staleBadge.hidden).toBe(false);
+    expect(dom.btnCopy.disabled).toBe(true);
+
+    app.switchTab('escape');
+    app.setEscape('url', 'decode');
+    app.setInput('a%20b');
+    app.setInput('%xy');
+    expect(dom.statsOut.textContent).toBe('行 1 · 字符 3');
+    expect(dom.staleBadge.hidden).toBe(false);
+  });
+
+  it('从档位按钮打开更多操作时，关闭菜单还焦给该按钮', async () => {
+    const { dom } = await setup();
+    const chip = document.getElementById('modeChip')!;
+    chip.click();
+    expect(document.activeElement).toBe(dom.btnFormat);
+    dom.btnFormat.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(document.activeElement).toBe(chip);
+    chip.click();
+    dom.btnFormat.click();
+    expect(document.activeElement).toBe(chip);
+  });
+
   it('空白与报错时都能切换容错',async()=>{
     const {app,dom}=await setup();expect(dom.btnFormat.disabled).toBe(false);
     app.setInput('{"a":1,}');expect(dom.btnFormat.disabled).toBe(false);

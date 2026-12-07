@@ -248,8 +248,8 @@ export class AppController {
   /** v1.5 / D26：输入片段（纯内存，绝不落盘，刷新即失；上限 8 条防挤爆） */
   /** v1.6 / N16：片段带来源 tab —— 跨 tab 复用纯文本会让人误以为丢了结构 */
   private snippets: Array<{ text: string; tab: TabId }> = [];
-  /** v1.5 / D4：matchMedia change 监听器（销毁时摘除） */
-  private themeQuery: MediaQueryList | null = null;
+  /** 连续复制从最近一次成功重新计时。 */
+  private copyFeedbackTimer?: number;
 
   constructor(
     private dom: DomRefs,
@@ -284,7 +284,6 @@ export class AppController {
     try {
       const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
       if (mq && typeof (mq as MediaQueryList & { addEventListener?: unknown }).addEventListener === 'function') {
-        this.themeQuery = mq;
         mq.addEventListener('change', (e) => this.applyTheme(e.matches));
       }
     } catch {
@@ -762,7 +761,8 @@ export class AppController {
       }
       void file.text().then((text) => {
         this.setInput(text);
-        this.setStatus(`已载入 ${file.name}（${computeStats(text).chars} 字符）`);
+      }, () => {
+        this.setStatus(`无法读取文件：${file.name}`, 'error');
       });
     });
 
@@ -803,7 +803,9 @@ export class AppController {
     const handle = pane === 'in' ? this.in : this.out;
     if (!handle) return;
     const text = handle.getDoc();
-    const hit = locate(this.irForPane(pane), text, offset);
+    // 剥离前缀后，输入 IR 的坐标从日志主体开头计算。
+    const prefixLength = pane === 'in' ? this.strippedPrefix.length : 0;
+    const hit = locate(this.irForPane(pane), prefixLength ? text.slice(prefixLength) : text, offset - prefixLength);
     if (hit) {
       this.showPath(hit);
       return;
@@ -1076,13 +1078,14 @@ export class AppController {
         const focusInCm = (document.activeElement as HTMLElement | null)?.closest?.('.cm-editor');
         if (!focusInCm && this.opts.surface === 'panel') {
           e.preventDefault();
-          // v1.5.1 / N05：非空输入时误按 Esc 会直接卸载 panel.html，输入零落盘、
-          // 重开无法恢复。首次只给明确警告，3s 内再按一次才真正关闭；
-          // 空输入仍保持原来的一键关闭。
+          if (e.repeat) return;
+          // 关闭面板会卸载全部工作区，包括当前没有显示的 tab。
           const now = Date.now();
-          if (this.in.getDoc().trim() && now - this.escArmedAt > 3000) {
+          const hasInput = this.in.getDoc().trim() || Object.entries(this.workspaces)
+            .some(([id, workspace]) => id !== this.tab && workspace.input.trim() !== '');
+          if (hasInput && now - this.escArmedAt > 3000) {
             this.escArmedAt = now;
-            this.setStatus('再按一次 Esc 关闭侧边栏（当前输入将丢失）');
+            this.setStatus('再按一次 Esc 关闭侧边栏（工作区输入将丢失）');
             return;
           }
           this.escArmedAt = 0;
@@ -1355,7 +1358,7 @@ export class AppController {
     this.escapeOutput = '';
     this.lastGoodOutput = workspace?.lastGoodOutput ?? '';
     this.lastGoodLang = workspace?.lastGoodLang ?? 'json';
-    // 换 tab 即作废「已确认剥离的前缀」——它是针对上一次输入的决定
+    // 恢复该 tab 原输入对应的前缀确认。
     this.strippedPrefix = workspace?.strippedPrefix ?? '';
     this.clearPrefixHint();
     this.endBoot();
@@ -1685,7 +1688,7 @@ export class AppController {
     });
 
     this.state = result;
-    this.updateStats(text, result.output);
+    this.updateStats(text, result.status === 'error' || result.status === 'timeout' ? this.lastGoodOutput : result.output);
     this.syncTargetHint();
 
     // 更新判定条
@@ -1788,7 +1791,7 @@ export class AppController {
       this.setFixbar(null, { duplicates: undefined } as unknown as ConvertResult);
       this.clearSuggestion();
       this.dom.typePanel.hidden = true;
-      this.updateStats(text, '');
+      this.updateStats(text, this.lastGoodOutput);
       return;
     }
 
@@ -2075,16 +2078,17 @@ export class AppController {
     const res = await copyText(payload);
     if (res.ok) {
       const label = this.dom.copyLabel ?? this.dom.btnCopy;
-      const old = label.textContent;
+      if (this.copyFeedbackTimer !== undefined) window.clearTimeout(this.copyFeedbackTimer);
       label.textContent = '已复制';
       // v1.2：整键闪一下信号色 —— 原来只改文字，反馈太弱
       this.dom.btnCopy.classList.remove('btn--flash');
       // 强制回流以重启动画（连续复制两次时第二下也要闪）
       void this.dom.btnCopy.offsetWidth;
       this.dom.btnCopy.classList.add('btn--flash');
-      setTimeout(() => {
-        label.textContent = old;
+      this.copyFeedbackTimer = window.setTimeout(() => {
+        label.textContent = '复制';
         this.dom.btnCopy.classList.remove('btn--flash');
+        this.copyFeedbackTimer = undefined;
       }, 2000);
       this.setStatus(res.message);
     } else {

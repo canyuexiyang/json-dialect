@@ -21,7 +21,7 @@ import { toPython, type TypeOverride } from './serialize/toPython.js';
 import { toJavaEsc } from './serialize/toJavaEsc.js';
 import { marksToFixes, dedupeFixes, clipSnippet, type FixEntry, type DuplicateInfo } from './fixLog.js';
 import { Deadline, ParseError, TimeoutError } from './errors.js';
-import { findLogPrefix, type LogPrefix } from './logPrefix.js';
+import { findLogPrefix } from './logPrefix.js';
 import { applyOverrides } from './overrides.js';
 import { keyToString, type JVal } from './ir.js';
 import {
@@ -213,8 +213,6 @@ function convertWithDeadline(text: string, opts: ConvertOptions, deadline: Deadl
   const tokens = lex(working, { deadline }).tokens;
   // 四个 parser 共享同一份 Token[]：空白/注释由 parser 内部按需忽略，
   // 这里不做任何预先过滤，避免二次扫描与偏移漂移。
-  const parseTokens = tokens;
-
   // v1.5 / D22：只有注释与空白时，解析器会在 need() 里报「内容不完整」——
   // 用户看到的是语法错误，但真实情况是「压根没有可转换的内容」。
   // 在判定/解析之前就按空态给出贴切文案，避免把空输入伪装成语法错误。
@@ -249,7 +247,7 @@ function convertWithDeadline(text: string, opts: ConvertOptions, deadline: Deadl
     const parser = PARSERS[fmt];
     // 严格层
     try {
-      const r = parser(parseTokens, { strict: true, deadline, rawText: working });
+      const r = parser(tokens, { strict: true, deadline, rawText: working });
       return buildResult(
         r.ir,
         r.marks,
@@ -258,7 +256,6 @@ function convertWithDeadline(text: string, opts: ConvertOptions, deadline: Deadl
         locked,
         opts,
         stats,
-        false,
         oi > 0 ? primary : undefined,
         [...lexMarks, ...(fmt !== 'map' ? tokens.filter((t) => t.type === 'comment').flatMap((t) => t.marks) : [])],
         deadline,
@@ -278,7 +275,7 @@ function convertWithDeadline(text: string, opts: ConvertOptions, deadline: Deadl
     }
     // 宽松层
     try {
-      const r = parser(parseTokens, { strict: false, deadline, rawText: working });
+      const r = parser(tokens, { strict: false, deadline, rawText: working });
       return buildResult(
         r.ir,
         r.marks,
@@ -287,7 +284,6 @@ function convertWithDeadline(text: string, opts: ConvertOptions, deadline: Deadl
         locked,
         opts,
         stats,
-        true,
         oi > 0 ? primary : undefined,
         [...lexMarks, ...(fmt !== 'map' ? tokens.filter((t) => t.type === 'comment').flatMap((t) => t.marks) : [])],
         deadline,
@@ -307,7 +303,7 @@ function convertWithDeadline(text: string, opts: ConvertOptions, deadline: Deadl
 
   // 全部失败（FR-D13）：若主干结构之前存在疑似日志前缀，给出一键剥离入口。
   // 注意只在此处「建议」，是否真的剥离由用户点击决定 —— 绝不自动剥。
-  const hint = prefixMark ? null : findLogPrefix(text);
+  const hint = prefixMark ? null : findLogPrefix(text, tokens, deadline);
 
   return {
     status: 'error',
@@ -333,7 +329,6 @@ function buildResult(
   locked: boolean,
   opts: ConvertOptions,
   stats: { lines: number; chars: number },
-  fixed: boolean,
   fallbackFrom: SourceFormat | undefined,
   lexMarks: Mark[],
   deadline: Deadline,

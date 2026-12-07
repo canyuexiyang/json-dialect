@@ -19,12 +19,16 @@
  * Option 特殊字符按 e.code 切 tab、N05 非空输入下 Esc 二次确认才关面板。
  * v1.6：新增深色 computed style 与窄栏底部工具栏可见性断言。
  */
-import puppeteer from '/Users/guhui/.workbuddy/binaries/node/workspace/node_modules/puppeteer-core/lib/esm/puppeteer/puppeteer-core.js';
 import fs from 'node:fs';
+import path from 'node:path';
+import process from 'node:process';
+import { pathToFileURL } from 'node:url';
 
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const BASE = 'http://127.0.0.1:8794';
-const OUT = '/tmp/v14-shots';
+const modulePath = process.env.JSON_DIALECT_PUPPETEER_MODULE;
+const { default: puppeteer } = await import(modulePath ? pathToFileURL(path.resolve(modulePath)).href : 'puppeteer-core');
+const CHROME = process.env.JSON_DIALECT_CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const BASE = process.env.JSON_DIALECT_UI_URL ?? 'http://127.0.0.1:8794';
+const OUT = process.env.JSON_DIALECT_UI_SHOTS ?? '.tmp/verify-ui';
 fs.mkdirSync(OUT, { recursive: true });
 
 const WIDTHS = [320, 360, 500];
@@ -325,6 +329,7 @@ for (const width of WIDTHS) {
   // ── 报错态（AC-99） ──
   await fill(page, '{"a":1}');
   await sleep(350);
+  const priorOutStats = await page.$eval('#statsOut', (el) => el.textContent);
   await clickToken(page, '#editorIn', '}');
   await page.keyboard.press('End');
   await page.keyboard.type(' x');
@@ -333,6 +338,12 @@ for (const width of WIDTHS) {
   p = await readPath(page);
   check(`AC-99/${width}px 严格档报错 → 明示无法定位并禁用复制`,
     p.text === '语法错误，无法定位路径' && p.copyDisabled === true, p);
+  const staleOut = await page.evaluate(() => ({
+    stats: document.getElementById('statsOut')?.textContent,
+    flagged: !document.getElementById('staleBadge')?.hidden,
+  }));
+  check(`审查回归/${width}px 输出过期时统计与仍显示的内容一致`,
+    staleOut.flagged && staleOut.stats === priorOutStats && priorOutStats !== '行 1 · 字符 0', staleOut);
   // 报错时会挂出「可尝试手动切换来源格式」建议条 —— 它在 360px 下曾经溢出（v1.4 自测发现并修复）
   const suggest = await page.evaluate((vw) => {
     const box = document.getElementById('suggestBox');
@@ -864,7 +875,7 @@ const okCount = report.filter((r) => r.ok).length;
 for (const r of report) console.log(`${r.ok ? '✅' : '❌'} ${r.name}${r.ok ? '' : '  ' + JSON.stringify(r.detail)}`);
 for (const e of errors) console.log('⚠️  ' + e);
 console.log(`\n${okCount}/${report.length} 通过`);
-if (fail.length) {
-  console.log('失败项：\n' + fail.join('\n'));
+if (fail.length || errors.length) {
+  console.log('失败项：\n' + [...fail, ...errors].join('\n'));
   process.exit(1);
 }

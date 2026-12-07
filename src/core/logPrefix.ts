@@ -9,7 +9,8 @@
  * 定位结构起始 token 即可拿到精确偏移，零额外成本。
  */
 
-import { lex } from './lexer.js';
+import { lex, type Token } from './lexer.js';
+import type { Deadline } from './errors.js';
 
 export interface LogPrefix {
   /** 被剥离的前缀原文 */
@@ -40,10 +41,10 @@ function isBracketSegment(text: string, at: number): boolean {
  * 返回 null 的三种情况：找不到结构起始 token / 它就在最开头（无前缀）/ 前缀全是空白。
  * 是否真的提供「一键剥离」入口由调用方决定（还需验证剥离后能解析成功）。
  */
-export function findLogPrefix(text: string): LogPrefix | null {
-  const { tokens } = lex(text);
+export function findLogPrefix(text: string, tokens: readonly Token[] = lex(text).tokens, deadline?: Deadline): LogPrefix | null {
   let start = -1;
   for (const t of tokens) {
+    deadline?.check();
     if (t.type !== 'punct') continue;
     if (t.raw === '{') {
       start = t.start;

@@ -19,7 +19,6 @@ const CAP = 2; // 每类信号最多计 2 次
 
 const PY_TRUE = new Set(['True', 'False', 'None']);
 const JSON_TRUE = new Set(['true', 'false', 'null']);
-const PY_TUPLE_RANGE = ['('];
 
 interface Score {
   python: number;

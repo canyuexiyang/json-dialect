@@ -46,6 +46,7 @@ export function setupMoreMenu(): void {
   chip?.setAttribute('aria-haspopup', 'menu');
 
   let open = false;
+  let opener: HTMLButtonElement = trigger;
 
   const setOpen = (next: boolean, focusFirst = false): void => {
     open = next;
@@ -59,21 +60,29 @@ export function setupMoreMenu(): void {
     }
   };
 
-  const toggle = (): void => setOpen(!open, !open);
-
-  trigger.addEventListener('click', (event) => {
+  const toggle = (event: MouseEvent): void => {
     event.stopPropagation();
-    toggle();
-  });
-  chip?.addEventListener('click', (event) => {
-    event.stopPropagation();
-    toggle();
-  });
+    const button = event.currentTarget as HTMLButtonElement;
+    if (open) {
+      setOpen(false);
+      button.focus();
+      return;
+    }
+    opener = button;
+    setOpen(true, true);
+  };
+  trigger.addEventListener('click', toggle);
+  chip?.addEventListener('click', toggle);
 
   // 选中任一项后收起；按钮自身的 click 监听由控制器持有，先执行，再关。
   menu.addEventListener('click', (event) => {
     const btn = (event.target as HTMLElement).closest('button');
-    if (btn) setOpen(false);
+    if (btn) {
+      const focusWasInMenu = menu.contains(document.activeElement);
+      setOpen(false);
+      // 如果动作打开了对比浮层，保留浮层已获得的焦点。
+      if (focusWasInMenu) opener.focus();
+    }
   });
 
   document.addEventListener('click', (event) => {
@@ -91,7 +100,7 @@ export function setupMoreMenu(): void {
       event.preventDefault();
       event.stopPropagation();
       setOpen(false);
-      trigger.focus();
+      opener.focus();
     },
     true,
   );
