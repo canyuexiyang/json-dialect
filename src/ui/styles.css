@@ -2784,3 +2784,160 @@ body.theme-dark .cmp__dialog {
 .app.is-lite .cmp {
   animation: none;
 }
+/* ── v1.9.0：命令帮助 / 错误详情 / 文件入口 / 宽屏分栏 ─────────────── */
+.pane__open,
+.pane__focus {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+/* 命令与快捷键帮助浮层 */
+.cmdhelp {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: color-mix(in srgb, var(--bg-recess) 72%, transparent);
+}
+.cmdhelp__card {
+  width: min(560px, 100%);
+  max-height: min(640px, 88vh);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border: var(--rule) solid var(--dsw-alias-border-l2);
+  box-shadow: 0 16px 48px color-mix(in srgb, var(--bg-recess) 45%, transparent);
+}
+.cmdhelp__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: var(--rule) solid var(--dsw-alias-border-l1);
+}
+.cmdhelp__region {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-subtle);
+}
+.cmdhelp__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 14px 14px;
+}
+.cmdhelp__group-title {
+  padding: 10px 0 4px;
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-subtle);
+}
+.cmdhelp__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 8px;
+  background: transparent;
+  border: 0;
+  border-bottom: var(--rule) solid var(--dsw-alias-border-l1);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.cmdhelp__row:hover:not(:disabled) {
+  background: var(--bg-inset);
+}
+.cmdhelp__row:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.cmdhelp__label { flex: 1 1 auto; }
+.cmdhelp__keys { flex: none; }
+.cmdhelp__foot {
+  flex: none;
+  padding: 9px 14px;
+  font-size: 10.5px;
+  color: var(--text-subtle);
+  border-top: var(--rule) solid var(--dsw-alias-border-l1);
+}
+
+/* 完整错误详情浮层 */
+.errdetail {
+  position: fixed;
+  inset: 0;
+  z-index: 91;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: color-mix(in srgb, var(--bg-recess) 72%, transparent);
+}
+.errdetail__card {
+  width: min(680px, 100%);
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border: var(--rule) solid var(--dsw-alias-border-l2);
+  box-shadow: 0 16px 48px color-mix(in srgb, var(--bg-recess) 45%, transparent);
+}
+.errdetail__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border-bottom: var(--rule) solid var(--dsw-alias-border-l1);
+}
+.errdetail__head .btn { margin-left: auto; }
+.errdetail__text {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  padding: 14px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--dsw-alias-state-error-label, var(--text));
+}
+
+/* 独立页宽屏左右分栏：只作用于 tab 形态，侧边栏保持上下分区 */
+.app--large.is-wide {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-content: stretch;
+}
+.app--large.is-wide > .topbar,
+.app--large.is-wide > .detectbar,
+.app--large.is-wide > .pathbar,
+.app--large.is-wide > .toolbar {
+  flex: 0 0 100%;
+  width: 100%;
+}
+.app--large.is-wide > .pane {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+}
+.app--large.is-wide > .splitter {
+  flex: 0 0 7px;
+  height: auto;
+  cursor: col-resize;
+  border-top: 0;
+  border-bottom: 0;
+  border-left: var(--rule) solid var(--dsw-alias-border-l1);
+  border-right: var(--rule) solid var(--dsw-alias-border-l1);
+}
+.app--large.is-wide > .splitter::after {
+  width: 2px;
+  height: 36px;
+}

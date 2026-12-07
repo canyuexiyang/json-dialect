@@ -571,6 +571,52 @@ for (const width of WIDTHS) {
       downloadIcon,
     );
 
+    // ── v1.9 / FR-X4：命令入口可见 + Alt+K 帮助按区域生成 ──
+    const cmdProbe = await page.evaluate(() => {
+      const btn = document.getElementById('btnCommands');
+      if (!btn) return { present: false };
+      const r = btn.getBoundingClientRect();
+      btn.click();
+      const help = document.getElementById('commandHelp');
+      const text = help?.textContent ?? '';
+      const role = help?.getAttribute('role') ?? '';
+      help?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      return {
+        present: true,
+        visible: r.width > 0 && r.height > 0,
+        inside: r.right <= innerWidth + 1,
+        opened: !!help,
+        role,
+        hasCopy: text.includes('复制输出'),
+        hasReserved: text.includes('Mod+Shift+C'),
+        closed: !document.getElementById('commandHelp'),
+      };
+    });
+    check(
+      'v1.9/FR-X4 命令入口可见，Alt+K 帮助按区域生成并可 Esc 关闭',
+      cmdProbe.present && cmdProbe.visible && cmdProbe.inside && cmdProbe.opened &&
+        cmdProbe.role === 'dialog' && cmdProbe.hasCopy && cmdProbe.hasReserved && cmdProbe.closed,
+      cmdProbe,
+    );
+
+    // ── v1.9 / FR-X6：输入区可见文件入口 ──
+    const fileProbe = await page.evaluate(() => {
+      const btn = document.getElementById('btnOpenFile');
+      const input = document.getElementById('fileInput');
+      const r = btn?.getBoundingClientRect();
+      return {
+        present: !!btn && !!input,
+        visible: !!r && r.width > 0 && r.height > 0,
+        inside: !!r && r.right <= innerWidth + 1,
+        hiddenInput: input?.hidden === true,
+      };
+    });
+    check(
+      'v1.9/FR-X6 输入区可见「打开文件」按钮（隐藏原生 input）',
+      fileProbe.present && fileProbe.visible && fileProbe.inside && fileProbe.hiddenInput,
+      fileProbe,
+    );
+
     // ── v1.8 / 侧边栏更多菜单：默认收拢，打开后不越界，chip 也能开 ──
     const menuProbe = await page.evaluate(() => {
       const trigger = document.getElementById('moreActions');

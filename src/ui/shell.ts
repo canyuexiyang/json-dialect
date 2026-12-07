@@ -25,6 +25,7 @@ const ICON = {
     '<path d="M2.5 5.5h10"/><path d="m10 3 2.5 2.5L10 8"/><path d="M13.5 10.5h-10"/><path d="M6 8 3.5 10.5 6 13"/>',
   expand:
     '<path d="M9.5 2.5h4v4"/><path d="M13.5 2.5 8.5 7.5"/><path d="M6.5 13.5h-4v-4"/><path d="M2.5 13.5l5-5"/>',
+  cmd: '<rect x="2.5" y="3.5" width="11" height="9" rx="1.4"/><path d="M5 6.5h5"/><path d="M5 9h3"/>',
   more: '<circle cx="3.5" cy="8" r="1" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="1" fill="currentColor" stroke="none"/><circle cx="12.5" cy="8" r="1" fill="currentColor" stroke="none"/>',
   info: '<circle cx="8" cy="8" r="5.5"/><path d="M8 7.2v3.2"/><path d="M8 5.3h.01"/>',
   copy: '<rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.2"/><path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/>',
@@ -65,6 +66,8 @@ const TEMPLATE = `
 
   <span class="topbar__spacer"></span>
   <span class="local-pill"><i aria-hidden="true"></i>本地处理</span>
+  <button id="btnCommands" class="btn btn--ghost btn--icon" type="button" aria-label="命令与快捷键" title="命令与快捷键（Alt+K）">${ico('cmd')}</button>
+  __LAYOUT__
   __ENLARGE__
 </div>
 
@@ -144,6 +147,8 @@ __WIDTH_HINT__
     <span class="pane__title">输入</span>
     <span class="pane__kicker">EDIT</span>
     <span class="stats" id="statsIn">行 1 · 字符 0</span>
+    <button id="btnOpenFile" class="btn btn--ghost btn--xs pane__open" type="button" title="打开本地文件（纯本地读取）" aria-label="打开本地文件">打开文件</button>
+    <input id="fileInput" type="file" hidden aria-hidden="true" />
     <button id="btnClear" class="btn btn--ghost btn--xs pane__clear" type="button" title="清空输入" aria-label="清空输入">清空</button>
   </div>
   <div id="editorIn" class="editor"></div>
@@ -177,6 +182,7 @@ __WIDTH_HINT__
   <div id="editorOut" class="editor editor--out"></div>
   <div id="emptyOut" class="empty-out" hidden>转换结果会实时出现在这里</div>
   <div id="typePanel" class="typepanel" hidden></div>
+  <button id="btnFocusOut" class="btn btn--ghost btn--xs pane__focus" type="button" title="聚焦输出区" aria-label="聚焦输出区" hidden>聚焦输出</button>
 </section>
 
 <!-- ⑤ 底部操作栏（FR-F5） -->
@@ -188,12 +194,13 @@ __WIDTH_HINT__
   <span class="status__meta" id="statusMeta">容错 · 美化 · 2 空格</span>
   <button class="status__modes" id="modeChip" type="button" aria-expanded="false" title="切换解析档位 / 缩进">容错 · 美化</button>
   <div class="toolbar__actions">
-    <button id="btnConvert" class="btn">重新转换</button>
+    <button id="btnConvert" class="btn">转换</button>
     <button id="btnFormat" class="btn btn--ghost mode-btn" data-short="容错">档位：容错</button>
     <button id="btnCompact" class="btn btn--ghost mode-btn" data-short="美化">缩进：美化</button>
     <button id="btnSnippet" class="btn btn--ghost" title="把当前输入存为片段（仅本次会话内存）">存为片段</button>
     <button id="btnCompare" class="btn btn--ghost" title="并排对比输入与输出">对比</button>
     <span class="toolbar__sep" aria-hidden="true"></span>
+    <button id="btnErrorDetail" class="btn btn--ghost btn--xs" type="button" title="查看完整错误" aria-label="查看完整错误" hidden>错误详情</button>
     <button id="btnCopy" class="btn btn--primary">
       ${ico('copy')}
       <span class="btn__label" id="copyLabel">复制</span>
@@ -207,6 +214,11 @@ __WIDTH_HINT__
   <div id="moreMenu" class="menu more-menu" role="menu" hidden></div>
 </footer>
 `;
+
+/** 独立页宽屏左右分栏切换（tab 形态专属；侧边栏保持上下分区） */
+const LAYOUT_BLOCK = `
+<button id="btnWide" class="btn btn--ghost btn--xs" type="button" aria-pressed="false"
+        title="切换左右并排 / 上下分区" aria-label="切换左右并排布局">左右并排</button>`;
 
 const ENLARGE_BLOCK = `
 <div class="topbar__tool">
@@ -249,6 +261,7 @@ export function mountShell(surface: SurfaceKind): DomRefs {
   root.dataset.channel = 'format';
   root.innerHTML = TEMPLATE.replace('__ENLARGE__', surface === 'panel' ? ENLARGE_BLOCK : '')
     .replace('__WIDTH_HINT__', surface === 'panel' ? WIDTH_HINT_BLOCK : '')
+    .replace('__LAYOUT__', surface === 'tab' ? LAYOUT_BLOCK : LAYOUT_BLOCK.replace('type="button"', 'type="button" hidden'))
     .replace('__MORE__', surface === 'panel' ? MORE_BLOCK : '');
 
   const q = <T extends HTMLElement>(id: string): T => {
@@ -284,6 +297,12 @@ export function mountShell(surface: SurfaceKind): DomRefs {
     emptyOut: qOpt('emptyOut'),
     emptyHints: qOpt('emptyHints'),
     btnClear: qOpt<HTMLButtonElement>('btnClear'),
+    btnOpenFile: qOpt<HTMLButtonElement>('btnOpenFile'),
+    fileInput: qOpt<HTMLInputElement>('fileInput'),
+    btnCommands: qOpt<HTMLButtonElement>('btnCommands'),
+    btnWide: qOpt<HTMLButtonElement>('btnWide'),
+    btnErrorDetail: qOpt<HTMLButtonElement>('btnErrorDetail'),
+    btnFocusOut: qOpt<HTMLButtonElement>('btnFocusOut'),
     btnSnippet: qOpt<HTMLButtonElement>('btnSnippet'),
     btnCompare: qOpt<HTMLButtonElement>('btnCompare'),
     paneIn: qOpt('paneIn'),

@@ -132,6 +132,8 @@ export interface Prefs {
   wrapQuotes?: boolean;
   /** v1.3.1：宽度引导条已被用户关闭（侧边栏宽度无 API，只能提示一次） */
   hintWidth?: boolean;
+  /** v1.9 / X-8：独立页宽屏左右分栏（仅 UI 偏好，非输入内容） */
+  wideLayout?: boolean;
 }
 
 const PREF_KEY = 'json-dialect-prefs';

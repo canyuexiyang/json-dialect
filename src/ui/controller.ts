@@ -32,6 +32,8 @@ import { closeSidePanel } from './sidePanel.js';
 import { createTypePanel, isOverrideType, type OverrideType } from './typeWidgets.js';
 import { decorateSelect, bindHiddenClose, closeOpenSelect, type SelectHandle } from './select.js';
 import { setupMoreMenu } from './moreMenu.js';
+import { ActionRegistry, regionOf, type ActionRegion } from './actions.js';
+import { openCommandHelp, type CommandHelpHandle } from './commandHelp.js';
 
 export interface DomRefs {
   fmtLabel: HTMLElement;
@@ -80,6 +82,17 @@ export interface DomRefs {
   emptyHints?: HTMLElement;
   /** v1.5 / D26：清空输入 */
   btnClear?: HTMLButtonElement;
+  /** v1.9 / X-6：可见的本地文件选择入口 */
+  btnOpenFile?: HTMLButtonElement;
+  fileInput?: HTMLInputElement;
+  /** v1.9 / X-4：命令与快捷键帮助入口 */
+  btnCommands?: HTMLButtonElement;
+  /** v1.9 / X-8：宽屏左右分栏切换（独立页） */
+  btnWide?: HTMLButtonElement;
+  /** v1.9 / X-5：完整错误详情入口 */
+  btnErrorDetail?: HTMLButtonElement;
+  /** v1.9 / X-8：宽屏输出区聚焦 */
+  btnFocusOut?: HTMLButtonElement;
   /** v1.5 / D26：存为片段（仅内存） */
   btnSnippet?: HTMLButtonElement;
   /** v1.5 / D26：并排对比输入与输出 */
@@ -250,6 +263,22 @@ export class AppController {
   private snippets: Array<{ text: string; tab: TabId }> = [];
   /** 连续复制从最近一次成功重新计时。 */
   private copyFeedbackTimer?: number;
+  /** v1.9 / X-1：输入版本号，每次输入变化递增；迟到交接用它保护新编辑 */
+  private inputVersion = 0;
+  /** v1.9 / X-1：交接保护基线版本号 */
+  private handoffBaseVersion = 0;
+  /** v1.9 / X-2：自动处理任务 id，显式任务与切页时用于取消迟到任务 */
+  private autoRunSeq = 0;
+  /** v1.9 / X-4：统一动作注册表 */
+  private actions = new ActionRegistry();
+  /** v1.9 / X-4：命令帮助浮层句柄 */
+  private helpEl: CommandHelpHandle | null = null;
+  /** v1.9 / X-5：完整错误详情浮层 */
+  private errorEl: HTMLElement | null = null;
+  /** v1.9 / X-5：最近一次完整错误文案 */
+  private lastErrorText = '';
+  /** v1.9 / X-8：宽屏左右分栏（仅独立页） */
+  private wideLayout = false;
 
   constructor(
     private dom: DomRefs,
@@ -297,7 +326,11 @@ export class AppController {
       doc: initialInput,
       lang: 'python',
       dark: this.dark,
-      onChange: () => { if (!this.suppressInput) this.schedule(); },
+      onChange: () => {
+        if (this.suppressInput) return;
+        this.inputVersion++;
+        this.schedule();
+      },
       onCursor: (offset) => this.onCursor('in', offset),
     });
     this.out = createEditor(this.dom.editorOut, {
@@ -324,9 +357,16 @@ export class AppController {
     this.applySplit(this.splitRatio);
     this.renderTabs();
     this.clearPath(); // v1.4：格式化 tab 首屏先给占位，避免空白条
+    // v1.9 / X-4：动作表注册后，键盘 / 按钮 / 命令浮层共用同一份定义
+    this.registerActions();
+
     // v1.5.1 / N01：首屏继承来的大文本也必须过闸门，统一走 setInput
     if (initialInput) this.setInput(initialInput);
     else this.renderEmpty();
+
+    // v1.9 / X-1：记录交接保护基线。此后用户一旦编辑（版本递增），
+    // 迟到的 chrome.storage.session 交接就不会覆盖新输入。
+    this.handoffBaseVersion = this.inputVersion;
 
     // ── ② 异步段：偏好迟到不影响可用性 ──────────────────────────────────
     // 无继承值时才读 prefs；读取带 1.5s 超时，超时即放弃，绝不阻塞交互。
@@ -391,6 +431,12 @@ export class AppController {
    *（applyPrefsWhenReady 的守卫语义：显式状态变更优先）。
    */
   inheritFromSession(input: string, inherited: InheritedState): void {
+    // v1.9 / X-1（D1 拍板）：迟到交接若遇到用户已开始编辑（输入版本高于基线），
+    // 直接丢弃，绝不覆盖新输入。基线在 init 同步段末尾记录。
+    if (this.inputVersion > this.handoffBaseVersion) {
+      this.setStatus('已忽略迟到的会话交接，保留当前输入');
+      return;
+    }
     this.applyInherited(inherited);
     // 迟到的交接态也可能把 tab 改成 escape；同 init 同步段，语言档必须跟上。
     this.in.setLang(this.tab === 'escape' ? 'java' : 'python');
@@ -398,6 +444,56 @@ export class AppController {
     this.renderTabs();
     this.syncTabControls();
     this.setInput(input);
+  }
+
+  /**
+   * v1.9 / X-4：注册统一动作表。
+   * 键盘 / 按钮 / 命令浮层共用这里的定义，帮助面板据此按区域生成。
+   */
+  private registerActions(): void {
+    const A = this.actions;
+    A.register({ id: 'copy', label: '复制输出', keys: 'Alt+C', region: 'global', run: () => void this.handleCopy() });
+    A.register({ id: 'download', label: '下载结果', keys: 'Alt+S', region: 'global', run: () => this.dom.btnDownload.click() });
+    A.register({ id: 'selectAll', label: '全选输出并聚焦', keys: 'Alt+A', region: 'global', run: () => this.selectAllOutput() });
+    A.register({ id: 'clear', label: '清空输入', keys: '—', region: 'input', run: () => this.setInput('') });
+    A.register({ id: 'openFile', label: '打开本地文件', keys: '—', region: 'input', run: () => this.dom.btnOpenFile?.click() });
+    A.register({ id: 'compare', label: '并排对比', keys: '—', region: 'global', run: () => this.openCompare() });
+    A.register({ id: 'commands', label: '命令与快捷键', keys: 'Alt+K', region: 'global', run: () => this.openCommands() });
+    A.register({
+      id: 'focusOut', label: '聚焦输出区', keys: '—', region: 'global',
+      run: () => this.out?.view.focus(),
+    });
+    for (const [digit, id, tab] of [['1', 'tab-format', 'format'], ['2', 'tab-escape', 'escape'], ['3', 'tab-convert', 'convert']] as const) {
+      A.register({
+        id, label: `切换到${TAB_TEXT[tab]}`, keys: `Alt+${digit}`, region: 'global',
+        run: () => {
+          this.switchTab(tab);
+          const btn = tab === 'format' ? this.dom.tabFormat : tab === 'escape' ? this.dom.tabEscape : this.dom.tabConvert;
+          btn?.focus();
+        },
+      });
+    }
+    if (this.opts.surface === 'panel') {
+      A.register({ id: 'enlarge', label: '在标签页打开', keys: 'Alt+T', region: 'global', run: () => void this.handleEnlarge() });
+    }
+  }
+
+  /** v1.9 / X-4：打开命令帮助浮层 */
+  private openCommands(): void {
+    if (this.helpEl) { this.helpEl.close(); this.helpEl = null; return; }
+    this.helpEl = openCommandHelp(this.actions, document.activeElement);
+    const el = this.helpEl.el;
+    el.addEventListener('close', () => { this.helpEl = null; });
+    // 浮层被点击/Esc 关闭时同步清空句柄（MutationObserver 避免侵入 help 模块）
+    const obs = new MutationObserver(() => {
+      if (!el.isConnected) { obs.disconnect(); this.helpEl = null; }
+    });
+    obs.observe(document.body, { childList: true });
+  }
+
+  /** 当前区域（供命令帮助与测试查询） */
+  get actionRegion(): ActionRegion {
+    return regionOf(document.activeElement);
   }
 
   /**
@@ -535,6 +631,8 @@ export class AppController {
     // v1.3.1：引导条只提示一次，关过就不再打扰
     if (prefs.hintWidth !== undefined) this.hintWidthDismissed = prefs.hintWidth;
     if (typeof prefs.splitRatio === 'number' && Number.isFinite(prefs.splitRatio)) this.applySplit(prefs.splitRatio);
+    // v1.9 / X-8：宽屏分栏是 UI 偏好；只作用于独立页
+    if (this.opts.surface === 'tab' && prefs.wideLayout !== undefined) this.applyWideLayout(prefs.wideLayout);
     this.syncWidthHint();
     this.renderTabs();
     this.syncTabControls();
@@ -563,12 +661,12 @@ export class AppController {
     this.dom.fmtSelect.addEventListener('change', () => {
       const v = this.dom.fmtSelect.value as SourceFormat;
       this.setLocked(v); // FR-B5 手动锁定
-      this.run(this.in.getDoc());
+      this.requestAutoRun();
     });
 
     this.dom.resetAuto.addEventListener('click', () => {
       this.setLocked(null); // FR-B7/B10
-      this.run(this.in.getDoc());
+      this.requestAutoRun();
     });
 
     // FR-L1：tab 切换。三个 tab 不共享输入内容（FR-L4），切换即重跑
@@ -594,7 +692,7 @@ export class AppController {
       const v = this.dom.targetSelect!.value;
       if (isTargetOpt(v)) this.target = v;
       void this.persist();
-      this.run(this.in.getDoc());
+      this.requestAutoRun();
     });
 
     // FR-I2：转义风格选择器（四种风格）
@@ -604,7 +702,7 @@ export class AppController {
       void this.persist();
       // v1.8.1：风格变化也要刷新状态行的模式 chip（原先只在切 tab 时刷新）
       this.syncModeMeta();
-      this.run(this.in.getDoc());
+      this.requestAutoRun();
     });
 
     // FR-I5：方向二选一（去除转义 / 增加转义）—— 显式点击，不再靠按钮翻转
@@ -620,7 +718,7 @@ export class AppController {
     this.dom.wrapQuotes?.addEventListener('change', () => {
       this.wrapQuotes = this.dom.wrapQuotes!.checked;
       void this.persist();
-      this.run(this.in.getDoc());
+      this.requestAutoRun();
     });
 
     // v1.5 / D12：空态一键示例 —— 点击直接灌进输入区（示例文案属界面内容，不落盘）
@@ -696,7 +794,7 @@ export class AppController {
       }
       this.compact = false;
       void this.persist();
-      this.run(this.in.getDoc());
+      this.requestAutoRun();
     });
 
     this.dom.btnCompact.addEventListener('click', () => {
@@ -705,6 +803,25 @@ export class AppController {
     });
 
     this.dom.btnCopy.addEventListener('click', () => void this.handleCopy());
+
+    // v1.9 / X-6：输入区可见的本地文件入口（复用拖文件链路，纯本地读取）
+    this.dom.btnOpenFile?.addEventListener('click', () => this.dom.fileInput?.click());
+    this.dom.fileInput?.addEventListener('change', () => {
+      const file = this.dom.fileInput?.files?.[0];
+      if (!file) return;
+      this.readLocalFile(file);
+      if (this.dom.fileInput) this.dom.fileInput.value = '';
+    });
+
+    // v1.9 / X-4：命令与快捷键帮助
+    this.dom.btnCommands?.addEventListener('click', () => this.openCommands());
+
+    // v1.9 / X-5：完整错误详情（键盘可达）
+    this.dom.btnErrorDetail?.addEventListener('click', () => this.openErrorDetail());
+
+    // v1.9 / X-8：宽屏输出区聚焦
+    this.dom.btnFocusOut?.addEventListener('click', () => this.out?.view.focus());
+    this.dom.btnWide?.addEventListener('click', () => this.toggleWideLayout());
 
     this.dom.btnDownload.addEventListener('click', () => {
       // AC-39：取自程序产物，不取 DOM
@@ -754,16 +871,7 @@ export class AppController {
     this.dom.editorIn.addEventListener('drop', (e) => {
       e.preventDefault();
       const file = e.dataTransfer?.files?.[0];
-      if (!file) return;
-      if (file.size > 20 * 1024 * 1024) {
-        this.setStatus('文件超过 20MB，为保住输入流畅度已拒收', 'error');
-        return;
-      }
-      void file.text().then((text) => {
-        this.setInput(text);
-      }, () => {
-        this.setStatus(`无法读取文件：${file.name}`, 'error');
-      });
+      if (file) this.readLocalFile(file);
     });
 
     // 修正提示条：点击摘要区展开/收起明细（FR-D5）
@@ -780,6 +888,54 @@ export class AppController {
       const open = this.dom.fixbar.classList.toggle('fixbar--open');
       this.dom.fixbar.setAttribute('aria-expanded', String(open));
     });
+  }
+
+  /** v1.9 / X-6：本地文件读取的统一实现（拖入与文件选择共用，零网络） */
+  private readLocalFile(file: File): void {
+    if (file.size > 20 * 1024 * 1024) {
+      this.setStatus('文件超过 20MB，为保住输入流畅度已拒收', 'error');
+      return;
+    }
+    void file.text().then(
+      (text) => this.setInput(text),
+      () => this.setStatus(`无法读取文件：${file.name}`, 'error'),
+    );
+  }
+
+  /** v1.9 / X-5：打开完整错误详情浮层（窄栏不再只能悬停 title） */
+  private openErrorDetail(): void {
+    if (!this.lastErrorText) return;
+    if (this.errorEl) { this.errorEl.remove(); this.errorEl = null; return; }
+    const opener = document.activeElement as HTMLElement | null;
+    const el = document.createElement('div');
+    el.id = 'errorDetail';
+    el.className = 'errdetail';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-modal', 'true');
+    el.setAttribute('aria-label', '完整错误');
+    const card = document.createElement('div');
+    card.className = 'errdetail__card';
+    const head = document.createElement('div');
+    head.className = 'errdetail__head';
+    const strong = document.createElement('strong');
+    strong.textContent = '完整错误';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'btn btn--ghost btn--xs';
+    close.textContent = '关闭';
+    head.append(strong, close);
+    const pre = document.createElement('pre');
+    pre.className = 'errdetail__text';
+    pre.textContent = this.lastErrorText;
+    card.append(head, pre);
+    el.appendChild(card);
+    const dismiss = (): void => { el.remove(); this.errorEl = null; opener?.focus(); };
+    close.addEventListener('click', dismiss);
+    el.addEventListener('click', (e) => { if (e.target === el) dismiss(); });
+    el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); dismiss(); } });
+    document.body.appendChild(el);
+    this.errorEl = el;
+    close.focus();
   }
 
   // ── v1.4 路径定位（FR-P1～P10） ────────────────────────────────────
@@ -1010,6 +1166,13 @@ export class AppController {
         return;
       }
       const mod = e.metaKey || e.ctrlKey;
+      // v1.9 / X-4：Alt+K 打开命令与快捷键帮助（各宿主均未占用）
+      const isAltK = e.code === 'KeyK' || e.key === 'k' || e.key === 'K';
+      if (e.altKey && !mod && !e.shiftKey && isAltK) {
+        e.preventDefault();
+        this.openCommands();
+        return;
+      }
       // v1.7.2：切 tab 后焦点留在 tab 按钮上（点击与 Alt+1/2/3 都是），
       // CM6 的 searchKeymap 只在编辑器内触发，Ctrl+F 会落到浏览器原生查找。
       // 全局兜底：焦点不在任一编辑器内时，把焦点交回输入区再开查找面板。
@@ -1365,7 +1528,7 @@ export class AppController {
     this.renderTabs();
     this.syncTabControls();
     void this.persist();
-    this.run(this.in.getDoc());
+    this.requestAutoRun();
     // v1.4：切 tab 会把光标重置到 0，此时算出的路径不是用户的意图 —— 回到占位（AC-97）
     this.clearPath();
   }
@@ -1503,7 +1666,7 @@ export class AppController {
     this.strict = !this.strict;
     this.syncTabControls();
     void this.persist();
-    this.run(this.in.getDoc());
+    this.requestAutoRun();
   }
 
   /** FR-I5：切换转义方向（去除转义 ⇄ 增加转义） */
@@ -1515,7 +1678,7 @@ export class AppController {
     this.escapeDir = dir;
     this.syncTabControls();
     void this.persist();
-    this.run(this.in.getDoc());
+    this.requestAutoRun();
   }
 
   /** FR-K4 / O-12：格式化 tab 的美化/压缩切换 */
@@ -1523,7 +1686,7 @@ export class AppController {
     this.compact = !this.compact;
     this.syncTabControls();
     void this.persist();
-    this.run(this.in.getDoc());
+    this.requestAutoRun();
   }
 
   /** 统一维护「手动锁定」状态与判定条标记（FR-B5/B7/B10）
@@ -1553,6 +1716,7 @@ export class AppController {
       escapeDir: this.escapeDir,
       wrapQuotes: this.wrapQuotes,
       hintWidth: this.hintWidthDismissed,
+      wideLayout: this.wideLayout,
     });
   }
 
@@ -1583,7 +1747,25 @@ export class AppController {
     // v1.5.1 / N01：闸门抽成单一入口，schedule 与 setInput 共用
     if (this.guardOversize(text, chars)) return;
     this.setStatus('待处理');
-    this.timer = window.setTimeout(() => this.run(this.in.getDoc()), chars > T1 ? 300 : 200);
+    // v1.9 / X-2：自动任务带序号，切页 / 新输入会令旧任务失效
+    const seq = ++this.autoRunSeq;
+    this.timer = window.setTimeout(() => {
+      if (seq !== this.autoRunSeq) return;
+      this.run(this.in.getDoc());
+    }, chars > T1 ? 300 : 200);
+  }
+
+  /**
+   * v1.9 / X-2（D2 拍板）：统一自动处理入口。
+   *
+   * 所有「状态变化引起的隐式重算」（切工作区、切来源、切档位、示例、片段、
+   * 拖文件、首屏继承）都走这里并经过大文本闸门；显式的「转换 / 仍要转换」
+   * 仍直连 run()，但把触发时的工作区与输入版本快照进闭包，执行前校验一致。
+   */
+  private requestAutoRun(): void {
+    const text = this.in.getDoc();
+    if (this.guardOversize(text)) return;
+    this.run(text);
   }
 
   /**
@@ -1629,8 +1811,15 @@ export class AppController {
     btn.addEventListener('click', () => {
       this.clearOversizeHint();
       this.setStatus('正在转换大文本…');
-      // 大文本转换放下一帧，先把「正在转换」画出来
-      window.setTimeout(() => this.run(this.in.getDoc()), 30);
+      // v1.9 / X-2：绑定触发时的工作区与输入版本；快速换页 / 新输入后放弃，
+      // 避免处理另一份文档。大文本转换放下一帧，先把「正在转换」画出来。
+      const taskTab = this.tab;
+      const taskVersion = this.inputVersion;
+      const taskText = this.in.getDoc();
+      window.setTimeout(() => {
+        if (taskTab !== this.tab || taskVersion !== this.inputVersion) return;
+        this.run(taskText);
+      }, 30);
     });
     box.appendChild(btn);
     this.mountBar(box);
@@ -1822,7 +2011,7 @@ export class AppController {
       return;
     }
     this.panel.render(this.dom.typePanel, r, () => {
-      this.run(this.in.getDoc());
+      this.requestAutoRun();
     });
   }
 
@@ -1915,7 +2104,7 @@ export class AppController {
           btn.addEventListener('click', () => {
             this.dom.fmtSelect.value = s.format;
             this.setLocked(s.format);
-            this.run(this.in.getDoc());
+            this.requestAutoRun();
           });
           box.appendChild(btn);
         }
@@ -1981,7 +2170,7 @@ export class AppController {
     btn.textContent = '剥离后重试';
     btn.addEventListener('click', () => {
       this.strippedPrefix = r.prefixHint!.prefix;
-      this.run(this.in.getDoc());
+      this.requestAutoRun();
     });
     box.appendChild(btn);
 
@@ -2016,11 +2205,22 @@ export class AppController {
     // 320px 下长错误会被省略号截断；title 让悬停仍能读到完整文案。
     this.dom.statusMsg.title = msg;
     this.dom.statusMsg.classList.toggle('statusmsg--error', kind === 'error');
+    // v1.9 / X-5：错误态公开完整文案与键盘入口
+    if (kind === 'error') this.lastErrorText = msg;
+    if (this.dom.btnErrorDetail) {
+      // 任何错误都给键盘可达的完整详情入口：窄栏下即使文字不长也可能被省略号截断。
+      this.dom.btnErrorDetail.hidden = kind !== 'error';
+      this.dom.btnErrorDetail.title = msg;
+    }
 
     const led = this.dom.statusLed;
     if (led) {
       led.classList.toggle('status__led--error', kind === 'error');
       led.classList.toggle('status__led--ok', kind === 'info' && msg !== '');
+      // v1.9 / X-3：状态相位可被测试与读屏识别（等待 / 处理中 / 就绪 / 失败）
+      led.dataset.phase = kind === 'error' ? 'error'
+        : msg === '待处理' || msg === '正在转换大文本…' ? 'pending'
+          : msg === '' || msg === '粘贴内容即可自动转换' ? 'idle' : 'ready';
     }
   }
 
@@ -2159,6 +2359,25 @@ export class AppController {
    * 只能用户手动拖边缘，扩展既不能设置也不能让它随窗口自适应。
    * 所以「默认占 1/3」做不到，能做的是把这件事说清楚 + 给出一键升级的出口。
    */
+  /** v1.9 / X-8：切换独立页的左右分栏；侧边栏形态永不进入分栏 */
+  private toggleWideLayout(): void {
+    if (this.opts.surface !== 'tab') return;
+    this.applyWideLayout(!this.wideLayout);
+    void this.persist();
+  }
+
+  private applyWideLayout(on: boolean): void {
+    this.wideLayout = on && this.opts.surface === 'tab';
+    this.dom.root?.classList.toggle('is-wide', this.wideLayout);
+    if (this.dom.btnWide) {
+      this.dom.btnWide.setAttribute('aria-pressed', String(this.wideLayout));
+      this.dom.btnWide.textContent = this.wideLayout ? '上下分区' : '左右并排';
+    }
+    if (this.dom.btnFocusOut) this.dom.btnFocusOut.hidden = !this.wideLayout;
+    // 分栏方向变化后按比例重排（flex 值在两种方向下都适用）
+    this.applySplit(this.splitRatio);
+  }
+
   private syncWidthHint(): void {
     const hint = this.dom.widthHint;
     if (!hint) return;
@@ -2270,6 +2489,7 @@ export class AppController {
     // 都汇聚到这里，必须显式再过一次闸门。不能只依赖 schedule 的副作用 ——
     // setDoc 遇到相同文本会早退，根本不触发 onChange。
     if (this.guardOversize(text)) return;
+    this.autoRunSeq++;
     this.run(text);
   }
 
@@ -2329,7 +2549,7 @@ export class AppController {
   setTarget(t: TargetFormat | 'auto'): void {
     this.target = t;
     if (this.dom.targetSelect) this.dom.targetSelect.value = t;
-    this.run(this.in.getDoc());
+    this.requestAutoRun();
   }
 
   /** 程序化设置转义风格与方向（FR-I2 / FR-I5），供测试驱动 */
@@ -2338,7 +2558,7 @@ export class AppController {
     if (dir) this.escapeDir = dir;
     if (this.dom.escapeStyleSelect) this.dom.escapeStyleSelect.value = style;
     this.syncTabControls();
-    this.run(this.in.getDoc());
+    this.requestAutoRun();
   }
 
   /** 当前转义方向（FR-I5），供测试与放大页继承校验 */
