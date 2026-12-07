@@ -13,6 +13,11 @@ import { encodeJsonString } from '../escape.js';
 export interface SerializeOptions {
   /** true = 压缩成一行；false = 2 空格缩进 */
   compact?: boolean;
+  /**
+   * v1.11 / FR-Z3：真正的最小字节输出（去逗号/冒号后空格）。
+   * 独立于「压缩」——压缩保持历史行为不变，最小化须显式开启。
+   */
+  minify?: boolean;
   deadline?: Deadline;
   indent?: number;
 }
@@ -20,6 +25,11 @@ export interface SerializeOptions {
 export function toJson(ir: JVal, opts: SerializeOptions = {}): string {
   const compact = opts.compact ?? false;
   const step = opts.indent ?? 2;
+  // 最小化隐含单行，且去除结构分隔符后的空格
+  const minify = opts.minify === true;
+  const inline = compact || minify;
+  const sep = minify ? ',' : (compact ? ', ' : ',');
+  const colon = minify ? ':' : ': ';
   const out: string[] = [];
 
   function walk(node: JVal, depth: number): void {
@@ -31,18 +41,18 @@ export function toJson(ir: JVal, opts: SerializeOptions = {}): string {
           return;
         }
         out.push('{');
-        if (!compact) out.push('\n');
+        if (!inline) out.push('\n');
         node.entries.forEach((e, i) => {
           if (i > 0) {
-            out.push(compact ? ', ' : ',');
-            if (!compact) out.push('\n');
+            out.push(sep);
+            if (!inline) out.push('\n');
           }
-          if (!compact) out.push(' '.repeat((depth + 1) * step));
+          if (!inline) out.push(' '.repeat((depth + 1) * step));
           out.push(encodeJsonString(keyToString(e.key), opts.deadline));
-          out.push(': ');
+          out.push(colon);
           walk(e.val, depth + 1);
         });
-        if (!compact) {
+        if (!inline) {
           out.push('\n');
           out.push(' '.repeat(depth * step));
         }
@@ -55,16 +65,16 @@ export function toJson(ir: JVal, opts: SerializeOptions = {}): string {
           return;
         }
         out.push('[');
-        if (!compact) out.push('\n');
+        if (!inline) out.push('\n');
         node.items.forEach((it, i) => {
           if (i > 0) {
-            out.push(compact ? ', ' : ',');
-            if (!compact) out.push('\n');
+            out.push(sep);
+            if (!inline) out.push('\n');
           }
-          if (!compact) out.push(' '.repeat((depth + 1) * step));
+          if (!inline) out.push(' '.repeat((depth + 1) * step));
           walk(it, depth + 1);
         });
-        if (!compact) {
+        if (!inline) {
           out.push('\n');
           out.push(' '.repeat(depth * step));
         }

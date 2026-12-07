@@ -207,6 +207,7 @@ __WIDTH_HINT__
     <button id="btnConvert" class="btn">转换</button>
     <button id="btnFormat" class="btn btn--ghost mode-btn" data-short="容错">档位：容错</button>
     <button id="btnCompact" class="btn btn--ghost mode-btn" data-short="美化">缩进：美化</button>
+    <button id="btnMinify" class="btn btn--ghost mode-btn" type="button" title="真正最小化 JSON 输出（去除逗号/冒号后空格）" aria-pressed="false" hidden>最小化</button>
     <button id="btnSnippet" class="btn btn--ghost" title="把当前输入存为片段（仅本次会话内存）">存为片段</button>
     <button id="btnCompare" class="btn btn--ghost" title="并排对比输入与输出">对比</button>
     <span class="toolbar__sep" aria-hidden="true"></span>
@@ -343,6 +344,7 @@ export function mountShell(surface: SurfaceKind): DomRefs {
     btnConvert: q<HTMLButtonElement>('btnConvert'),
     btnFormat: q<HTMLButtonElement>('btnFormat'),
     btnCompact: q<HTMLButtonElement>('btnCompact'),
+    btnMinify: qOpt<HTMLButtonElement>('btnMinify'),
     btnCopy: q<HTMLButtonElement>('btnCopy'),
     btnDownload: q<HTMLButtonElement>('btnDownload'),
     splitter: q('splitter'),

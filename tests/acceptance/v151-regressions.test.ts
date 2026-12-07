@@ -290,7 +290,10 @@ describe('v1.5.1 回归：P0 修复', () => {
     dom.btnCompare!.focus();
     dom.btnCompare!.click();
     const overlay = document.getElementById('compareOverlay')!;
-    const [first, last] = Array.from(overlay.querySelectorAll('button'));
+    // v1.11：头部新增差异导航按钮，首尾关闭按钮按 aria-label/文案定位
+    const first = overlay.querySelector('button[aria-label="关闭"]') as HTMLButtonElement;
+    const allBtns = Array.from(overlay.querySelectorAll('button')) as HTMLButtonElement[];
+    const last = allBtns[allBtns.length - 1];
     expect(document.activeElement).toBe(first);
     expect(dom.root!.inert).toBe(true);
 

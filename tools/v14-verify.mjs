@@ -886,6 +886,35 @@ for (const width of WIDTHS) {
   await page.keyboard.press('Escape');
   await sleep(120);
 
+  // ── v1.11 / FR-Z2：对比浮层差异导航 + 统一视图 ──
+  const cmpProbe = await page.evaluate(() => {
+    const btn = document.getElementById('btnCompare');
+    btn?.click();
+    const ov = document.getElementById('compareOverlay');
+    if (!ov) return { opened: false };
+    const tools = ov.querySelectorAll('.cmp__tools button');
+    const count = ov.querySelector('.cmp__diffcount')?.textContent ?? '';
+    const viewBtn = tools[0];
+    const before = !!ov.querySelector('.cmp__col--unified');
+    viewBtn?.click();
+    const after = !!document.getElementById('compareOverlay')?.querySelector('.cmp__col--unified');
+    // 关闭
+    document.querySelector('#compareOverlay button[aria-label="关闭"]')?.click();
+    return {
+      opened: true,
+      tools: tools.length,
+      count,
+      hasCount: /处差异|无差异/.test(count),
+      viewSwitched: !before && after,
+      closed: !document.getElementById('compareOverlay'),
+    };
+  });
+  check(
+    `${width}px v1.11/FR-Z2 对比差异导航/计数/统一视图切换/三退路`,
+    cmpProbe.opened && cmpProbe.tools >= 3 && cmpProbe.hasCount && cmpProbe.viewSwitched && cmpProbe.closed,
+    cmpProbe,
+  );
+
   check(`AC-37/${width}px 零外部请求`, external.length === 0, external);
   await page.close();
 }

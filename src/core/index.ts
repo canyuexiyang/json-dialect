@@ -73,6 +73,8 @@ export interface ConvertOptions {
   /** 用户手动锁定的来源格式 */
   force?: SourceFormat | null;
   compact?: boolean;
+  /** v1.11 / FR-Z3：真正的最小字节输出（仅 JSON 目标生效），默认关闭 */
+  minify?: boolean;
   timeoutMs?: number;
   overrides?: TypeOverride;
   /**
@@ -392,7 +394,7 @@ function buildResult(
 function serialize(ir: JVal, lang: OutputLang, opts: ConvertOptions, deadline: Deadline): string {
   switch (lang) {
     case 'json':
-      return toJson(ir, { compact: opts.compact, deadline });
+      return toJson(ir, { compact: opts.compact, minify: opts.minify, deadline });
     case 'java':
       return toJavaEsc(ir, { compact: opts.compact, deadline });
     case 'python':

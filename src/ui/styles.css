@@ -2063,11 +2063,31 @@ body.theme-dark .cmp__dialog {
   flex: 1;
 }
 
+/* v1.11 / FR-Z2：差异导航工具条 */
+.cmp__tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cmp__diffcount {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
 .cmp__body {
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
+}
+/* 统一视图：单列铺满 */
+.cmp__body:has(.cmp__col--unified) {
+  grid-template-columns: 1fr;
+}
+.cmp__col--unified {
+  width: 100%;
 }
 
 .cmp__colwrap {
@@ -2129,9 +2149,8 @@ body.theme-dark .cmp__dialog {
   padding-right: 14px;
 }
 
-.cmp__row::before {
-  counter-increment: cmp-row;
-  content: counter(cmp-row);
+/* v1.11：显式行号（对齐 diff 后左右行号可不同，不能用连续 counter） */
+.cmp__rowno {
   display: inline-block;
   width: 36px;
   padding-right: 12px;
@@ -2142,14 +2161,37 @@ body.theme-dark .cmp__dialog {
   font-variant-numeric: tabular-nums;
   user-select: none;
 }
+.cmp__rowtext {
+  white-space: pre;
+}
 
 .cmp__row--diff {
   background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent);
   box-shadow: inset 2px 0 0 var(--dsw-alias-state-warn-primary);
 }
 
-.cmp__row--diff::before {
+.cmp__row--diff .cmp__rowno {
   color: var(--dsw-alias-state-warn-label);
+}
+
+/* 当前差异行：聚焦轮廓，供「下一/上一差异」导航 */
+.cmp__row--cursor {
+  box-shadow: inset 2px 0 0 var(--signal), inset 0 0 0 1px var(--signal);
+  background: color-mix(in srgb, var(--signal) 12%, transparent);
+}
+
+/* 统一视图行 */
+.cmp__urow {
+  min-height: 19px;
+  padding-right: 14px;
+}
+.cmp__usign {
+  display: inline-block;
+  width: 20px;
+  text-align: center;
+  font-size: 9.5px;
+  color: var(--text-faint);
+  user-select: none;
 }
 
 .cmp__foot {

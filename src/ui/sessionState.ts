@@ -119,6 +119,8 @@ export async function discardSession(id?: string): Promise<void> {
  */
 export interface Prefs {
   compact?: boolean;
+  /** v1.11 / FR-Z3：真正最小化 JSON 输出（UI 偏好，非输入） */
+  minify?: boolean;
   splitRatio?: number;
   /** FR-L3：tab 记忆。无历史偏好时回落到默认「格式化」 */
   tab?: string;

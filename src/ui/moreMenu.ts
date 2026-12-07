@@ -15,7 +15,7 @@
  *  - hidden 由控制器按 tab 维护，菜单只需沿用 [hidden] 的 display:none。
  */
 
-const MOVE_IDS = ['btnFormat', 'btnCompact', 'btnSnippet', 'btnCompare'] as const;
+const MOVE_IDS = ['btnFormat', 'btnCompact', 'btnMinify', 'btnSnippet', 'btnCompare'] as const;
 
 export function setupMoreMenu(): void {
   const app = document.getElementById('app');

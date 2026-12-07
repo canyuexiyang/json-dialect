@@ -27,6 +27,7 @@ import {
   resolveSegments, valueTextOf, type PathHit, type PathLang, type PathSegment,
 } from '../core/path.js';
 import type { JVal } from '../core/types.js';
+import { alignLines, type DiffResult } from '../core/diff.js';
 import { createEditor, type EditorHandle } from './editor.js';
 import { copyText, selectAllIn } from './clipboard.js';
 import { downloadText, downloadLabel } from './download.js';
@@ -112,6 +113,7 @@ export interface DomRefs {
   btnConvert: HTMLButtonElement;
   btnFormat: HTMLButtonElement;
   btnCompact: HTMLButtonElement;
+  btnMinify?: HTMLButtonElement;
   btnCopy: HTMLButtonElement;
   btnDownload: HTMLButtonElement;
   /** 宽度引导条（v1.3.1）：只在侧边栏形态出现，可关闭 */
@@ -218,6 +220,8 @@ export class AppController {
   private state: ConvertResult | null = null;
   private locked: SourceFormat | null = null;
   private compact = false;
+  /** v1.11 / FR-Z3：真正最小化 JSON 输出（独立于「压缩」） */
+  private minify = false;
   private timer: number | undefined;
   private enlarging = false;
   private suppressInput = false;
@@ -470,6 +474,7 @@ export class AppController {
     A.register({ id: 'clear', label: '清空输入', keys: '—', region: 'input', run: () => this.setInput('') });
     A.register({ id: 'openFile', label: '打开本地文件', keys: '—', region: 'input', run: () => this.dom.btnOpenFile?.click() });
     A.register({ id: 'compare', label: '并排对比', keys: '—', region: 'global', run: () => this.openCompare() });
+    A.register({ id: 'minify', label: '最小化 JSON 输出', keys: '—', region: 'global', run: () => this.toggleMinify() });
     A.register({ id: 'commands', label: '命令与快捷键', keys: 'Alt+K', region: 'global', run: () => this.openCommands() });
     A.register({
       id: 'focusOut', label: '聚焦输出区', keys: '—', region: 'global',
@@ -628,6 +633,7 @@ export class AppController {
       target: this.target,
       strict: this.strict,
       compact: this.compact,
+      minify: this.minify,
       escapeDir: this.escapeDir,
       wrapQuotes: this.wrapQuotes,
     };
@@ -654,11 +660,14 @@ export class AppController {
     // 每次启动只要有输入就多跑一次 convert。
     // 先把偏好落到字段，再与 prev 快照比；否则 prev 是同一个值，changed 永远为假。
     if (prefs.compact !== undefined) this.compact = prefs.compact;
+    if (typeof prefs.minify === 'boolean') this.minify = prefs.minify;
+    this.syncTabControls(); // v1.11：偏好落地后再同步一次控件（minify 按钮态）
     const changed =
       this.tab !== prev.tab ||
       this.target !== prev.target ||
       this.strict !== prev.strict ||
       this.compact !== prev.compact ||
+      this.minify !== prev.minify ||
       this.escapeDir !== prev.escapeDir ||
       this.wrapQuotes !== prev.wrapQuotes;
 
@@ -812,6 +821,12 @@ export class AppController {
     this.dom.btnCompact.addEventListener('click', () => {
       if (this.tab === 'escape') return;
       this.toggleCompact();
+    });
+
+    // v1.11 / FR-Z3：独立「最小化」开关（仅 JSON 目标生效）
+    this.dom.btnMinify?.addEventListener('click', () => {
+      if (this.tab === 'escape') return;
+      this.toggleMinify();
     });
 
     this.dom.btnCopy.addEventListener('click', () => void this.handleCopy());
@@ -1413,19 +1428,15 @@ export class AppController {
       this.setStatus('没有可对比的内容');
       return;
     }
-    // v1.6 / N12：逐行同步生成两列 div，大文本会瞬间创建数十万节点。
-    // 完整 diff 算法留待后续；这里先给硬上限 + 明确截断提示，保证界面不卡死。
+    // 硬上限：超大内容直接明示，不静默比较部分内容（FR-Z4）。
     if (inText.length + outText.length > 200_000) {
       this.setStatus('内容过大，暂不支持并排对比（请用放大页或拆分文本）');
       return;
     }
 
-    const inLines = inText.split('\n');
-    const outLines = outText.split('\n');
-    const MAX_ROWS = 400;
-    const total = Math.max(inLines.length, outLines.length);
-    const rows = Math.min(total, MAX_ROWS);
-
+    // MAX_ROWS：对比硬上限（FR-Z4），超出只比前 2000 行并明示截断。
+    const MAX_ROWS = 2000;
+    const diff = alignLines(inText.split('\n'), outText.split('\n'), MAX_ROWS);
     const inLang =
       this.tab === 'escape' ? '纯文本' : FORMAT_LABEL[this.state?.source ?? this.locked ?? 'json'];
     const outLang = this.tab === 'escape' ? '转义串' : FORMAT_LABEL[this.lastGoodLang];
@@ -1457,6 +1468,31 @@ export class AppController {
     sub.className = 'cmp__sub';
     headText.appendChild(title);
     headText.appendChild(sub);
+
+    // v1.11 / FR-Z2：视图切换 + 差异导航 + 计数
+    const tools = document.createElement('div');
+    tools.className = 'cmp__tools';
+    const viewBtn = document.createElement('button');
+    viewBtn.type = 'button';
+    viewBtn.className = 'btn btn--ghost btn--xs';
+    const prevBtn = document.createElement('button');
+    prevBtn.type = 'button';
+    prevBtn.className = 'btn btn--ghost btn--xs';
+    prevBtn.textContent = '↑ 上一差异';
+    prevBtn.setAttribute('aria-label', '上一处差异');
+    const nextBtn = document.createElement('button');
+    nextBtn.type = 'button';
+    nextBtn.className = 'btn btn--ghost btn--xs';
+    nextBtn.textContent = '↓ 下一差异';
+    nextBtn.setAttribute('aria-label', '下一处差异');
+    const count = document.createElement('span');
+    count.className = 'cmp__diffcount';
+    count.setAttribute('role', 'status');
+    tools.appendChild(viewBtn);
+    tools.appendChild(prevBtn);
+    tools.appendChild(nextBtn);
+    tools.appendChild(count);
+
     const spacer = document.createElement('span');
     spacer.className = 'spacer';
     const closeHead = document.createElement('button');
@@ -1468,75 +1504,17 @@ export class AppController {
     closeHead.addEventListener('click', () => this.closeCompare());
     head.appendChild(headIcon);
     head.appendChild(headText);
+    head.appendChild(tools);
     head.appendChild(spacer);
     head.appendChild(closeHead);
 
     const body = document.createElement('div');
     body.className = 'cmp__body';
 
-    let diffRows = 0;
-    const makeColHead = (label: string, lang: string, count: number): HTMLElement => {
-      const el = document.createElement('div');
-      el.className = 'cmp__colhead';
-      const t = document.createElement('span');
-      t.className = 'cmp__coltitle';
-      t.textContent = label;
-      const l = document.createElement('span');
-      l.className = 'cmp__collang';
-      l.textContent = lang;
-      const c = document.createElement('span');
-      c.className = 'cmp__colcount';
-      c.textContent = `${count} 行`;
-      el.appendChild(t);
-      el.appendChild(l);
-      el.appendChild(c);
-      return el;
-    };
-
-    const leftWrap = document.createElement('div');
-    leftWrap.className = 'cmp__colwrap';
-    const rightWrap = document.createElement('div');
-    rightWrap.className = 'cmp__colwrap';
-    leftWrap.appendChild(makeColHead('输入', inLang, inLines.length));
-    rightWrap.appendChild(makeColHead('输出', outLang, outLines.length));
-
-    const left = document.createElement('pre');
-    const right = document.createElement('pre');
-    left.className = 'cmp__col';
-    right.className = 'cmp__col';
-    left.tabIndex = 0;
-    right.tabIndex = 0;
-    left.setAttribute('aria-label', '输入内容');
-    right.setAttribute('aria-label', '输出内容');
-    for (let i = 0; i < rows; i++) {
-      const a = inLines[i];
-      const b = outLines[i];
-      if (a !== b) diffRows++;
-      for (const [col, line] of [
-        [left, a],
-        [right, b],
-      ] as Array<[HTMLElement, string | undefined]>) {
-        const div = document.createElement('div');
-        div.className = 'cmp__row' + (a !== b ? ' cmp__row--diff' : '');
-        div.textContent = line ?? '';
-        col.appendChild(div);
-      }
-    }
-    leftWrap.appendChild(left);
-    rightWrap.appendChild(right);
-    body.appendChild(leftWrap);
-    body.appendChild(rightWrap);
-
-    sub.textContent =
-      `${inLang} → ${outLang} · ${rows} 行` +
-      (total > MAX_ROWS ? `（仅前 ${MAX_ROWS} 行）` : '') +
-      ` · ${diffRows} 行不同`;
-
     const foot = document.createElement('div');
     foot.className = 'cmp__foot';
     const note = document.createElement('span');
     note.className = 'cmp__foot-note';
-    note.textContent = '只标注与对侧同位置不同的行 · 相同行不额外着色';
     const footSpacer = document.createElement('span');
     footSpacer.className = 'spacer';
     const escKey = document.createElement('span');
@@ -1556,6 +1534,144 @@ export class AppController {
     foot.appendChild(escNote);
     foot.appendChild(closeFoot);
 
+    sub.textContent =
+      `${inLang} → ${outLang} · ${diff.rows.length} 行` +
+      (diff.truncated ? '（行数超限，仅比对前 2000 行）' : '');
+    note.textContent = diff.truncated
+      ? '内容超出对比上限，仅展示前 2000 行的对齐结果'
+      : '按内容对齐：插入一行不会让后续整屏误报差异';
+
+    let unified = false;
+    let cursor = -1;
+
+    const makeColHead = (label: string, lang: string, rows: number): HTMLElement => {
+      const el = document.createElement('div');
+      el.className = 'cmp__colhead';
+      const t = document.createElement('span');
+      t.className = 'cmp__coltitle';
+      t.textContent = label;
+      const l = document.createElement('span');
+      l.className = 'cmp__collang';
+      l.textContent = lang;
+      const c = document.createElement('span');
+      c.className = 'cmp__colcount';
+      c.textContent = `${rows} 行`;
+      el.appendChild(t);
+      el.appendChild(l);
+      el.appendChild(c);
+      return el;
+    };
+
+    const rowLine = (text: string | null, no: number | null, isDiff: boolean, isCursor: boolean, side: 'left' | 'right'): HTMLElement => {
+      const div = document.createElement('div');
+      div.className = 'cmp__row' + (isDiff ? ' cmp__row--diff' : '') + (isCursor ? ' cmp__row--cursor' : '');
+      const rowno = document.createElement('span');
+      rowno.className = 'cmp__rowno';
+      rowno.textContent = no === null ? '·' : String(no);
+      rowno.setAttribute('aria-hidden', 'true');
+      const content = document.createElement('span');
+      content.className = 'cmp__rowtext';
+      content.textContent = text ?? '';
+      if (side === 'left') {
+        div.appendChild(rowno);
+        div.appendChild(content);
+      } else {
+        div.appendChild(content);
+        div.appendChild(rowno);
+      }
+      return div;
+    };
+
+    const renderBody = (): void => {
+      body.textContent = '';
+      leftWrap.textContent = '';
+      rightWrap.textContent = '';
+      if (unified) {
+        const col = document.createElement('pre');
+        col.className = 'cmp__col cmp__col--unified';
+        col.tabIndex = 0;
+        col.setAttribute('aria-label', '统一视图差异');
+        diff.rows.forEach((row, idx) => {
+          const line = document.createElement('div');
+          line.className = 'cmp__urow' +
+            (row.op !== 'equal' ? ' cmp__row--diff' : '') +
+            (idx === cursor ? ' cmp__row--cursor' : '');
+          const sign = document.createElement('span');
+          sign.className = 'cmp__usign';
+          sign.textContent = row.op === 'added' ? '+' : row.op === 'removed' ? '−' : row.op === 'changed' ? '~' : ' ';
+          const text = document.createElement('span');
+          text.className = 'cmp__rowtext';
+          text.textContent = row.left ?? row.right ?? '';
+          line.appendChild(sign);
+          line.appendChild(text);
+          col.appendChild(line);
+        });
+        body.appendChild(col);
+      } else {
+        leftWrap.appendChild(makeColHead('输入', inLang, diff.rows.length));
+        rightWrap.appendChild(makeColHead('输出', outLang, diff.rows.length));
+        const left = document.createElement('pre');
+        const right = document.createElement('pre');
+        left.className = 'cmp__col';
+        right.className = 'cmp__col';
+        left.tabIndex = 0;
+        right.tabIndex = 0;
+        left.setAttribute('aria-label', '输入内容');
+        right.setAttribute('aria-label', '输出内容');
+        diff.rows.forEach((row, idx) => {
+          const isDiff = row.op !== 'equal';
+          const isCursor = idx === cursor;
+          left.appendChild(rowLine(row.left, row.leftNo, isDiff, isCursor, 'left'));
+          right.appendChild(rowLine(row.right, row.rightNo, isDiff, isCursor, 'right'));
+        });
+        leftWrap.appendChild(left);
+        rightWrap.appendChild(right);
+        body.appendChild(leftWrap);
+        body.appendChild(rightWrap);
+      }
+      // 把光标行滚入视野
+      if (cursor >= 0) {
+        const active = body.querySelector('.cmp__row--cursor') as HTMLElement | null;
+        active?.scrollIntoView?.({ block: 'nearest' });
+      }
+    };
+
+    const syncTools = (): void => {
+      viewBtn.textContent = unified ? '并排视图' : '统一视图';
+      viewBtn.setAttribute('aria-pressed', String(unified));
+      prevBtn.disabled = diff.diffCount === 0;
+      nextBtn.disabled = diff.diffCount === 0;
+      count.textContent = diff.diffCount === 0
+        ? '无差异'
+        : `${cursor >= 0 ? diff.diffIndices.indexOf(cursor) + 1 : 0}/${diff.diffCount} 处差异`;
+    };
+
+    const goDiff = (dir: -1 | 1): void => {
+      if (diff.diffCount === 0) return;
+      const pos = cursor < 0 ? (dir === 1 ? -1 : 0) : diff.diffIndices.indexOf(cursor);
+      let next = pos + dir;
+      if (next < 0) next = diff.diffIndices.length - 1;
+      if (next >= diff.diffIndices.length) next = 0;
+      cursor = diff.diffIndices[next];
+      syncTools();
+      renderBody();
+    };
+
+    const leftWrap = document.createElement('div');
+    leftWrap.className = 'cmp__colwrap';
+    const rightWrap = document.createElement('div');
+    rightWrap.className = 'cmp__colwrap';
+
+    viewBtn.addEventListener('click', () => {
+      unified = !unified;
+      syncTools();
+      renderBody();
+    });
+    prevBtn.addEventListener('click', () => goDiff(-1));
+    nextBtn.addEventListener('click', () => goDiff(1));
+
+    syncTools();
+    renderBody();
     dialog.appendChild(head);
     dialog.appendChild(body);
     dialog.appendChild(foot);
@@ -1564,6 +1680,11 @@ export class AppController {
       if (e.target === overlay) this.closeCompare();
     });
     dialog.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        this.closeCompare();
+        return;
+      }
       if (e.key !== 'Tab') return;
       const boundary = e.shiftKey ? closeHead : closeFoot;
       if (document.activeElement !== boundary) return;
@@ -1721,6 +1842,12 @@ export class AppController {
       // 转换 tab：单按钮直接切换（同一按钮来回按）
       this.dom.btnCompact.textContent = this.compact ? '美化' : '压缩';
     }
+    // v1.11 / FR-Z3：最小化开关（仅 JSON 输出路径生效，转义 tab 隐藏）
+    if (this.dom.btnMinify) {
+      this.dom.btnMinify.hidden = isEscape;
+      this.dom.btnMinify.setAttribute('aria-pressed', String(this.minify));
+      this.dom.btnMinify.textContent = this.minify ? '已最小化' : '最小化';
+    }
     // v1.5 / D26：片段 / 对比在转义 tab 也可用（对比同样有意义：原文 vs 转义结果）
     if (this.dom.btnSnippet) this.dom.btnSnippet.hidden = false;
     if (this.dom.btnCompare) this.dom.btnCompare.hidden = false;
@@ -1787,6 +1914,14 @@ export class AppController {
     this.requestAutoRun();
   }
 
+  /** v1.11 / FR-Z3：真正最小化输出开关（独立于「压缩」，仅 JSON 目标生效） */
+  toggleMinify(): void {
+    this.minify = !this.minify;
+    this.syncTabControls();
+    void this.persist();
+    this.requestAutoRun();
+  }
+
   /** 统一维护「手动锁定」状态与判定条标记（FR-B5/B7/B10）
    *  v1.5 / D8：不再递增 prefsRevision —— 锁定来源不是持久化偏好，
    *  不应让迟到的 prefs 补齐整个作废。 */
@@ -1808,6 +1943,7 @@ export class AppController {
     await savePrefs({
       splitRatio: this.splitRatio,
       compact: this.compact,
+      minify: this.minify,
       tab: this.tab,
       target: this.target,
       strict: this.strict,
@@ -1967,6 +2103,7 @@ export class AppController {
     const result = convert(text, {
       force: this.locked,
       compact: this.compact,
+      minify: this.minify,
       overrides: this.panel.overrides(),
       timeoutMs: 3000,
       target,
