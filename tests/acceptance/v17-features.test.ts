@@ -12,7 +12,6 @@ import { readFileSync } from 'node:fs';
 import '../setup/cm6-jsdom.js';
 import { createEditor, type EditorHandle } from '../../src/ui/editor.js';
 import { EditorView } from '@codemirror/view';
-import { EditorState } from '@codemirror/state';
 import {
   foldEffect,
   unfoldEffect,

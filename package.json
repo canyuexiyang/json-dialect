@@ -1,8 +1,8 @@
 {
   "name": "json-dialect",
-  "version": "1.11.0",
+  "version": "1.15.0",
   "private": true,
-  "description": "Python 字面量 / JSON / Java 转义串 / Map.toString() 四向转换的纯本地 Chrome 扩展（MV3）",
+  "description": "本地处理 JSON、Python 字面量、Java 转义串与 Map 日志，输出 JSON、Python 或 Java，支持结构查询、批处理和对比",
   "type": "module",
   "scripts": {
     "build": "vite build && node tools/copy-manifest.mjs",

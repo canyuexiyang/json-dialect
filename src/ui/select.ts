@@ -136,7 +136,7 @@ export function decorateSelect(
 
   /** 选中某项：写回原生 select + 派发 change（控制器靠它响应） */
   function choose(v: string): void {
-    if (native.value !== v) {
+    if (native.value !== v || native.id === 'fmtSelect') {
       native.value = v;
       // 用原生事件类型，控制器与既有测试的监听方式完全不变
       native.dispatchEvent(new Event('change', { bubbles: true }));
@@ -224,8 +224,9 @@ export function decorateSelect(
 
   trigger.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' || e.key === 'Tab') {
+      if (menu.hidden) return;
       close();
-      if (e.key === 'Escape') { e.preventDefault(); trigger.focus(); }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); trigger.focus(); }
       return;
     }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', ' '].includes(e.key)) return;

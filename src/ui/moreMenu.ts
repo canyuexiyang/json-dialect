@@ -1,25 +1,10 @@
-/**
- * 侧边栏「更多」菜单（v1.8）
- *
- * 设计约束：
- *  - 侧边栏 320–400px 放不下全部动作；把「档位 / 缩进 / 存为片段 / 对比」
- *    收进一个 224px 的浮层，核心动作（转换 / 复制 / 下载）常驻底栏；
- *  - **不复制按钮**：直接把既有按钮节点移进菜单，ID、事件监听、hidden 语义
- *    全部保持，控制器无需感知菜单存在；
- *  - 当前档位在状态行的 chip 上始终可见；chip 与「更多」图标都能打开菜单；
- *  - 只在侧边栏形态启用；标签页形态没有触发器，函数直接返回。
- *
- * 为什么移动节点而不是重建：
- *  - 测试与真机脚本直接点 #btnFormat / #btnCompact，重建会丢监听；
- *  - 控制器通过 DomRefs 持有同一个节点，移动后引用仍然有效；
- *  - hidden 由控制器按 tab 维护，菜单只需沿用 [hidden] 的 display:none。
- */
-
-const MOVE_IDS = ['btnFormat', 'btnCompact', 'btnMinify', 'btnSnippet', 'btnCompare'] as const;
+/** 窄屏将次要操作移入菜单，宽屏保留常用格式控制。始终复用原按钮节点。 */
+const MOVE_IDS = ['btnFormat', 'btnCompact', 'btnMinify', 'btnSnippet', 'btnCompare',
+  'btnExplorer', 'btnBatch', 'btnIndependent'] as const;
 
 export function setupMoreMenu(): void {
   const app = document.getElementById('app');
-  if (!app || !app.classList.contains('app--panel')) return;
+  if (!app) return;
 
   const trigger = document.getElementById('moreActions') as HTMLButtonElement | null;
   const chip = document.getElementById('modeChip') as HTMLButtonElement | null;
@@ -35,10 +20,32 @@ export function setupMoreMenu(): void {
   label.className = 'menu__label';
   label.textContent = '更多操作';
   menu.appendChild(label);
-  for (const item of items) {
-    item.classList.add('menu-item');
-    menu.appendChild(item);
-  }
+  const anchors = items.map(item => {
+    const placeholder = document.createComment(item.id);
+    item.before(placeholder);
+    return placeholder;
+  });
+  const adapt = () => {
+    const narrow = app.classList.contains('app--panel') || window.innerWidth < 900;
+    app.classList.toggle('is-narrow', narrow && !app.classList.contains('app--panel'));
+    items.forEach((item, i) => {
+      const inMenu = narrow || ['btnSnippet', 'btnIndependent'].includes(item.id);
+      item.classList.toggle('menu-item', inMenu);
+      if (inMenu) {
+        item.setAttribute('role', 'menuitem');
+        menu.appendChild(item);
+      } else {
+        item.removeAttribute('role');
+        anchors[i].after(item);
+      }
+    });
+  };
+  adapt();
+  window.addEventListener('resize', () => {
+    if (!app.isConnected) return;
+    setOpen(false);
+    adapt();
+  });
 
   // ARIA 在运行时设置：shell 模板里不出现 "popup" 字样，避免 v1.3 的
   // 「popup 链路已删除」源码门禁把 aria-haspopup 误判成重新引入 popup。
@@ -56,7 +63,7 @@ export function setupMoreMenu(): void {
     chip?.classList.toggle('is-open', next);
     chip?.setAttribute('aria-expanded', String(next));
     if (next && focusFirst) {
-      items.find((item) => !item.hidden)?.focus();
+      items.find(item => menu.contains(item) && !item.hidden && !item.disabled)?.focus();
     }
   };
 
@@ -71,6 +78,16 @@ export function setupMoreMenu(): void {
     opener = button;
     setOpen(true, true);
   };
+  menu.addEventListener('keydown', event => {
+    if (event.key === 'Tab') { setOpen(false); opener.focus(); return; }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const options = items.filter(item => menu.contains(item) && !item.hidden && !item.disabled);
+    const pos = options.findIndex(item => item === document.activeElement);
+    const index = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 :
+      (pos + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
+    options[index]?.focus();
+  });
   trigger.addEventListener('click', toggle);
   chip?.addEventListener('click', toggle);
 

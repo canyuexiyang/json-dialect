@@ -1,0 +1,1 @@
+[2026-12-14 16:00:22.927] INFO [7124] c.example.OrderGateway - response "{\"traceId\":\"r-014\",\"order\":{\"city\":\"杭州\",\"paid\":true},\"elapsedMs\":32}"

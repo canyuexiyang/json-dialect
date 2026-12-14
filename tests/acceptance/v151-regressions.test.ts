@@ -203,6 +203,7 @@ describe('v1.5.1 回归：P0 修复', () => {
 
   // ── N03 ──────────────────────────────────────────────────────────────
   it('N03：Alt+C/S/A 新主键位生效（mac 特殊字符 + e.code）', () => {
+    ctrl.setInput('{"ok":true}');
     const copySpy = vi.spyOn(ctrl as unknown as { handleCopy: () => Promise<void> }, 'handleCopy')
       .mockResolvedValue(undefined);
     const dlSpy = vi.spyOn(dom.btnDownload, 'click').mockImplementation(() => {});
@@ -214,6 +215,7 @@ describe('v1.5.1 回归：P0 修复', () => {
   });
 
   it('N03：Mod+Shift+C/S/A 旧键位保留兼容', () => {
+    ctrl.setInput('{"ok":true}');
     const copySpy = vi.spyOn(ctrl as unknown as { handleCopy: () => Promise<void> }, 'handleCopy')
       .mockResolvedValue(undefined);
     expect(press({ key: 'C', ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(true);
@@ -355,12 +357,13 @@ describe('v1.5.1 回归：P0 修复', () => {
     expect(dom.statusMsg.textContent).toContain('来源通道不同');
   });
 
-  it('v1.6 / N12：对比浮层有行数上限与大文本保护（源码断言）', () => {
-    const src = readFileSync('src/ui/controller.ts', 'utf8')
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .replace(/(^|[^:])\/\/[^\n]*/g, '$1');
-    expect(src).toContain('200_000');
-    expect(src).toContain('MAX_ROWS');
+  it('v1.6 / N12：文本对比明示截断，保留原始行数', () => {
+    ctrl.setInput('[\n' + '1,\n'.repeat(2001) + '2\n]');
+    dom.btnCompare!.click();
+    const overlay = document.getElementById('compareOverlay')!;
+    expect(overlay.querySelector('.cmp__sub')?.textContent).toContain('仅对比两侧前 2000 行');
+    expect(overlay.querySelector('.cmp__colcount')?.textContent).toBe('2004 行');
+    overlay.querySelector<HTMLButtonElement>('button[aria-label="关闭"]')!.click();
   });
 });
 

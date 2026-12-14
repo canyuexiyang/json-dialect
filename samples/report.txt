@@ -36,7 +36,7 @@ py_unclosed_brace: ok  source=python lang=json fixes=1
 json_trailing_obj: ok  source=json lang=python fixes=2
 json_bare_key: ok  source=json lang=python fixes=2
 py_signed_nan: ok  source=python lang=json fixes=3
-py_boolkey: ok  source=python lang=json fixes=2
+py_boolkey: ok  source=python lang=json fixes=4
 map_space_val: ok  source=map lang=python fixes=0
 log_ts_info_obj: ok  source=json lang=python fixes=1
 log_ts_error_logger: ok  source=json lang=python fixes=1
@@ -65,3 +65,9 @@ py_simple_java: ok  source=python lang=java fixes=0
 json_cjk_java: ok  source=json lang=java fixes=0
 map_basic_java: ok  source=map lang=java fixes=0
 java_esc_java: ok  source=java lang=java fixes=0
+json_precise_same: ok  source=json lang=json fixes=0
+python_tuple_same: ok  source=python lang=python fixes=0
+map_to_json: ok  source=map lang=json fixes=0
+java_to_json: ok  source=java lang=json fixes=0
+log_json_path: ok  source=json lang=json fixes=1
+log_java_thread: ok  source=java lang=json fixes=1

@@ -1,0 +1,542 @@
+import type { JVal } from '../core/ir.js';
+import {
+  formatPath, pathNodeAt, pathNodeChildCount, pathNodeChildren, pathNodeSegments, pathsWithKey,
+  rootPathNode, valueKindOf, valueTextOf, type PathNode, type PathSegment, type ValueKind,
+} from '../core/path.js';
+import { queryJsonPath } from '../core/query.js';
+import { copyText, type CopyResult } from './clipboard.js';
+import './explorer.css';
+
+export interface StructureDialog {
+  el: HTMLDialogElement;
+  close(): void;
+  show(focus: HTMLElement): void;
+}
+
+function createDialog(className: string, label: string, trigger?: HTMLElement): StructureDialog {
+  const el = document.createElement('dialog');
+  el.className = className;
+  el.setAttribute('aria-label', label);
+  const opener = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+  const finish = () => {
+    if (!el.isConnected) return;
+    el.remove();
+    if (opener?.isConnected) opener.focus();
+  };
+  const close = () => {
+    if (el.open) el.close();
+    finish();
+  };
+  el.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    close();
+  });
+  el.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    close();
+  });
+  el.addEventListener('close', finish);
+  return {
+    el,
+    close,
+    show(focus) {
+      document.body.append(el);
+      el.showModal();
+      focus.focus();
+    },
+  };
+}
+
+function makeButton(label: string, className = 'btn btn--ghost'): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = className;
+  button.textContent = label;
+  return button;
+}
+
+export function openStructureCopy(text: string, label: string, trigger?: HTMLElement): void {
+  const dialog = createDialog('structure-copy', label, trigger);
+  const title = document.createElement('h2');
+  title.textContent = label;
+  const help = document.createElement('p');
+  help.textContent = '自动复制失败，请按 Ctrl/Cmd + C。';
+  const area = document.createElement('textarea');
+  area.setAttribute('aria-label', label);
+  area.readOnly = true;
+  area.value = text;
+  area.addEventListener('copy', (event) => {
+    if (!event.clipboardData || area.selectionStart !== 0 || area.selectionEnd !== area.value.length) return;
+    event.clipboardData.setData('text/plain', text);
+    event.preventDefault();
+  });
+  const close = makeButton('关闭', 'btn btn--ghost structure-copy__close');
+  close.addEventListener('click', dialog.close);
+  dialog.el.append(title, help, area, close);
+  dialog.show(area);
+  area.select();
+}
+
+/** 空字符串也是可以复制的节点值。 */
+export async function copyStructureValue(text: string): Promise<CopyResult> {
+  if (text) return copyText(text);
+  try {
+    await navigator.clipboard.writeText('');
+    return { ok: true, method: 'clipboard-api', message: '已复制' };
+  } catch {
+    return { ok: false, method: 'manual', message: '自动复制失败，当前值为空字符串' };
+  }
+}
+
+export interface StructureSource {
+  label: string;
+  ir: JVal;
+  initialPath?: readonly PathSegment[];
+  selection: string;
+  nodeText(node: JVal, limit?: number): string;
+  reveal(node: PathNode): boolean;
+  focusEditor(): void;
+}
+
+const ROW_HEIGHT = 32;
+const OVERSCAN = 5;
+const TYPE_LABEL: Record<ValueKind, string> = {
+  object: '对象', array: '数组', string: '字符串', number: '数字', boolean: '布尔值', null: '空值',
+};
+
+function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function nodeLabel(node: PathNode): string {
+  const segment = node.segment;
+  if (!segment) return '$';
+  if (segment.kind === 'index') return `[${segment.index}]`;
+  return segment.key || "''";
+}
+
+function nodePreview(node: PathNode): string {
+  if (node.node.k === 'obj' || node.node.k === 'arr') {
+    return `${TYPE_LABEL[valueKindOf(node.node)]} (${pathNodeChildCount(node)})`;
+  }
+  if (node.node.k === 'str') {
+    const value = node.node.value;
+    return JSON.stringify(value.slice(0, 80)) + (value.length > 80 ? '…' : '');
+  }
+  return valueTextOf(node.node).slice(0, 100);
+}
+
+export function showStructureExplorer(
+  sources: readonly StructureSource[],
+  initialSource: number,
+  trigger?: HTMLElement,
+): StructureDialog {
+  const dialog = createDialog('structure-explorer', '结构浏览', trigger);
+  const header = element('header', 'structure-explorer__header');
+  const heading = element('h2', '', '结构浏览');
+  const sourceSelect = element('select', 'structure-explorer__field');
+  sourceSelect.setAttribute('aria-label', '结构文档');
+  sources.forEach(({ label }, index) => {
+    const option = element('option', '', label);
+    option.value = String(index);
+    sourceSelect.append(option);
+  });
+  sourceSelect.value = String(initialSource);
+  const close = makeButton('关闭', 'btn btn--ghost structure-explorer__close');
+  close.addEventListener('click', dialog.close);
+  header.append(heading, sourceSelect, close);
+
+  const form = element('form', 'structure-explorer__query');
+  const queryLabel = element('label', '', 'JSONPath');
+  const input = element('input', 'structure-explorer__field');
+  input.id = 'structure-query';
+  input.type = 'search';
+  input.placeholder = '$.data[*].id';
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  input.setAttribute('aria-describedby', 'structure-query-status');
+  queryLabel.htmlFor = input.id;
+  const submit = makeButton('查询', 'btn btn--primary');
+  submit.type = 'submit';
+  form.append(queryLabel, input, submit);
+  const status = element('p', 'structure-explorer__status');
+  status.id = 'structure-query-status';
+  status.setAttribute('role', 'status');
+
+  const grid = element('div', 'structure-explorer__grid');
+  const browser = element('section', 'structure-explorer__browse');
+  browser.setAttribute('aria-label', '结构导航');
+  const treeTools = element('div', 'structure-explorer__toolbar');
+  const expand = makeButton('展开全部');
+  const collapse = makeButton('折叠全部');
+  const depthLabel = element('label', 'structure-explorer__depth', '展开至');
+  const depth = element('input', 'structure-explorer__field');
+  depth.type = 'number';
+  depth.min = '0';
+  depth.step = '1';
+  depth.value = '1';
+  depth.setAttribute('aria-label', '展开层级');
+  depthLabel.append(depth);
+  const applyDepth = makeButton('应用');
+  treeTools.append(expand, collapse, depthLabel, applyDepth);
+
+  const resultTools = element('div', 'structure-explorer__toolbar');
+  const back = makeButton('返回结构树');
+  const previous = makeButton('上一项');
+  const next = makeButton('下一项');
+  const positionLabel = element('span', 'structure-explorer__position');
+  positionLabel.setAttribute('aria-live', 'polite');
+  resultTools.append(back, previous, next, positionLabel);
+
+  const viewport = element('div', 'structure-explorer__viewport');
+  viewport.tabIndex = 0;
+  const canvas = element('div', 'structure-explorer__canvas');
+  canvas.setAttribute('role', 'presentation');
+  viewport.append(canvas);
+  browser.append(treeTools, resultTools, viewport);
+
+  const detail = element('section', 'structure-explorer__detail');
+  detail.setAttribute('aria-label', '节点详情');
+  const crumbs = element('nav', 'structure-explorer__crumbs');
+  crumbs.setAttribute('aria-label', '路径面包屑');
+  const fields = element('dl', 'structure-explorer__fields');
+  const value = element('pre', 'structure-explorer__value');
+  value.setAttribute('aria-label', '原文预览');
+  value.tabIndex = 0;
+  const buttons = element('div', 'structure-explorer__toolbar structure-explorer__actions');
+  const goTo = makeButton('定位原文', 'btn btn--primary');
+  const copyValue = makeButton('复制值');
+  const copyPath = makeButton('复制路径');
+  const copyNode = makeButton('复制节点');
+  const copySelection = makeButton('复制选区');
+  copySelection.title = '复制打开结构浏览时的编辑器选区';
+  const matching = makeButton('查看同名字段');
+  buttons.append(goTo, copyValue, copyPath, copyNode, copySelection, matching);
+  detail.append(crumbs, fields, value, buttons);
+  grid.append(browser, detail);
+  dialog.el.append(header, form, status, grid);
+
+  let source = sources[initialSource];
+  let root = rootPathNode(source.ir);
+  let expandedDepth = 1;
+  const expansion = new Map<PathNode, boolean>();
+  let results: readonly PathNode[] | null = null;
+  let rows: readonly PathNode[] = [];
+  let selection = initialNode();
+  let selectedIndex = -1;
+  let queryTimer: number | undefined;
+
+  function initialNode(): PathNode {
+    return (source.initialPath && pathNodeAt(source.ir, source.initialPath)) || root;
+  }
+
+  function isExpanded(node: PathNode): boolean {
+    return expansion.get(node) ?? node.depth < expandedDepth;
+  }
+
+  function openAncestors(node: PathNode): void {
+    for (let ancestor = node.parent; ancestor; ancestor = ancestor.parent) expansion.set(ancestor, true);
+  }
+
+  function renderWindow(): void {
+    const rowTop = Math.floor(viewport.scrollTop / ROW_HEIGHT);
+    const count = Math.ceil((viewport.clientHeight || ROW_HEIGHT * 10) / ROW_HEIGHT);
+    const start = Math.max(0, rowTop - OVERSCAN);
+    const end = Math.min(rows.length, rowTop + count + OVERSCAN + 1);
+    const visible = document.createDocumentFragment();
+    for (let index = start; index < end; index++) visible.append(renderRow(rows[index], index));
+    // 保留滚出视口的活动行，供 aria-activedescendant 引用。
+    if (selectedIndex >= 0 && (selectedIndex < start || selectedIndex >= end)) {
+      visible.append(renderRow(rows[selectedIndex], selectedIndex));
+    }
+    canvas.style.blockSize = `${rows.length * ROW_HEIGHT}px`;
+    canvas.replaceChildren(visible);
+  }
+
+  function renderRow(node: PathNode, index: number): HTMLElement {
+    const row = element('div', 'structure-explorer__row');
+    row.id = `structure-row-${index}`;
+    row.dataset.index = String(index);
+    row.style.insetBlockStart = `${index * ROW_HEIGHT}px`;
+    row.setAttribute('role', results ? 'option' : 'treeitem');
+    row.setAttribute('aria-selected', String(index === selectedIndex));
+    const name = element('span', 'structure-explorer__name', results ? formatPath(pathNodeSegments(node)) : nodeLabel(node));
+    const occurrence = node.segment?.kind === 'key' ? node.segment.occurrence : undefined;
+    if (occurrence) {
+      name.append(element('span', 'structure-explorer__occurrence', ` #${occurrence + 1}`));
+    }
+    if (!results) {
+      row.style.setProperty('--indent', String(Math.min(16, node.depth)));
+      row.setAttribute('aria-level', String(node.depth + 1));
+      row.setAttribute('aria-posinset', String(node.index + 1));
+      row.setAttribute('aria-setsize', String(node.parent ? pathNodeChildCount(node.parent) : 1));
+      const caret = element('span', 'structure-explorer__caret');
+      caret.setAttribute('aria-hidden', 'true');
+      if (pathNodeChildCount(node)) {
+        row.setAttribute('aria-expanded', String(isExpanded(node)));
+        caret.dataset.toggle = '';
+        caret.textContent = isExpanded(node) ? '▾' : '▸';
+      }
+      row.append(caret);
+    } else {
+      row.setAttribute('aria-posinset', String(index + 1));
+      row.setAttribute('aria-setsize', String(rows.length));
+    }
+    row.append(name, element('span', 'structure-explorer__preview', nodePreview(node)));
+    return row;
+  }
+
+  function renderDetails(): void {
+    detail.hidden = selectedIndex < 0;
+    if (detail.hidden) return;
+    const lineage: PathNode[] = [];
+    for (let node: PathNode | null = selection; node; node = node.parent) lineage.push(node);
+    crumbs.replaceChildren(...lineage.reverse().map((node) => {
+      const crumb = makeButton(nodeLabel(node), 'btn btn--ghost structure-explorer__crumb');
+      crumb.title = formatPath(pathNodeSegments(node));
+      if (node === selection) crumb.setAttribute('aria-current', 'location');
+      crumb.addEventListener('click', () => {
+        input.value = '';
+        input.removeAttribute('aria-invalid');
+        status.textContent = '';
+        chooseTreeNode(node, true);
+        viewport.focus();
+      });
+      return crumb;
+    }));
+    crumbs.scrollLeft = crumbs.scrollWidth;
+    const segment = selection.segment;
+    const occurrences = segment?.kind === 'key' ? pathsWithKey(source.ir, segment.key).length : 0;
+    const path = formatPath(pathNodeSegments(selection));
+    const metadata = [
+      ['字段', nodeLabel(selection)],
+      ['类型', TYPE_LABEL[valueKindOf(selection.node)]],
+      ['路径', path],
+    ];
+    if (occurrences) metadata.push(['同名', `${occurrences} 处`]);
+    fields.replaceChildren(...metadata.flatMap(([term, definition]) => [
+      element('dt', '', term),
+      element('dd', '', definition),
+    ]));
+    const previewLimit = 1800;
+    const preview = source.nodeText(selection.node, previewLimit);
+    value.textContent = preview + (selection.node.span.end - selection.node.span.start > previewLimit ? '\n…' : '');
+    matching.disabled = occurrences < 2;
+    copySelection.disabled = !source.selection;
+  }
+
+  function renderSelection(scroll: boolean, reveal: boolean): void {
+    treeTools.hidden = results !== null;
+    resultTools.hidden = results === null;
+    viewport.setAttribute('role', results ? 'listbox' : 'tree');
+    viewport.setAttribute('aria-label', results ? 'JSONPath 匹配项' : '文档结构树');
+    if (selectedIndex >= 0) {
+      viewport.setAttribute('aria-activedescendant', `structure-row-${selectedIndex}`);
+      if (scroll) {
+        const top = selectedIndex * ROW_HEIGHT;
+        const height = viewport.clientHeight || ROW_HEIGHT * 10;
+        if (top < viewport.scrollTop) viewport.scrollTop = top;
+        else if (top + ROW_HEIGHT > viewport.scrollTop + height) viewport.scrollTop = top + ROW_HEIGHT - height;
+      }
+      if (reveal && !source.reveal(selection)) status.textContent = '文档已变更，请重新打开结构浏览';
+    } else viewport.removeAttribute('aria-activedescendant');
+    previous.disabled = selectedIndex <= 0;
+    next.disabled = selectedIndex < 0 || selectedIndex >= rows.length - 1;
+    positionLabel.textContent = selectedIndex < 0 ? '0 项' : `${selectedIndex + 1} / ${rows.length}`;
+    renderWindow();
+    renderDetails();
+  }
+
+  function setIndex(index: number, reveal = true): void {
+    if (index < 0 || index >= rows.length) return;
+    selection = rows[index];
+    selectedIndex = index;
+    renderSelection(true, reveal);
+  }
+
+  function rebuildTree(reveal = false): void {
+    const visible: PathNode[] = [];
+    const pending = [root];
+    while (pending.length) {
+      const node = pending.pop()!;
+      visible.push(node);
+      if (!isExpanded(node)) continue;
+      const children = pathNodeChildren(node);
+      for (let i = children.length - 1; i >= 0; i--) pending.push(children[i]);
+    }
+    while (selection.parent && !visible.includes(selection)) selection = selection.parent;
+    results = null;
+    rows = visible;
+    selectedIndex = rows.indexOf(selection);
+    renderSelection(true, reveal);
+  }
+
+  function chooseTreeNode(node: PathNode, reveal = false): void {
+    selection = node;
+    openAncestors(node);
+    rebuildTree(reveal);
+  }
+
+  function setDepth(limit: number): void {
+    expansion.clear();
+    expandedDepth = limit;
+    rebuildTree();
+  }
+
+  function applyQuery(): void {
+    window.clearTimeout(queryTimer);
+    queryTimer = undefined;
+    input.removeAttribute('aria-invalid');
+    status.textContent = '';
+    if (!input.value.trim()) {
+      chooseTreeNode(selection);
+      return;
+    }
+    try {
+      results = queryJsonPath(source.ir, input.value);
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      input.setAttribute('aria-invalid', 'true');
+      status.textContent = error.message;
+      results = [];
+    }
+    rows = results;
+    viewport.scrollTop = 0;
+    selectedIndex = rows.length > 0 ? 0 : -1;
+    if (selectedIndex >= 0) {
+      const retained = rows.indexOf(selection);
+      selection = rows[retained < 0 ? 0 : retained];
+      selectedIndex = retained < 0 ? 0 : retained;
+    }
+    renderSelection(true, true);
+  }
+
+  function toggle(node: PathNode): void {
+    expansion.set(node, !isExpanded(node));
+    rebuildTree();
+  }
+
+  function locateSelected(): void {
+    if (selectedIndex < 0) return;
+    if (!source.reveal(selection)) {
+      status.textContent = '文档已变更，请重新打开结构浏览';
+      return;
+    }
+    dialog.close();
+    source.focusEditor();
+  }
+
+  async function copy(text: string, label: string, trigger: HTMLButtonElement): Promise<void> {
+    const result = await copyStructureValue(text);
+    if (!dialog.el.open) return;
+    status.textContent = result.ok ? `已复制${label}` : result.message;
+    if (!result.ok && text) openStructureCopy(text, `手动复制${label}`, trigger);
+  }
+
+  sourceSelect.addEventListener('change', () => {
+    source = sources[Number(sourceSelect.value)];
+    root = rootPathNode(source.ir);
+    selection = initialNode();
+    expansion.clear();
+    expandedDepth = 1;
+    depth.value = '1';
+    viewport.scrollTop = 0;
+    applyQuery();
+  });
+  input.addEventListener('input', () => {
+    window.clearTimeout(queryTimer);
+    queryTimer = window.setTimeout(applyQuery, 180);
+  });
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    applyQuery();
+  });
+  expand.addEventListener('click', () => setDepth(Infinity));
+  collapse.addEventListener('click', () => setDepth(0));
+  const applyLevel = () => {
+    if (!Number.isSafeInteger(depth.valueAsNumber) || depth.valueAsNumber < 0) {
+      status.textContent = '请输入大于或等于 0 的整数层级';
+      return;
+    }
+    status.textContent = '';
+    setDepth(depth.valueAsNumber);
+  };
+  applyDepth.addEventListener('click', applyLevel);
+  depth.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    applyLevel();
+  });
+  back.addEventListener('click', () => {
+    input.value = '';
+    applyQuery();
+    viewport.focus();
+  });
+  previous.addEventListener('click', () => setIndex(selectedIndex - 1));
+  next.addEventListener('click', () => setIndex(selectedIndex + 1));
+  goTo.addEventListener('click', locateSelected);
+  copyValue.addEventListener('click', () => void copy(valueTextOf(selection.node), '值', copyValue));
+  copyPath.addEventListener('click', () => void copy(formatPath(pathNodeSegments(selection)), '路径', copyPath));
+  copyNode.addEventListener('click', () => void copy(source.nodeText(selection.node), '节点', copyNode));
+  copySelection.addEventListener('click', () => void copy(source.selection, '选区', copySelection));
+  matching.addEventListener('click', () => {
+    const segment = selection.segment;
+    if (segment?.kind !== 'key') return;
+    const path = formatPath([segment]);
+    input.value = '$..' + path.slice(path[1] === '.' ? 2 : 1);
+    applyQuery();
+    viewport.focus();
+  });
+  viewport.addEventListener('click', (event) => {
+    if (!(event.target instanceof HTMLElement)) return;
+    const row = event.target.closest<HTMLElement>('.structure-explorer__row');
+    if (!row) return;
+    const index = Number(row.dataset.index);
+    if (event.target.hasAttribute('data-toggle')) toggle(rows[index]);
+    else setIndex(index);
+    viewport.focus();
+  });
+  viewport.addEventListener('keydown', (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || selectedIndex < 0) return;
+    switch (event.key) {
+      case 'ArrowUp': setIndex(selectedIndex - 1); break;
+      case 'ArrowDown': setIndex(selectedIndex + 1); break;
+      case 'Home': setIndex(0); break;
+      case 'End': setIndex(rows.length - 1); break;
+      case 'ArrowLeft':
+        if (results) return;
+        if (pathNodeChildCount(selection) && isExpanded(selection)) toggle(selection);
+        else if (selection.parent) setIndex(rows.indexOf(selection.parent));
+        break;
+      case 'ArrowRight':
+        if (results || !pathNodeChildCount(selection)) return;
+        if (!isExpanded(selection)) toggle(selection);
+        else setIndex(selectedIndex + 1);
+        break;
+      case ' ':
+        if (results || !pathNodeChildCount(selection)) return;
+        toggle(selection);
+        break;
+      case 'Enter': locateSelected(); break;
+      default: return;
+    }
+    event.preventDefault();
+  });
+  viewport.addEventListener('scroll', renderWindow);
+  const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(renderWindow) : null;
+  resize?.observe(viewport);
+  dialog.el.addEventListener('close', () => {
+    window.clearTimeout(queryTimer);
+    resize?.disconnect();
+  }, { once: true });
+
+  chooseTreeNode(selection);
+  dialog.show(viewport);
+  renderSelection(true, false);
+  return dialog;
+}

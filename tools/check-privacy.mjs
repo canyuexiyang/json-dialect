@@ -35,12 +35,24 @@ function walk(dir, exts, skip) {
   return out;
 }
 
-// ---- 1. manifest 审查（AC-34） ----
-const manifestRaw = readIfExists(path.join(root, 'manifest.json'));
-if (!manifestRaw) {
-  failures.push('manifest.json 不存在');
-} else {
-  const m = JSON.parse(manifestRaw);
+// ---- 1. 源码和构建产物的 manifest 审查（AC-34） ----
+function checkManifest(file) {
+  const manifestRaw = readIfExists(path.join(root, file));
+  if (!manifestRaw?.trim()) {
+    failures.push(`${file} 不存在、为空或无法读取`);
+    return;
+  }
+  let m;
+  try {
+    m = JSON.parse(manifestRaw);
+  } catch {
+    failures.push(`${file} 不是有效的 JSON`);
+    return;
+  }
+  if (!m || typeof m !== 'object' || Array.isArray(m) || (m.permissions !== undefined && !Array.isArray(m.permissions))) {
+    failures.push(`${file} 的 manifest 结构或权限字段无效`);
+    return;
+  }
   // sidePanel 是**非 host 权限**：Chrome 官方明示侧边栏无需 host 权限即可展示 UI，
   // 因此它不落在forbiddenPerms 里，但必须在白名单中显式列出（v1.3 起）。
   const forbiddenPerms = [
@@ -56,20 +68,21 @@ if (!manifestRaw) {
   ];
   const perms = m.permissions ?? [];
   for (const p of forbiddenPerms) {
-    if (perms.includes(p)) failures.push(`manifest 声明了被禁权限: ${p}`);
+    if (perms.includes(p)) failures.push(`${file} 声明了被禁权限: ${p}`);
   }
   if (m.host_permissions && m.host_permissions.length > 0) {
-    failures.push(`manifest 存在 host_permissions: ${JSON.stringify(m.host_permissions)}`);
+    failures.push(`${file} 存在 host_permissions: ${JSON.stringify(m.host_permissions)}`);
   }
-  if (m.manifest_version !== 3) failures.push('manifest_version 必须为 3');
+  if (m.manifest_version !== 3) failures.push(`${file} 的 manifest_version 必须为 3`);
   // 白名单是「对外可见的权限承诺」单一事实源：README / 商店描述必须与之一致。
   // 改动这里等于改动隐私承诺，需同步 v1.3-9 文档。
   const allowed = ['storage', 'sidePanel'];
   const extra = perms.filter((p) => !allowed.includes(p));
-  if (extra.length) failures.push(`manifest 含非白名单权限: ${extra.join(', ')}`);
-  notes.push(`manifest 权限: ${JSON.stringify(perms)}（白名单：${allowed.join(' + ')}）`);
-  notes.push('sidePanel 为非host 权限，不申请任何 host 权限，零联网能力不变');
+  if (extra.length) failures.push(`${file} 含非白名单权限: ${extra.join(', ')}`);
+  notes.push(`${file} 权限: ${JSON.stringify(perms)}（白名单：${allowed.join(' + ')}）`);
 }
+checkManifest('manifest.json');
+checkManifest('dist/manifest.json');
 
 // ---- 2. 源码网络 API 审查（AC-35） ----
 const srcFiles = walk(path.join(root, 'src'), ['.ts', '.js', '.css', '.html'], ['node_modules']);
@@ -88,31 +101,30 @@ for (const f of srcFiles) {
     if (hits) failures.push(`${path.relative(root, f)}: 含网络 API ${label}`);
   }
 }
-notes.push(`审查源码 ${srcFiles.length} 个文件，未发现网络请求调用`);
+notes.push(`审查源码 ${srcFiles.length} 个文件`);
 
 // ---- 3/4. 构建产物审查（AC-36 / AC-49） ----
-const distFiles = walk(path.join(root, 'dist'), ['.js', '.css', '.html'], []);
-if (distFiles.length === 0) {
-  notes.push('dist/ 不存在，跳过产物审查（先运行 npm run build）');
-} else {
-  for (const f of distFiles) {
-    const s = readIfExists(f);
-    if (!s) continue;
-    // 头注释承诺「源码与产物都无网络 API」：这里必须真的把 netPatterns
-    // 用在产物上，否则依赖把 fetch 打进 bundle 时静态门禁会漏检。
-    for (const [re, label] of netPatterns) {
-      const hits = s.match(re);
-      if (hits) failures.push(`${path.relative(root, f)}: 产物含网络 API ${label}`);
-    }
-    const cdnScript = s.match(/<script[^>]+src=["']https?:\/\/[^"']+/g);
-    if (cdnScript) failures.push(`${path.relative(root, f)}: 含外部 CDN script`);
-    const cdnLink = s.match(/<link[^>]+href=["']https?:\/\/[^"']+/g);
-    if (cdnLink) failures.push(`${path.relative(root, f)}: 含外部 CDN link`);
-    const tabsCreate = s.match(/chrome\.tabs\.create/g);
-    if (tabsCreate) failures.push(`${path.relative(root, f)}: 含 chrome.tabs.create（违反 AC-49）`);
-  }
-  notes.push(`审查产物 ${distFiles.length} 个文件，无网络 API、无外部 CDN、无 chrome.tabs.create`);
+for (const file of ['dist/app.html', 'dist/panel.html']) {
+  if (!readIfExists(path.join(root, file))?.trim()) failures.push(`${file} 不存在、为空或无法读取，请先运行 npm run build`);
 }
+const distFiles = walk(path.join(root, 'dist'), ['.js', '.css', '.html'], []);
+for (const f of distFiles) {
+  const s = readIfExists(f);
+  if (s === null) {
+    failures.push(`${path.relative(root, f)}: 产物无法读取`);
+    continue;
+  }
+  for (const [re, label] of netPatterns) {
+    if (s.match(re)) failures.push(`${path.relative(root, f)}: 产物含网络 API ${label}`);
+  }
+  const cdnScript = s.match(/<script[^>]+src=["']https?:\/\/[^"']+/g);
+  if (cdnScript) failures.push(`${path.relative(root, f)}: 含外部 CDN script`);
+  const cdnLink = s.match(/<link[^>]+href=["']https?:\/\/[^"']+/g);
+  if (cdnLink) failures.push(`${path.relative(root, f)}: 含外部 CDN link`);
+  const tabsCreate = s.match(/chrome\.tabs\.create/g);
+  if (tabsCreate) failures.push(`${path.relative(root, f)}: 含 chrome.tabs.create（违反 AC-49）`);
+}
+notes.push(`审查产物 ${distFiles.length} 个文件`);
 
 // ---- 输出 ----
 console.log('=== 隐私门禁（AC-34/35/36/49） ===');

@@ -1,0 +1,163 @@
+.batch-dialog {
+  box-sizing: border-box;
+  inline-size: min(50rem, calc(100% - 1rem));
+  max-block-size: calc(100% - 1rem);
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: var(--dsw-shadow-dialog);
+}
+
+.batch-dialog::backdrop {
+  background: var(--dsw-alias-bg-mask-1);
+}
+
+.batch-dialog [hidden] {
+  display: none;
+}
+
+.batch-header,
+.batch-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.batch-header {
+  justify-content: space-between;
+  margin-block-end: 0.75rem;
+}
+
+.batch-header h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.batch-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.batch-controls select {
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.batch-status,
+.batch-summary {
+  margin: 0.75rem 0;
+  color: var(--text-dim);
+  line-height: 1.5;
+}
+
+.batch-status:empty {
+  display: none;
+}
+
+.batch-records {
+  max-block-size: 40dvh;
+  margin-block: 0.55rem;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.batch-records table {
+  inline-size: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.batch-records :is(th, td) {
+  padding: 0.4rem 0.5rem;
+  border-block-end: 1px solid var(--border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.batch-records thead th {
+  position: sticky;
+  inset-block-start: 0;
+  background: var(--bg-recess);
+  color: var(--text-dim);
+}
+
+.batch-records tr:last-child :is(td, th[scope="row"]) {
+  border-block-end: 0;
+}
+
+.batch-records th:first-child {
+  inline-size: 6ch;
+}
+
+.batch-records thead th:first-child {
+  white-space: nowrap;
+}
+
+.batch-records tbody th {
+  overflow-wrap: anywhere;
+}
+
+.batch-records th:nth-child(2) {
+  inline-size: 6.5rem;
+}
+
+.batch-records td[data-status="success"] { color: var(--ok); }
+.batch-records td[data-status="candidate"] { color: var(--warn); }
+.batch-records td[data-status="error"] { color: var(--danger); }
+.batch-records td[data-status="skipped"] { color: var(--text-dim); }
+
+.batch-records input {
+  margin: 0 0.25rem 0 0;
+  vertical-align: middle;
+}
+
+.batch-records summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.batch-records details[open] summary {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.batch-records pre {
+  margin: 0.5rem 0 0;
+  padding: 0.5rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  border-radius: var(--radius);
+  background: var(--bg-recess);
+  font-family: var(--mono);
+}
+
+.batch-pager {
+  justify-content: flex-end;
+  color: var(--text-dim);
+}
+
+.batch-export {
+  margin-block-start: 0.75rem;
+  padding-block-start: 0.75rem;
+  border-block-start: 1px solid var(--border);
+}
+
+@media (max-width: 380px) {
+  .batch-dialog { padding: 0.7rem; }
+  .batch-records th:first-child { inline-size: 5ch; }
+  .batch-records th:nth-child(2) { inline-size: 4.5rem; }
+  .batch-records :is(th, td) { padding-inline: 0.35rem; }
+  .batch-pager { justify-content: flex-start; }
+}

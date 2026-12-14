@@ -1,7 +1,7 @@
 /**
  * 生成 / 校验第三方组件许可清单（THIRD-PARTY-NOTICES.md）。
  *
- * 只统计**生产依赖**：devDependencies（Vite / Vitest / jsdom / puppeteer 等）
+ * 统计随包字体和**生产依赖**：devDependencies（Vite / Vitest / jsdom / puppeteer 等）
  * 不随扩展产物分发，列入反而会误导使用者。依赖树以当前 node_modules 为准，
  * 版本由 package-lock.json 锁定，因此同一 lockfile 生成的内容可重复。
  *
@@ -157,15 +157,23 @@ function render({ rootPkg, packages }) {
     );
   }
 
+  const fonts = [['Archivo', 'archivo'], ['IBM Plex Mono', 'ibmplexmono']].map(([name, family]) => {
+    const license = fs.readFileSync(path.join(root, 'src/ui/fonts', family + '-OFL.txt'), 'utf8');
+    return [
+      '### ' + name,
+      '',
+      '[字体许可来源](https://github.com/google/fonts/blob/main/ofl/' + family + '/OFL.txt)',
+      '',
+      '```text', license.trim(), '```',
+    ].join('\n');
+  });
+
   return `# 第三方组件许可声明
 
 本项目（${rootPkg.name} ${rootPkg.version}）的构建产物包含下列第三方组件。
-本文件由 \`npm run notices\` 依据当前 \`package-lock.json\` 与已安装的 **生产依赖** 生成，
-请勿手工编辑；升级依赖后运行 \`npm run notices\` 重新生成。
+本文件由 \`npm run notices\` 依据锁定的生产依赖和随包字体许可生成。升级依赖或字体后请重新生成。
 
-> \`devDependencies\`（Vite / Vitest / jsdom / TypeScript 等）只用于开发与测试，
-> 不随扩展产物分发，因此不列入。各组件的版权声明依据其随包 \`LICENSE\` 文件提取；
-> 许可证正文见文末，版权行以上表为准。
+> 开发与测试依赖不随扩展分发。组件版权声明来自随包的许可文件，字体许可见文末。
 
 ## 组件清单
 
@@ -175,7 +183,11 @@ ${rows.join('\n')}
 
 ## 许可证正文
 
-${licenseSections.join('\n')}`.replace(/\n{3,}/g, '\n\n');
+${licenseSections.join('\n')}
+## 随包字体
+
+${fonts.join('\n\n')}
+`.replace(/\n{3,}/g, '\n\n');
 }
 
 const content = render(collect());

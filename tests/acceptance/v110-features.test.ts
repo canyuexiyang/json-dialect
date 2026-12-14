@@ -42,7 +42,10 @@ describe('v1.10.0 · FR-Y 结构定位与本地数据流', () => {
     const first: PathSegment[] = [{ kind: 'key', key: 'tag' }];
     const next = findNextKey(ir, 'tag', first);
     expect(next).toEqual([{ kind: 'key', key: 'tag' }, { kind: 'key', key: 'tag' }]);
-    expect(findNextKey(ir, 'tag', [{ kind: 'key', key: 'tag' }, { kind: 'key', key: 'tag' }])).toEqual(first);
+    const last = findNextKey(ir, 'tag', [{ kind: 'key', key: 'tag' }, { kind: 'key', key: 'tag' }]);
+    expect(last).toEqual([{ kind: 'key', key: 'tag', occurrence: 1 }]);
+    expect(valueTextOf(resolveSegments(ir, last!)!)).toBe('2');
+    expect(findNextKey(ir, 'tag', last!)).toEqual(first);
   });
 
   it('AC-191 复制值取 IR 程序产物，数字保留 raw，不丢精度', () => {

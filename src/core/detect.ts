@@ -14,6 +14,7 @@
 import type { SourceFormat } from './types.js';
 import type { Token } from './lexer.js';
 import { significant } from './lexer.js';
+import type { Deadline } from './errors.js';
 
 const CAP = 2; // 每类信号最多计 2 次
 
@@ -34,7 +35,7 @@ export interface DetectResult {
   reasons: string[];
 }
 
-export function detect(tokens: Token[], rawText: string): DetectResult {
+export function detect(tokens: Token[], rawText: string, deadline?: Deadline): DetectResult {
   const toks = significant(tokens);
   const scores: Score = { python: 0, json: 0, java: 0, map: 0 };
   const counts = { pyTrue: 0, pyQuote: 0, pyComment: 0, pyTuple: 0, mapEq: 0, jsonTrue: 0, jsonKey: 0 };
@@ -42,11 +43,16 @@ export function detect(tokens: Token[], rawText: string): DetectResult {
 
   // 深度跟踪（用于「深度 1 处出现 = 」）
   let depth = 0;
+  let rootSeparator: ':' | '=' | undefined;
 
   for (let idx = 0; idx < toks.length; idx++) {
+    deadline?.check();
     const t = toks[idx];
 
     if (t.type === 'punct') {
+      if (depth === 1 && toks[0].raw === '{' && (t.raw === ':' || t.raw === '=')) {
+        rootSeparator ??= t.raw;
+      }
       if (t.raw === '{' || t.raw === '[') depth++;
       else if (t.raw === '}' || t.raw === ']') depth--;
       else if (t.raw === '(') {
@@ -114,6 +120,7 @@ export function detect(tokens: Token[], rawText: string): DetectResult {
 
   // 注释信号（取自原始 token 流，significant 已过滤，需单独统计）
   for (const t of tokens) {
+    deadline?.check();
     if (t.type === 'comment' && counts.pyComment < CAP) {
       counts.pyComment++;
       scores.python += 2;
@@ -125,7 +132,7 @@ export function detect(tokens: Token[], rawText: string): DetectResult {
   // 三个条件必须同时满足，否则合法 JSON 会被误判（AC-51 反例）：
   //   ① 去空白后整段被双引号包裹
   //   ② 内部存在 \" 转义序列
-  //   ③ 反转义后的内容是一个 JSON 容器（{ 或 [ 开头）
+  //   ③ 反转义后的内容是一个完整的严格 JSON 容器
   // ③ 是关键：单独的 JSON 字符串 '"\\""' 也满足 ①②，但它是合法 JSON 标量，
   //    按 Java 转义反转义会丢值。
   const trimmed = rawText.trim();
@@ -135,12 +142,24 @@ export function detect(tokens: Token[], rawText: string): DetectResult {
     trimmed[trimmed.length - 1] === '"' &&
     trimmed.slice(1, -1).includes('\\"')
   ) {
-    const inner = trimmed.slice(1, -1).replace(/\\"/g, '\"');
-    if (/^\s*[{[]/.test(inner)) {
+    deadline?.check(true);
+    let wrappedContainer = false;
+    try {
+      const inner = JSON.parse(trimmed) as string;
+      // 此处只验证语法。实际转换仍走保留原始数字的解析器。
+      if (/^\s*[{[]/.test(inner)) {
+        JSON.parse(inner);
+        wrappedContainer = true;
+      }
+    } catch {
+      // 外层可能本身就是一个普通 JSON 字符串，留给标准 JSON 分支处理。
+    }
+    deadline?.check(true);
+    if (wrappedContainer) {
       scores.java += 4;
       reasons.push('整段包裹且含 \\" 且反转义后为 JSON 容器 (+4，不累加)');
     } else {
-      reasons.push('整段包裹但反转义后非 JSON 容器 → 不计 Java 分（C-2 结构前提）');
+      reasons.push('反转义后未通过完整 JSON 容器校验 → 不计 Java 分');
     }
   }
 
@@ -148,7 +167,10 @@ export function detect(tokens: Token[], rawText: string): DetectResult {
   let format: SourceFormat;
   const max = Math.max(scores.python, scores.json, scores.java, scores.map);
 
-  if (max === 0) {
+  if (rootSeparator === '=') {
+    format = 'map';
+    reasons.push('根对象首个键值分隔符为 = → Map');
+  } else if (max === 0) {
     format = 'json'; // 无任何信号 → 默认 JSON（FR-B4）
     reasons.push('无信号 → 默认 JSON');
   } else if (scores.map >= 3 && scores.json === 0 && scores.map === max) {

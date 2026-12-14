@@ -81,6 +81,9 @@ if (swPath) {
 
 fs.mkdirSync(path.dirname(dst), { recursive: true });
 fs.writeFileSync(dst, raw, 'utf8');
+for (const file of ['LICENSE', 'THIRD-PARTY-NOTICES.md']) {
+  fs.copyFileSync(file, path.resolve('dist', file));
+}
 console.log(
   `manifest.json → dist/（权限：${JSON.stringify(perms)}，图标 ${iconCount} 个，侧边栏 ${panelPath ?? '无'}，worker ${swPath ?? '无'}）`,
 );

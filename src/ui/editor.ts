@@ -35,7 +35,6 @@ import {
   dropCursor,
   gutter,
   GutterMarker,
-  type ViewUpdate,
   Decoration,
 } from '@codemirror/view';
 import {
@@ -61,7 +60,7 @@ import {
   foldedRanges,
 } from '@codemirror/language';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, invertedEffects, isolateHistory } from '@codemirror/commands';
 import { openSearchPanel, search, searchKeymap } from '@codemirror/search';
 import { json } from '@codemirror/lang-json';
 import { python } from '@codemirror/lang-python';
@@ -173,7 +172,8 @@ const errorLineField = StateField.define<number | null>({
   create: () => null,
   update(value, tr) {
     for (const e of tr.effects) if (e.is(setErrorLine)) return e.value;
-    return value;
+    // 旧装饰带有绝对偏移。替换或清空文档时同一事务失效，防止越界。
+    return tr.docChanged ? null : value;
   },
 });
 
@@ -215,8 +215,10 @@ const errorGutter = gutter({
 
 export interface EditorHandle {
   view: EditorView;
+  activate(doc: string, state?: EditorState): void;
   setDoc(text: string): void;
   getDoc(): string;
+  selectRange(from: number, to: number, focus?: boolean): void;
   /** 动态开关语法高亮（D-4） */
   setHighlight(on: boolean): void;
   setLang(lang: EditorLang): void;
@@ -234,6 +236,16 @@ export interface EditorHandle {
   clearHighlight(): void;
   destroy(): void;
 }
+
+// CM6 内部每个换行只占一个位置。仅当原文含 CR 时按行保存换行种类，
+// 让原文、局部粘贴与撤销在 Base64 / 转义时仍使用原来的字节。
+function lineEndings(text: string): string {
+  if (!text.includes('\r')) return '';
+  return text.replace(/[^\r\n]+|\r\n|\r|\n/g, part =>
+    part === '\r\n' ? 'b' : part === '\r' ? 'r' : part === '\n' ? 'n' : '');
+}
+
+const restoreEndings = StateEffect.define<string>();
 
 export function createEditor(
   parent: HTMLElement,
@@ -260,6 +272,40 @@ export function createEditor(
   let currentLang = lang;
   let highlightOn = true;
 
+  let pasted = '';
+  const endings = StateField.define<string>({
+    create: () => lineEndings(opts.doc ?? ''),
+    update(previous, tr) {
+      for (const effect of tr.effects) if (effect.is(restoreEndings)) return effect.value;
+      if (!tr.docChanged) return previous;
+      const clipboard = tr.isUserEvent('input.paste') ? pasted : '';
+      if (!previous && !clipboard.includes('\r')) return '';
+      const doc = tr.startState.doc;
+      const codes = previous || 'n'.repeat(doc.lines - 1);
+      let next = '';
+      let start = 0;
+      tr.changes.iterChanges((from, to, _a, _b, inserted) => {
+        next += codes.slice(start, doc.lineAt(from).number - 1);
+        start = doc.lineAt(to).number - 1;
+        const raw = clipboard && clipboard.replace(/\r\n?/g, '\n') === inserted.toString()
+          ? lineEndings(clipboard) : '';
+        next += raw || 'n'.repeat(inserted.lines - 1);
+      });
+      next += codes.slice(start);
+      return /[rb]/.test(next) ? next : '';
+    },
+  });
+  function source(state: EditorState): string {
+    const text = state.doc.toString();
+    const codes = state.field(endings, false);
+    if (!codes) return text;
+    let index = 0;
+    return text.replace(/\n/g, () => {
+      const code = codes[index++];
+      return code === 'b' ? '\r\n' : code === 'r' ? '\r' : '\n';
+    });
+  }
+
   const extensions = [
     // v1.5 / D15 白名单：只装这台仪器真正用到的扩展
     lineNumbers(),
@@ -267,7 +313,20 @@ export function createEditor(
     highlightSpecialChars(),
     // v1.5.1 / N19：只读输出区不需要撤销栈。1M 文本每次 setDoc 都会往 history
     // 里塞一个巨型事务，纯浪费内存；输入区仍保留完整 undo/redo。
-    ...(readOnly ? [] : [history()]),
+    ...(readOnly ? [] : [
+      history(), endings,
+      invertedEffects.of(tr => {
+        if (!tr.docChanged) return [];
+        const before = tr.startState.field(endings);
+        return before || tr.state.field(endings) ? [restoreEndings.of(before)] : [];
+      }),
+      EditorView.domEventObservers({
+        paste(event) {
+          pasted = event.clipboardData?.getData('text/plain') ?? '';
+          queueMicrotask(() => { pasted = ''; });
+        },
+      }),
+    ]),
     drawSelection(),
     dropCursor(),
     EditorState.allowMultipleSelections.of(true),
@@ -303,7 +362,7 @@ export function createEditor(
     EditorView.contentAttributes.of({ tabindex: '0' }),
     EditorView.updateListener.of((u) => {
       if (u.docChanged && opts.onChange) {
-        opts.onChange(u.state.doc.toString());
+        opts.onChange(source(u.state));
       }
       // v1.4：光标移动即报告位置（FR-P3）。键盘方向键、点击、拖选都会触发。
       if (u.selectionSet && opts.onCursor) {
@@ -339,15 +398,42 @@ export function createEditor(
 
   return {
     view,
+    activate(doc, state) {
+      // 恢复整个 EditorState，避免把切页记录进另一个工作区的撤销栈。
+      view.setState(state ?? EditorState.create({
+        doc, extensions: readOnly ? extensions : [extensions, endings.init(() => lineEndings(doc))],
+      }));
+      currentLang = lang;
+      highlightOn = true;
+      view.dispatch({ effects: [
+        languageCompartment.reconfigure(langExt(lang)),
+        highlightCompartment.reconfigure(syntaxHighlighting(dshHighlight)),
+      ] });
+    },
     setDoc(text: string) {
-      if (view.state.doc.toString() === text) return;
+      if (source(view.state) === text) return;
       // v1.7 / FR-T5：全量替换文档时折叠态自然重置（折叠区间映射到新文本即失效）。
       // CM6 foldState 是 StateField，事务按 changes 映射；整段替换时旧折叠区间
       // 收缩为零长被清理，无需显式 unfoldAll。
-      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: text },
+        effects: readOnly ? [] : [restoreEndings.of(lineEndings(text))],
+        annotations: isolateHistory.of('full'),
+      });
     },
     getDoc() {
-      return view.state.doc.toString();
+      return source(view.state);
+    },
+    selectRange(from, to, focus = true) {
+      const effects: StateEffect<unknown>[] = [];
+      // 展开遮住选区起点的折叠，保留其他区域的折叠状态。
+      foldedRanges(view.state).between(from, from, (start, end) => {
+        if (start <= from && from < end) effects.push(unfoldEffect.of({ from: start, to: end }));
+      });
+      effects.push(EditorView.scrollIntoView(from, { y: 'center' }));
+      // 以起点为光标，避免路径条在选区尾部命中右括号或分隔符。
+      view.dispatch({ selection: { anchor: to, head: from }, effects });
+      if (focus) view.focus();
     },
     openSearch() {
       // v1.7.2：先显式聚焦再开面板。切 tab 后焦点停在 tab 按钮时，

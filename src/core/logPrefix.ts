@@ -1,111 +1,99 @@
-/**
- * 日志前缀定位（FR-D13）
- *
- * 典型输入：`2024-01-01 12:00:00 INFO {"a":1}`、`ERROR com.foo.Bar - {"a":1}`。
- *
- * 【实现要点：必须复用 lexer Token 流，不要写正则】
- * 实测过纯正则方案：`ERROR com.foo.Bar - {...}` 的 logger 名会漏剥，
- * 各种前缀形态穷举不完。而 Token 流天然带 start/line/col，
- * 定位结构起始 token 即可拿到精确偏移，零额外成本。
- */
-
+/** 定位完整日志主体。只考虑顶层结构，剥离后必须重新验证整段后缀。 */
 import { lex, type Token } from './lexer.js';
 import type { Deadline } from './errors.js';
 
 export interface LogPrefix {
-  /** 被剥离的前缀原文 */
   prefix: string;
-  /** 剥离后的主体文本 */
   body: string;
-  /** 结构起始处的偏移（= prefix.length） */
   start: number;
 }
 
-/** 形如 `[2024-01-01 12:00:00]` / `[http-nio-8080-exec-3]` 的方括号段 */
-const BRACKET_SEGMENT = /^\s*\[[^\]]*\]\s*/;
+const CLOSE = new Map([['{', '}'], ['[', ']'], ['(', ')']]);
+const SCALAR_WORDS = /^(?:true|false|null|none|nil|[+-]?(?:nan|inf|infinity))$/i;
+const SCALAR_NUMBER = /^[+-]?(?:\d(?:_?\d)*(?:\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:[eE][+-]?\d(?:_?\d)*)?$/;
+const THREAD = /^(?:[A-Za-z_][\w.-]*|\d+)$/;
+const BRACKETED_TIME = /^\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)?$/;
+const LOG_LEVEL = /^(trace|debug|info|warn(?:ing)?|error|fatal|notice)\b/i;
+const LOG_DATE = /^\d{4}-\d\d-\d\d(?=[T\s]|$)/;
 
-/**
- * 判断某个 `[` token 是「数组起点」还是「日志里的方括号段」。
- *
- * 这是唯一需要正则的地方，且只做**排除**判断、不做前缀识别：
- * 时间戳 / 线程名这类方括号段后面跟的是日期或字母串，而 JSON 数组起点
- * 后面跟的是值。判据简单可靠，不涉及穷举日志格式。
- */
-function isBracketSegment(text: string, at: number): boolean {
-  const rest = text.slice(at);
-  if (!BRACKET_SEGMENT.test(rest)) return false;
-  // v1.10 / Y-8：以 { 或 [ 开头的是数据结构（数组/嵌套数组），不是日志线程名。
-  const inner = rest.slice(1, rest.indexOf(']')).trim();
-  if (/^[{[]/.test(inner)) return false;
-  return true;
+export function startsLogHeader(text: string): boolean {
+  const line = text.trimStart();
+  return LOG_LEVEL.test(line) || LOG_DATE.test(line) ||
+    (line[0] === '[' && BRACKETED_TIME.test(line.slice(1, line.indexOf(']'))));
 }
 
-/**
- * v1.10 / Y-8（D4 拍板）：按**平衡括号**提取候选主体，而不是「第一个 { 或 [」。
- *
- * 原缺陷：`INFO [{"id":1}]` 会把数组内的 `{` 当成主体起点，剥掉 `INFO [` 后
- * 留下 `{"id":1}]` 这条非法尾部；`INFO [1,2]` 则完全没有建议。
- * 新实现从每个候选开括号扫描到**配对闭合**，只把完整结构作为候选，
- * 并按「最外层优先」排序（先 `[`，再它内部的 `{`）。调用方仍需按锁定格式
- * 与档位验证候选能解析成功，才会展示建议。
- */
-export interface LogPrefixCandidate extends LogPrefix {
-  /** 候选主体（平衡括号内的完整文本） */
-  body: string;
+function isLogMetadata(
+  text: string,
+  open: Token,
+  close: Token,
+  first: Token,
+  next: Token | undefined,
+  sawHeader: boolean,
+): boolean {
+  if (open.raw !== '[' || open.line !== close.line || next?.line !== close.line) return false;
+  const inner = text.slice(open.end, close.start).trim();
+  if (BRACKETED_TIME.test(inner)) return true;
+  if (!THREAD.test(inner) || SCALAR_WORDS.test(inner) || (!sawHeader && !startsLogHeader(next.raw))) return false;
+  // `[123]` 也可能是第一条数据。同一行已经有日志文字时才把它视为线程号。
+  return !/^\d+$/.test(inner) || first !== open;
 }
 
-function matchingClose(text: string, open: number, openCh: string, closeCh: string): number {
-  let depth = 0;
-  let quote = '';
-  for (let i = open; i < text.length; i++) {
-    const ch = text[i];
-    if (quote) {
-      if (ch === '\\') i++;
-      else if (ch === quote) quote = '';
-      continue;
+export function findLogPrefix(
+  text: string,
+  tokens?: readonly Token[],
+  deadline?: Deadline,
+): LogPrefix | null {
+  const significant = (tokens ?? lex(text, { deadline }).tokens).filter((token) => {
+    deadline?.check();
+    return token.type !== 'ws' && token.type !== 'comment';
+  });
+  const first = significant[0];
+  if (!first ||
+      (first.type === 'number' && SCALAR_NUMBER.test(first.raw)) ||
+      (first.type === 'ident' && SCALAR_WORDS.test(first.raw))) {
+    return null;
+  }
+
+  const stack: string[] = [];
+  let outer: Token | undefined;
+  let sawHeader = false;
+  for (let i = 0; i < significant.length; i++) {
+    deadline?.check();
+    const token = significant[i];
+    if (!outer && (token.type === 'ident' || token.type === 'number')) {
+      sawHeader ||= startsLogHeader(token.raw);
     }
-    if (ch === '"' || ch === "'") { quote = ch; continue; }
-    if (ch === openCh) depth++;
-    else if (ch === closeCh) {
-      depth--;
-      if (depth === 0) return i;
+    if (!outer && token.type === 'string') {
+      if (token.closed && token !== first) {
+        return { prefix: text.slice(0, token.start), body: text.slice(token.start), start: token.start };
+      }
+      return null;
+    }
+    if (token.type !== 'punct') continue;
+    const closing = CLOSE.get(token.raw);
+    if (closing) {
+      outer ??= token;
+      stack.push(closing);
+    } else if (token.raw === '}' || token.raw === ']' || token.raw === ')') {
+      if (stack.pop() !== token.raw || !outer) return null;
+      if (stack.length > 0) continue;
+      if (isLogMetadata(text, outer, token, first, significant[i + 1], sawHeader)) {
+        sawHeader = true;
+        outer = undefined;
+        continue;
+      }
+      if (outer === first) return null;
+      return { prefix: text.slice(0, outer.start), body: text.slice(outer.start), start: outer.start };
     }
   }
-  return -1;
+  return null;
 }
 
 export function findLogPrefixCandidates(
   text: string,
-  tokens: readonly Token[] = lex(text).tokens,
+  tokens?: readonly Token[],
   deadline?: Deadline,
 ): LogPrefix[] {
-  const out: LogPrefix[] = [];
-  const seen = new Set<number>();
-  for (const t of tokens) {
-    deadline?.check();
-    if (t.type !== 'punct') continue;
-    const openCh = t.raw;
-    const closeCh = openCh === '{' ? '}' : openCh === '[' ? ']' : '';
-    if (!closeCh || seen.has(t.start)) continue;
-    // v1.10 / Y-8：不再按正则猜「线程名方括号段」—— 交给后续按格式/档位验证。
-    // `[main]` 不是合法 JSON，会自然被否决；`[1,2]` 合法，会保留。
-    const close = matchingClose(text, t.start, openCh, closeCh);
-    if (close < 0) continue;
-    // 吞掉该配对范围内的内层开括号，避免给出半截主体的建议
-    for (const inner of tokens) {
-      if (inner.type === 'punct' && inner.start > t.start && inner.start < close) seen.add(inner.start);
-    }
-    const prefix = text.slice(0, t.start);
-    if (prefix.trim() === '') continue;
-    out.push({ prefix, body: text.slice(t.start, close + 1), start: t.start });
-  }
-  return out;
-}
-
-/**
- * 定位主干结构之前的前缀（兼容旧调用）。
- * 现在返回按平衡括号提取的**第一个（最外层）候选**。
- */
-export function findLogPrefix(text: string, tokens: readonly Token[] = lex(text).tokens, deadline?: Deadline): LogPrefix | null {
-  return findLogPrefixCandidates(text, tokens, deadline)[0] ?? null;
+  const candidate = findLogPrefix(text, tokens, deadline);
+  return candidate ? [candidate] : [];
 }

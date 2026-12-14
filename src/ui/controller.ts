@@ -24,19 +24,28 @@ import {
 import { suggestFormats, type FormatSuggestion } from '../core/suggestFormat.js';
 import {
   locate, pathIrFor, supportsPath, parentPath, siblingPath, findNextKey,
-  resolveSegments, valueTextOf, type PathHit, type PathLang, type PathSegment,
+  pathHitFor, pathNodeHit, pathsWithKey, resolveSegments, sourceCoordinates, valueTextOf, type PathHit, type PathSegment,
 } from '../core/path.js';
+import type { Text } from '@codemirror/state';
 import type { JVal } from '../core/types.js';
-import { alignLines, type DiffResult } from '../core/diff.js';
+import { COMPARE_OVER_LIMIT, MAX_COMPARE_CHARS } from '../core/diff.js';
+import { openIndependentCompare, openQuickCompare, type CompareDialog } from './compare.js';
 import { createEditor, type EditorHandle } from './editor.js';
-import { copyText, selectAllIn } from './clipboard.js';
+import { copyText } from './clipboard.js';
+import {
+  copyStructureValue, openStructureCopy, showStructureExplorer, type StructureDialog, type StructureSource,
+} from './explorer.js';
 import { downloadText, downloadLabel } from './download.js';
-import { loadPrefs, savePrefs, writeSession, discardSession, withTimeout, type Prefs, type WorkspaceState } from './sessionState.js';
+import { loadPrefs, savePrefs, writeSession, discardSession, waitForReceiver, type WorkspaceState } from './sessionState.js';
 import { closeSidePanel } from './sidePanel.js';
 import { createTypePanel, isOverrideType, type OverrideType } from './typeWidgets.js';
 import { decorateSelect, bindHiddenClose, closeOpenSelect, type SelectHandle } from './select.js';
 import { setupMoreMenu } from './moreMenu.js';
 import { ActionRegistry, regionOf, type ActionRegion } from './actions.js';
+import { openBatch } from './batch.js';
+import { quickExamples, openExamples } from './examples.js';
+import { Snippets } from './snippets.js';
+import { bindDialogKeys } from './dialogs.js';
 import { openCommandHelp, type CommandHelpHandle } from './commandHelp.js';
 
 export interface DomRefs {
@@ -157,6 +166,18 @@ const FIX_WARN_THRESHOLD = 5;
 /** 三个功能 tab（FR-L1：顺序固定 ① 格式化 · ② 转义 · ③ 转换） */
 export type TabId = 'format' | 'escape' | 'convert';
 
+type PathPane = 'in' | 'out';
+type PathDocument = {
+  pane: PathPane;
+  doc: Text;
+  source: string;
+  text: string;
+  ir: JVal;
+  offset: number;
+  coordinates: ReturnType<typeof sourceCoordinates>;
+};
+type PathSelection = { document: PathDocument; hit: PathHit };
+
 /** 承载形态（v1.3）：侧边栏 / 独立标签页 */
 export type SurfaceKind = 'panel' | 'tab';
 
@@ -170,6 +191,10 @@ const TAB_TEXT: Record<TabId, string> = {
 
 /** 放大页从 session 继承的会话态（AC-33 / FR-F6） */
 export interface InheritedState {
+  minify?: boolean;
+  wideLayout?: boolean;
+  stripQuotes?: boolean;
+  strictJson?: boolean;
   workspaces?: Record<string, WorkspaceState>;
   strippedPrefix?: string;
   source?: string;
@@ -204,16 +229,6 @@ const FIX_ICON =
 const SUGGEST_ICON =
   '<svg class="ico suggest__icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5 14 13H2z"/><path d="M8 6.5v3"/><path d="M8 11.4h.01"/></svg>';
 
-/**
- * v1.5 / D12：空态一键示例。
- * 属界面文案（写死在代码里，不落盘、不来自任何输入），不违反 FR-H4。
- */
-const EXAMPLE_INPUTS: Record<'json' | 'python' | 'map', string> = {
-  json: '{"tool": "JSON Dialect", "tags": ["json", "python"], "ok": true}',
-  python: "{'tool': 'JSON Dialect', 'tags': ['json', 'python'], 'ok': True}",
-  map: '{tool=JSON Dialect, tags=[json, python], ok=true}',
-};
-
 export class AppController {
   private in!: EditorHandle;
   private out!: EditorHandle;
@@ -225,11 +240,15 @@ export class AppController {
   private timer: number | undefined;
   private enlarging = false;
   private suppressInput = false;
+  private originalText?: string;
+  private fileReadId = 0;
+  private stripQuotes = true;
+  private strictJson = false;
   private prefsRevision = 0;
   /** v1.5.1 / N05：非空输入时 Esc 的二次确认时间戳（0 = 未处于待确认态） */
   private escArmedAt = 0;
   private splitRatio = 0.5;
-  private workspaces: Partial<Record<TabId, { input: string; locked: SourceFormat | null; overrides: Array<[string, OverrideType]>; strippedPrefix: string; lastGoodOutput: string; lastGoodLang: OutputLang }>> = {};
+  private workspaces: Partial<Record<TabId, { editor?: EditorHandle['view']['state']; input: string; locked: SourceFormat | null; overrides: Array<[string, OverrideType]>; strippedPrefix: string; lastGoodOutput: string; lastGoodLang: OutputLang }>> = {};
   private lastGoodOutput = '';
   private lastGoodLang: OutputLang = 'json';
   private panel = createTypePanel();
@@ -254,18 +273,16 @@ export class AppController {
   /** v1.3.1：宽度引导条已被用户关掉（存进 prefs，属界面偏好，不违反 FR-H4） */
   private hintWidthDismissed = false;
   /** v1.4：光标最后落在哪个编辑器 —— 路径条跟随它，而不是同时显示两个 */
-  private activePane: 'in' | 'out' = 'in';
-  /** v1.4：当前可复制的路径（空串 = 无路径，复制按钮禁用） */
-  private pathValue = '';
-  /** v1.10 / Y-1：当前路径段与所属窗格，供父子/同级/找同键导航 */
-  private pathSegments: PathSegment[] = [];
-  private pathPane: 'in' | 'out' = 'in';
+  private activePane: PathPane = 'in';
+  private pathSelection: PathSelection | null = null;
+  private inputPathDocument: PathDocument | null = null;
+  private structureExplorer: StructureDialog | null = null;
   /** v1.4：路径条当前展示的完整文本（供溢出重新裁剪） */
   private pathShown = '';
   /** v1.4：路径文本的中段省略锚点；空串表示这不是一条路径（占位/原因） */
   private pathHead = '$';
   /** v1.4：输出区二次解析缓存 —— 文本或语言变了才重解析（AC-102） */
-  private outPathCache: { text: string; lang: PathLang; ir: JVal | null } | null = null;
+  private outPathCache: { doc: Text; lang: OutputLang; document: PathDocument | null; oversized: boolean } | null = null;
   /** v1.4：复制按钮「已复制」的还原定时器 */
   private pathCopyTimer: number | undefined;
   /** v1.5 / D3：转义 tab encode 是否包裹外层引号 */
@@ -276,7 +293,16 @@ export class AppController {
   private resizeRaf = 0;
   /** v1.5 / D26：输入片段（纯内存，绝不落盘，刷新即失；上限 8 条防挤爆） */
   /** v1.6 / N16：片段带来源 tab —— 跨 tab 复用纯文本会让人误以为丢了结构 */
-  private snippets: Array<{ text: string; tab: TabId; name: string }> = [];
+  private snippets = new Snippets(TAB_TEXT, bar => this.mountBar(bar), (item, insert) => {
+    if (insert) {
+      const view = this.in.view;
+      view.dispatch(view.state.replaceSelection(item.text));
+      this.requestAutoRun();
+    } else this.setInput(item.text);
+    this.in.view.focus();
+    const note = item.tab === this.tab ? '' : '（来源通道不同）';
+    this.feedback(`已${insert ? '插入' : '载入'}${TAB_TEXT[item.tab]}的 ${item.name}${note}，可撤销`);
+  }, message => this.feedback(message));
   /** 连续复制从最近一次成功重新计时。 */
   private copyFeedbackTimer?: number;
   /** v1.9 / X-1：输入版本号，每次输入变化递增；迟到交接用它保护新编辑 */
@@ -342,8 +368,10 @@ export class AppController {
       doc: initialInput,
       lang: 'python',
       dark: this.dark,
-      onChange: () => {
+      onChange: (text) => {
         if (this.suppressInput) return;
+        this.inputPathDocument = null;
+        this.originalText = text;
         this.inputVersion++;
         this.schedule();
       },
@@ -370,14 +398,18 @@ export class AppController {
     // v1.8：侧边栏把档位 / 缩进 / 片段 / 对比移进「更多」菜单。
     // 必须在 bindEvents 之后（监听已绑定），renderTabs 之前（首屏标签正确）。
     setupMoreMenu();
-    this.applySplit(this.splitRatio);
+    this.endBoot();
+    this.applyWideLayout(inherited?.wideLayout ?? false);
     this.renderTabs();
     this.clearPath(); // v1.4：格式化 tab 首屏先给占位，避免空白条
     // v1.9 / X-4：动作表注册后，键盘 / 按钮 / 命令浮层共用同一份定义
     this.registerActions();
 
     // v1.5.1 / N01：首屏继承来的大文本也必须过闸门，统一走 setInput
-    if (initialInput) this.setInput(initialInput);
+    if (initialInput) {
+      this.originalText = initialInput;
+      this.requestAutoRun();
+    }
     else this.renderEmpty();
 
     // v1.9 / X-1：记录交接保护基线。此后用户一旦编辑（版本递增），
@@ -386,9 +418,7 @@ export class AppController {
 
     // ── ② 异步段：偏好迟到不影响可用性 ──────────────────────────────────
     // 无继承值时才读 prefs；读取带 1.5s 超时，超时即放弃，绝不阻塞交互。
-    if (inherited?.compact === undefined) {
-      void this.applyPrefsWhenReady();
-    }
+    void this.applyPrefsWhenReady(inherited);
   }
 
   /**
@@ -400,6 +430,9 @@ export class AppController {
   private applyInherited(inherited?: InheritedState): void {
     // 先用继承值/默认值，prefs 到位后再补（见 init ②）
     if (inherited?.compact !== undefined) this.compact = inherited.compact;
+    this.minify = inherited?.minify ?? this.minify;
+    this.stripQuotes = inherited?.stripQuotes ?? this.stripQuotes;
+    this.strictJson = inherited?.strictJson ?? this.strictJson;
 
     // O-9：tab / target / strict / 转义风格一并继承，否则放大后回到默认 tab
     if (inherited?.tab && isTabId(inherited.tab)) this.tab = inherited.tab;
@@ -446,20 +479,24 @@ export class AppController {
    * 递增 prefsRevision 是为了让「迟到的历史偏好」不覆盖刚继承的会话态
    *（applyPrefsWhenReady 的守卫语义：显式状态变更优先）。
    */
-  inheritFromSession(input: string, inherited: InheritedState): void {
-    // v1.9 / X-1（D1 拍板）：迟到交接若遇到用户已开始编辑（输入版本高于基线），
-    // 直接丢弃，绝不覆盖新输入。基线在 init 同步段末尾记录。
-    if (this.inputVersion > this.handoffBaseVersion) {
+  inheritFromSession(input: string, inherited: InheritedState): boolean {
+    if (this.inputVersion !== this.handoffBaseVersion || this.prefsRevision !== 0) {
       this.setStatus('已忽略迟到的会话交接，保留当前输入');
-      return;
+      return false;
     }
+    this.workspaces = {};
+    this.panel.clear();
+    this.setLocked(null);
+    this.strippedPrefix = '';
     this.applyInherited(inherited);
-    // 迟到的交接态也可能把 tab 改成 escape；同 init 同步段，语言档必须跟上。
+    this.in.activate(input);
+    this.originalText = input;
+    this.inputVersion++;
     this.in.setLang(this.tab === 'escape' ? 'java' : 'python');
-    this.prefsRevision++;
+    this.lastGoodOutput = '';
     this.renderTabs();
-    this.syncTabControls();
-    this.setInput(input);
+    this.requestAutoRun();
+    return true;
   }
 
   /**
@@ -467,48 +504,98 @@ export class AppController {
    * 键盘 / 按钮 / 命令浮层共用这里的定义，帮助面板据此按区域生成。
    */
   private registerActions(): void {
-    const A = this.actions;
-    A.register({ id: 'copy', label: '复制输出', keys: 'Alt+C', region: 'global', run: () => void this.handleCopy() });
-    A.register({ id: 'download', label: '下载结果', keys: 'Alt+S', region: 'global', run: () => this.dom.btnDownload.click() });
-    A.register({ id: 'selectAll', label: '全选输出并聚焦', keys: 'Alt+A', region: 'global', run: () => this.selectAllOutput() });
-    A.register({ id: 'clear', label: '清空输入', keys: '—', region: 'input', run: () => this.setInput('') });
-    A.register({ id: 'openFile', label: '打开本地文件', keys: '—', region: 'input', run: () => this.dom.btnOpenFile?.click() });
-    A.register({ id: 'compare', label: '并排对比', keys: '—', region: 'global', run: () => this.openCompare() });
-    A.register({ id: 'minify', label: '最小化 JSON 输出', keys: '—', region: 'global', run: () => this.toggleMinify() });
-    A.register({ id: 'commands', label: '命令与快捷键', keys: 'Alt+K', region: 'global', run: () => this.openCommands() });
-    A.register({
-      id: 'focusOut', label: '聚焦输出区', keys: '—', region: 'global',
-      run: () => this.out?.view.focus(),
-    });
-    for (const [digit, id, tab] of [['1', 'tab-format', 'format'], ['2', 'tab-escape', 'escape'], ['3', 'tab-convert', 'convert']] as const) {
-      A.register({
-        id, label: `切换到${TAB_TEXT[tab]}`, keys: `Alt+${digit}`, region: 'global',
-        run: () => {
-          this.switchTab(tab);
-          const btn = tab === 'format' ? this.dom.tabFormat : tab === 'escape' ? this.dom.tabEscape : this.dom.tabConvert;
-          btn?.focus();
-        },
+    const register = (id: string, label: string, keys: string, run: () => void,
+      enabled?: () => boolean, region: ActionRegion = 'global') => {
+      this.actions.register({ id, label, keys, run, enabled, region });
+    };
+    const hasOutput = () => !!this.output;
+    const hasInput = () => !!this.input;
+    register('copy', '复制输出', 'Alt+C', () => void this.handleCopy(), hasOutput);
+    register('download', '下载结果', 'Alt+S', () => this.dom.btnDownload.click(), hasOutput);
+    register('selectAll', '全选输出并聚焦', 'Alt+A', () => this.selectAllOutput(), hasOutput, 'output');
+    register('clear', '清空输入', '', () => this.setInput(''), hasInput, 'input');
+    register('openFile', '打开本地文件', '', () => this.dom.fileInput?.click(), undefined, 'input');
+    register('snippet', '存为会话片段', '', () => this.snippets.save(this.input, this.tab), hasInput, 'input');
+    register('examples', '打开示例库', '', () => openExamples(this.tab, example => {
+      if (example.batch) { openBatch(example.input); return; }
+      if (example.escape) this.setEscape(...example.escape);
+      this.panel.clear();
+      this.setLocked(example.source ?? null);
+      this.setInput(example.input);
+    }), () => this.tab === 'escape' ? !this.input : !this.input.trim(), 'input');
+    register('explore', '结构浏览与 JSONPath 查询', 'Alt+J', () => this.openStructureExplorer(), () => this.tab !== 'escape');
+    register('batch', '批量处理 NDJSON 与日志', '', () => {
+      const version = this.inputVersion;
+      openBatch(this.input, (from, to) => {
+        if (version !== this.inputVersion) {
+          this.feedback('输入已更新，请重新打开批量处理');
+          return;
+        }
+        const coordinates = sourceCoordinates(this.input);
+        this.in.selectRange(coordinates.toEditor(from), coordinates.toEditor(to));
       });
+    });
+    register('independent', '双文本与结构对比', '', () => this.openIndependentCompare(document.getElementById('moreActions')));
+    register('compare', '对比输入和输出', '', () => this.openCompare(), hasOutput);
+    register('minify', '最小化 JSON 输出', '', () => this.toggleMinify(), () => this.canMinify());
+    register('commands', '命令与快捷键', 'Alt+K', () => this.openCommands());
+    register('run', '立即处理当前输入', 'Ctrl/Cmd+Enter', () => this.run(this.input), hasInput);
+    register('focusIn', '聚焦输入区', 'Alt+I', () => this.in.view.focus(), undefined, 'input');
+    register('focusOut', '聚焦输出区', 'Alt+O', () => this.out.view.focus(), undefined, 'output');
+    register('copyPath', '复制当前路径', 'Alt+P', () => void this.copyPath(), () => !!this.currentPathSelection());
+    register('copyValue', '复制当前节点值', 'Alt+V', () => void this.copyPathValue(), () => !!this.currentPathSelection());
+    register('format', '严格 / 容错', '', () => this.toggleStrict(), () => this.tab === 'format');
+    register('compact', '美化 / 压缩', 'Alt+M', () => this.toggleCompact(), () => this.tab !== 'escape');
+    register('error', '跳至错误位置', 'Alt+E', () => this.jumpToError(), () => !!this.state?.error);
+    register('reuse', '结果转为输入', '', () => this.transferResult(this.tab), hasOutput, 'output');
+    register('selection', '复制选区', '', () => {
+      const view = this.activePane === 'out' ? this.out.view : this.in.view;
+      const { from, to } = view.state.selection.main;
+      void copyText(view.state.sliceDoc(from, to)).then(r => this.feedback(r.message));
+    }, () => !(this.activePane === 'out' ? this.out : this.in).view.state.selection.main.empty);
+    for (const [index, tab] of TAB_ORDER.entries()) {
+      register('tab-' + tab, '切换到' + TAB_TEXT[tab], 'Alt+' + (index + 1), () => {
+        this.switchTab(tab);
+        const btn = tab === 'format' ? this.dom.tabFormat : tab === 'escape' ? this.dom.tabEscape : this.dom.tabConvert;
+        btn?.focus();
+      });
+      register('send-' + tab, '将结果送到' + TAB_TEXT[tab], '', () => this.transferResult(tab),
+        () => this.tab !== tab && hasOutput(), 'output');
     }
     if (this.opts.surface === 'panel') {
-      A.register({ id: 'enlarge', label: '在标签页打开', keys: 'Alt+T', region: 'global', run: () => void this.handleEnlarge() });
+      register('enlarge', '在标签页打开', 'Alt+T', () => void this.handleEnlarge(), () => !this.enlarging);
+    } else {
+      register('layout', '切换左右 / 上下布局', 'Alt+W', () => this.toggleWideLayout(), () => window.innerWidth >= 900);
     }
   }
 
-  /** v1.9 / X-4：打开命令帮助浮层 */
-  private openCommands(): void {
-    if (this.helpEl) { this.helpEl.close(); this.helpEl = null; return; }
-    this.helpEl = openCommandHelp(this.actions, document.activeElement);
-    const el = this.helpEl.el;
-    el.addEventListener('close', () => { this.helpEl = null; });
-    // 浮层被点击/Esc 关闭时同步清空句柄（MutationObserver 避免侵入 help 模块）
-    const obs = new MutationObserver(() => {
-      if (!el.isConnected) { obs.disconnect(); this.helpEl = null; }
-    });
-    obs.observe(document.body, { childList: true });
+  private transferResult(tab: TabId): void {
+    const result = this.output;
+    if (!result) return;
+    if (this.tab !== tab) this.switchTab(tab);
+    this.panel.clear();
+    this.setLocked(null);
+    this.setInput(result);
+    this.in.view.focus();
+    this.feedback('已将结果送到' + TAB_TEXT[tab] + '，可撤销恢复输入');
   }
 
-  /** 当前区域（供命令帮助与测试查询） */
+  private jumpToError(): void {
+    const error = this.state?.error;
+    if (!error) return;
+    const view = this.in.view;
+    const line = view.state.doc.line(Math.max(1, Math.min(error.line, view.state.doc.lines)));
+    view.dispatch({ selection: { anchor: Math.min(line.to, line.from + Math.max(0, error.col)) }, scrollIntoView: true });
+    view.focus();
+  }
+
+  private openCommands(): void {
+    if (this.helpEl) { this.helpEl.close(); return; }
+    this.escArmedAt = 0;
+    this.helpEl = openCommandHelp(this.actions, document.activeElement);
+    this.helpEl.el.addEventListener('close', () => { this.helpEl = null; }, { once: true });
+  }
+
   get actionRegion(): ActionRegion {
     return regionOf(document.activeElement);
   }
@@ -582,10 +669,16 @@ export class AppController {
   }
 
   /** v1.8：状态行的模式说明 + 侧边栏 chip 文案 */
+  private canMinify(): boolean {
+    return this.tab !== 'escape' && (this.tab === 'convert'
+      ? this.target === 'json' || (this.target === 'auto' && this.state?.source === 'python')
+      : (this.state?.source ?? this.locked ?? 'json') === 'json');
+  }
+
   private syncModeMeta(): void {
     const strict = this.strict ? '严格' : '容错';
-    const compact = this.compact ? '压缩' : '美化';
-    const layout = this.compact ? compact : `${compact} · 2 空格`;
+    const compact = this.minify && this.canMinify() ? '最小化' : this.compact ? '压缩' : '美化';
+    const layout = compact !== '美化' ? compact : `${compact} · 2 空格`;
     let meta = `${strict} · ${layout}`;
     let chip = `${strict} · ${compact}`;
     if (this.tab === 'escape') {
@@ -616,66 +709,38 @@ export class AppController {
   }
 
   /** 读取界面偏好；超时或失败都按默认值继续，不影响已就绪的 UI */
-  private async applyPrefsWhenReady(): Promise<void> {
-    const fallback: Prefs = {};
+  private async applyPrefsWhenReady(inherited?: InheritedState): Promise<void> {
     const revision = this.prefsRevision;
-    const prefs = await withTimeout(loadPrefs(), 1500, fallback);
-    // v1.5 / D8：守卫只在「用户显式改了偏好」（persist 调用点）时触发。
-    // 原先 schedule/setInput/setLocked 也会递增 revision，导致托管 Chrome 下
-    // storage 迟迟不返回时，用户一粘贴就把 tab/档位/缩进/比例补齐整个丢掉。
+    const version = this.inputVersion;
+    const prefs = await loadPrefs();
     if (revision !== this.prefsRevision) return;
-
-    // FR-L3 优先级：**历史偏好覆盖默认值**。
-    // 首次安装 / 清数据 → 保持「格式化」；此后 → 上次离开的 tab。
-    // 顺序不能反，否则「记住上次」会把默认值架空。
-    const prev = {
-      tab: this.tab,
-      target: this.target,
-      strict: this.strict,
-      compact: this.compact,
-      minify: this.minify,
-      escapeDir: this.escapeDir,
-      wrapQuotes: this.wrapQuotes,
-    };
-    if (prefs.tab && isTabId(prefs.tab)) this.tab = prefs.tab;
-    if (prefs.target && isTargetOpt(prefs.target)) this.target = prefs.target;
-    if (prefs.strict !== undefined) this.strict = prefs.strict;
-    // FR-I5 / FR-L3 同一优先级：历史偏好覆盖默认值（默认「增加转义」）
-    if (prefs.escapeDir === 'encode' || prefs.escapeDir === 'decode') {
-      this.escapeDir = prefs.escapeDir;
-    }
-    if (typeof prefs.wrapQuotes === 'boolean') this.wrapQuotes = prefs.wrapQuotes;
-    if (this.dom.wrapQuotes) this.dom.wrapQuotes.checked = this.wrapQuotes;
-    // v1.3.1：引导条只提示一次，关过就不再打扰
     if (prefs.hintWidth !== undefined) this.hintWidthDismissed = prefs.hintWidth;
     if (typeof prefs.splitRatio === 'number' && Number.isFinite(prefs.splitRatio)) this.applySplit(prefs.splitRatio);
-    // v1.9 / X-8：宽屏分栏是 UI 偏好；只作用于独立页
-    if (this.opts.surface === 'tab' && prefs.wideLayout !== undefined) this.applyWideLayout(prefs.wideLayout);
+    this.applyWideLayout(inherited?.wideLayout ?? prefs.wideLayout ?? false);
     this.syncWidthHint();
+    if (version !== this.inputVersion) return;
+    // 继承时的配置优先于默认偏好。仅在空白启动时采用上次工作区。
+    const options = () => [this.tab, this.target, this.strict, this.compact, this.minify,
+      this.escapeStyle, this.escapeDir, this.wrapQuotes, this.stripQuotes, this.strictJson];
+    const previous = options();
+    const previousTab = this.tab;
+    const fallbackTab = !this.input && !inherited ? prefs.tab : undefined;
+    this.applyInherited({
+      tab: fallbackTab,
+      target: inherited?.target ?? prefs.target,
+      strict: inherited?.strict ?? prefs.strict,
+      compact: inherited?.compact ?? prefs.compact,
+      minify: inherited?.minify ?? prefs.minify,
+      escapeStyle: inherited?.escapeStyle ?? prefs.escapeStyle,
+      escapeDir: inherited?.escapeDir ?? prefs.escapeDir,
+      wrapQuotes: inherited?.wrapQuotes ?? prefs.wrapQuotes,
+      stripQuotes: inherited?.stripQuotes ?? prefs.stripQuotes,
+      strictJson: inherited?.strictJson ?? prefs.strictJson,
+    });
+    if (options().every((value, index) => value === previous[index])) return;
+    if (this.tab !== previousTab) this.in.setLang(this.tab === 'escape' ? 'java' : 'python');
     this.renderTabs();
-    this.syncTabControls();
-
-    // v1.5 / D17：只有偏好**真的改变了会产出不同结果的字段**才重跑。
-    // 原条件 `compactChanged || this.tab` 里 this.tab 恒为真值 ——
-    // 每次启动只要有输入就多跑一次 convert。
-    // 先把偏好落到字段，再与 prev 快照比；否则 prev 是同一个值，changed 永远为假。
-    if (prefs.compact !== undefined) this.compact = prefs.compact;
-    if (typeof prefs.minify === 'boolean') this.minify = prefs.minify;
-    this.syncTabControls(); // v1.11：偏好落地后再同步一次控件（minify 按钮态）
-    const changed =
-      this.tab !== prev.tab ||
-      this.target !== prev.target ||
-      this.strict !== prev.strict ||
-      this.compact !== prev.compact ||
-      this.minify !== prev.minify ||
-      this.escapeDir !== prev.escapeDir ||
-      this.wrapQuotes !== prev.wrapQuotes;
-
-    // 已经有输出就按新偏好重渲染一次，保持视觉一致
-    if (changed) {
-      const text = this.in.getDoc();
-      if (text.trim() !== '') this.run(text);
-    }
+    if (this.input || this.tab !== previousTab) this.requestAutoRun();
   }
 
   private bindEvents(): void {
@@ -697,14 +762,13 @@ export class AppController {
       [this.dom.tabConvert, 'convert'],
     ];
     for (const [btn, id] of tabBtns) {
-      btn?.addEventListener('click', () => this.switchTab(id));
+      btn?.addEventListener('click', () => this.actions.run('tab-' + id));
       btn?.addEventListener('keydown', (e) => {
         const index = TAB_ORDER.indexOf(id);
         const next = e.key === 'ArrowRight' ? (index + 1) % 3 : e.key === 'ArrowLeft' ? (index + 2) % 3 : e.key === 'Home' ? 0 : e.key === 'End' ? 2 : -1;
         if (next < 0) return;
         e.preventDefault();
-        this.switchTab(TAB_ORDER[next]);
-        tabBtns[next][0]?.focus();
+        this.actions.run('tab-' + TAB_ORDER[next]);
       });
     }
 
@@ -736,6 +800,13 @@ export class AppController {
     }
 
     // v1.5 / D3：包裹外层引号（仅 encode 方向有意义；勾选即重跑）
+    for (const key of ['stripQuotes', 'strictJson'] as const) {
+      this.dom.root?.querySelector<HTMLInputElement>('#' + key)?.addEventListener('change', e => {
+        this[key] = (e.target as HTMLInputElement).checked;
+        void this.persist();
+        this.requestAutoRun();
+      });
+    }
     this.dom.wrapQuotes?.addEventListener('change', () => {
       this.wrapQuotes = this.dom.wrapQuotes!.checked;
       void this.persist();
@@ -745,7 +816,8 @@ export class AppController {
     // v1.5 / D12：空态一键示例 —— 点击直接灌进输入区（示例文案属界面内容，不落盘）
     this.dom.emptyHints?.querySelectorAll<HTMLButtonElement>('[data-example]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const ex = EXAMPLE_INPUTS[btn.dataset.example as keyof typeof EXAMPLE_INPUTS];
+        if (btn.dataset.example === 'library') { this.actions.run('examples'); return; }
+        const ex = quickExamples[btn.dataset.example as keyof typeof quickExamples];
         if (ex) this.setInput(ex);
       });
     });
@@ -763,9 +835,11 @@ export class AppController {
     // 空输入且焦点不在任何可编辑控件时，把剪贴板文本交给工具；非空输入不抢，
     // 避免在用户浏览/选择时静默替换已有内容。粘贴后聚焦输入区，便于继续修改。
     document.addEventListener('paste', (e) => {
+      if (!this.dom.editorIn.isConnected || e.defaultPrevented || this.compareEl || this.errorEl ||
+          document.querySelector('dialog[open], #commandHelp')) return;
       const target = e.target as HTMLElement | null;
-      if (target?.closest('.cm-editor, input, textarea, select, [contenteditable="true"]')) return;
-      if (this.in.getDoc().trim() !== '') return;
+      if (target?.closest?.('.cm-editor, input, textarea, select, [contenteditable="true"]')) return;
+      if (this.input) return;
       const text = e.clipboardData?.getData('text/plain') ?? '';
       if (!text) return;
       e.preventDefault();
@@ -774,27 +848,14 @@ export class AppController {
     });
 
     // v1.5 / D26：清空输入
-    this.dom.btnClear?.addEventListener('click', () => this.setInput(''));
-
-    // v1.5 / D26：存为片段（纯内存；FR-H4 输入零落盘 —— 绝不进任何 storage）
-    this.dom.btnSnippet?.addEventListener('click', () => {
-      const text = this.in.getDoc();
-      if (!text.trim()) {
-        this.setStatus('输入为空，没有可存的片段');
-        return;
-      }
-      if (this.snippets[0]?.text === text && this.snippets[0]?.tab === this.tab) {
-        this.setStatus('最新片段就是它（不重复保存）');
-        return;
-      }
-      this.snippets.unshift({ text, tab: this.tab, name: `片段 ${this.snippets.length + 1}` });
-      if (this.snippets.length > 8) this.snippets.length = 8;
-      this.renderSnippets();
-      this.setStatus('已存为片段（仅本次会话，刷新即失）');
+    this.dom.btnClear?.addEventListener('click', () => this.actions.run('clear'));
+    this.dom.root?.querySelectorAll<HTMLElement>('[data-action]').forEach(button => {
+      button.addEventListener('click', () => this.actions.run(button.dataset.action!));
     });
 
-    // v1.5 / D26：并排对比输入与输出
-    this.dom.btnCompare?.addEventListener('click', () => this.openCompare());
+    // v1.5 / D26：存为片段（纯内存；FR-H4 输入零落盘 —— 绝不进任何 storage）
+    this.dom.btnSnippet?.addEventListener('click', () => this.actions.run('snippet'));
+    this.dom.btnCompare?.addEventListener('click', () => this.actions.run('compare'));
 
     this.dom.btnConvert.addEventListener('click', () => {
       // 转义 tab 下「转换」按钮 = 反向执行一次（FR-I5：与顶部方向控件等价）
@@ -802,7 +863,7 @@ export class AppController {
         this.setEscapeDir(oppositeDir(this.escapeDir));
         return;
       }
-      this.run(this.in.getDoc());
+      this.actions.run('run');
     });
 
     // 格式化 tab：btnFormat = 严格/容错档位（FR-K2），btnCompact = 美化/压缩（FR-K4）
@@ -810,7 +871,7 @@ export class AppController {
     // 想从压缩切回美化没有任何入口。
     this.dom.btnFormat.addEventListener('click', () => {
       if (this.tab === 'format') {
-        this.toggleStrict();
+        this.actions.run('format');
         return;
       }
       this.compact = false;
@@ -820,19 +881,19 @@ export class AppController {
 
     this.dom.btnCompact.addEventListener('click', () => {
       if (this.tab === 'escape') return;
-      this.toggleCompact();
+      this.actions.run('compact');
     });
 
     // v1.11 / FR-Z3：独立「最小化」开关（仅 JSON 目标生效）
     this.dom.btnMinify?.addEventListener('click', () => {
       if (this.tab === 'escape') return;
-      this.toggleMinify();
+      this.actions.run('minify');
     });
 
-    this.dom.btnCopy.addEventListener('click', () => void this.handleCopy());
+    this.dom.btnCopy.addEventListener('click', () => this.actions.run('copy'));
 
     // v1.9 / X-6：输入区可见的本地文件入口（复用拖文件链路，纯本地读取）
-    this.dom.btnOpenFile?.addEventListener('click', () => this.dom.fileInput?.click());
+    this.dom.btnOpenFile?.addEventListener('click', () => this.actions.run('openFile'));
     this.dom.fileInput?.addEventListener('change', () => {
       const file = this.dom.fileInput?.files?.[0];
       if (!file) return;
@@ -841,14 +902,14 @@ export class AppController {
     });
 
     // v1.9 / X-4：命令与快捷键帮助
-    this.dom.btnCommands?.addEventListener('click', () => this.openCommands());
+    this.dom.btnCommands?.addEventListener('click', () => this.actions.run('commands'));
 
     // v1.9 / X-5：完整错误详情（键盘可达）
     this.dom.btnErrorDetail?.addEventListener('click', () => this.openErrorDetail());
 
     // v1.9 / X-8：宽屏输出区聚焦
-    this.dom.btnFocusOut?.addEventListener('click', () => this.out?.view.focus());
-    this.dom.btnWide?.addEventListener('click', () => this.toggleWideLayout());
+    this.dom.btnFocusOut?.addEventListener('click', () => this.actions.run('focusOut'));
+    this.dom.btnWide?.addEventListener('click', () => this.actions.run('layout'));
 
     this.dom.btnDownload.addEventListener('click', () => {
       // AC-39：取自程序产物，不取 DOM
@@ -857,11 +918,11 @@ export class AppController {
         downloadText(this.escapeOutput, 'java'); // java → .txt
         return;
       }
-      if (!this.state?.output) return;
-      downloadText(this.state.output, this.state.outputLang);
+      if (!this.output || !this.state) return;
+      downloadText(this.output, this.state.outputLang);
     });
 
-    this.dom.enlarge?.addEventListener('click', () => void this.handleEnlarge());
+    this.dom.enlarge?.addEventListener('click', () => this.actions.run('enlarge'));
 
     // v1.3.1：宽度引导条「知道了」—— 关掉即写入 prefs，下次不再出现
     this.dom.widthHintClose?.addEventListener('click', () => {
@@ -874,20 +935,26 @@ export class AppController {
     this.bindSplitterKeys();
 
     // v1.4 路径条（FR-P6 / FR-P7）：按钮复制 + 双击路径文本复制 + 键盘复制
-    this.dom.pathCopy?.addEventListener('click', () => void this.copyPath());
+    this.dom.pathCopy?.addEventListener('click', () => this.actions.run('copyPath'));
     // v1.10 / Y-1～Y-3：结构导航
     this.dom.pathParent?.addEventListener('click', () => this.navigatePath('parent'));
     this.dom.pathPrev?.addEventListener('click', () => this.navigatePath('prev'));
     this.dom.pathNext?.addEventListener('click', () => this.navigatePath('next'));
     this.dom.pathFindKey?.addEventListener('click', () => this.navigatePath('findKey'));
-    this.dom.pathCopyValue?.addEventListener('click', () => void this.copyPathValue());
+    this.dom.pathCopyValue?.addEventListener('click', () => this.actions.run('copyValue'));
     this.dom.pathText?.addEventListener('dblclick', () => void this.copyPath());
     this.dom.pathBar?.addEventListener('keydown', (e) => {
+      if (e.target !== this.dom.pathBar) return;
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        void this.copyPath();
+        this.actions.run(e.shiftKey ? 'copyValue' : 'copyPath');
+      } else if (['ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+        e.preventDefault();
+        this.navigatePath(e.key === 'ArrowUp' ? 'parent' : e.key === 'ArrowLeft' ? 'prev' : 'next');
       }
     });
+    this.in.view.contentDOM.addEventListener('focus', () => this.onCursor('in', this.in.view.state.selection.main.head));
+    this.out.view.contentDOM.addEventListener('focus', () => this.onCursor('out', this.out.view.state.selection.main.head));
     // 侧边栏被拖动改宽时重新裁剪，否则中段省略会按旧宽度算（AC-98）
     // v1.5 / D7：resize 高频触发，用 rAF 合并到下一帧 —— 原来
     // 每次 resize 都同步 fitPath（读 scrollWidth 强制重排），拖边缘会连续 reflow。
@@ -895,6 +962,7 @@ export class AppController {
       if (this.resizeRaf) return;
       this.resizeRaf = window.requestAnimationFrame(() => {
         this.resizeRaf = 0;
+        this.applyWideLayout(this.wideLayout);
         this.fitPath();
       });
     });
@@ -925,64 +993,137 @@ export class AppController {
 
   // ── v1.10 结构导航（FR-Y1～Y3） ────────────────────────────────────
 
-  private pathIr(): JVal | null | undefined {
-    if (this.pathPane === 'in') return this.state?.ir;
-    return this.irForPane('out');
+  private currentPathSelection(): PathSelection | null {
+    const selection = this.pathSelection;
+    return selection && this.pathDocumentFor(selection.document.pane) === selection.document ? selection : null;
   }
 
   private navigatePath(how: 'parent' | 'prev' | 'next' | 'findKey'): void {
-    const ir = this.pathIr();
-    if (!ir || this.pathSegments.length === 0) return;
+    const selection = this.currentPathSelection();
+    if (!selection || selection.hit.segments.length === 0) return;
+    const { document, hit: { segments } } = selection;
+    const { ir } = document;
     let target: PathSegment[] | null = null;
     switch (how) {
-      case 'parent': target = parentPath(this.pathSegments); break;
-      case 'prev': target = siblingPath(this.pathSegments, -1, ir); break;
-      case 'next': target = siblingPath(this.pathSegments, 1, ir); break;
+      case 'parent': target = parentPath(segments); break;
+      case 'prev': target = siblingPath(segments, -1, ir); break;
+      case 'next': target = siblingPath(segments, 1, ir); break;
       case 'findKey': {
-        const last = this.pathSegments[this.pathSegments.length - 1];
-        if (last.kind !== 'key') return;
-        target = findNextKey(ir, last.key, this.pathSegments);
+        const last = segments[segments.length - 1];
+        if (last.kind !== 'key' || pathsWithKey(ir, last.key).length < 2) return;
+        target = findNextKey(ir, last.key, segments);
         break;
       }
     }
-    if (!target || !resolveSegments(ir, target)) return;
-    this.pathSegments = target;
-    this.pathValue = '';
-    this.setPathText('$' + target.map((s) => s.kind === 'index' ? '[' + s.index + ']' : '.' + s.key).join(''), false);
-    this.syncPathNavButtons(ir);
+    if (!target) return;
+    const hit = pathHitFor(ir, target);
+    if (hit) this.selectPathHit(document, hit);
   }
 
-  private syncPathNavButtons(ir?: JVal | null): void {
-    const node = ir ?? this.pathIr();
-    const canNav = !!node && this.pathSegments.length > 0;
-    if (this.dom.pathParent) this.dom.pathParent.disabled = !canNav;
-    if (this.dom.pathPrev) this.dom.pathPrev.disabled = !canNav || !siblingPath(this.pathSegments, -1, node!);
-    if (this.dom.pathNext) this.dom.pathNext.disabled = !canNav || !siblingPath(this.pathSegments, 1, node!);
-    const last = this.pathSegments[this.pathSegments.length - 1];
-    if (this.dom.pathFindKey) this.dom.pathFindKey.disabled = !canNav || last?.kind !== 'key';
-    if (this.dom.pathCopyValue) this.dom.pathCopyValue.disabled = !canNav || !resolveSegments(node!, this.pathSegments);
+  private selectPathHit(document: PathDocument, hit: PathHit, focus = true): void {
+    const handle = document.pane === 'in' ? this.in : this.out;
+    const { start, end } = hit.span;
+    const { coordinates, offset } = document;
+    handle.selectRange(coordinates.toEditor(start + offset), coordinates.toEditor(end + offset), focus);
+    this.activePane = document.pane;
+    this.showPath(document, hit);
   }
 
-  /** v1.10 / Y-3：复制当前节点的 IR 值（程序产物，非 DOM） */
+  private syncPathNavButtons(): void {
+    const { pathParent, pathPrev, pathNext, pathFindKey, pathCopyValue } = this.dom;
+    const selection = this.currentPathSelection();
+    const segments = selection?.hit.segments ?? [];
+    const ir = selection?.document.ir;
+    const canNav = segments.length > 0;
+    if (pathParent) pathParent.disabled = !canNav;
+    if (pathPrev) pathPrev.disabled = !ir || !siblingPath(segments, -1, ir);
+    if (pathNext) pathNext.disabled = !ir || !siblingPath(segments, 1, ir);
+    if (pathCopyValue) pathCopyValue.disabled = !selection;
+    if (!pathFindKey) return;
+    const last = segments[segments.length - 1];
+    const count = ir && last?.kind === 'key' ? pathsWithKey(ir, last.key).length : 0;
+    const label = count ? `查找下一处相同键，共 ${count} 处` : '查找下一处相同键';
+    pathFindKey.disabled = count < 2;
+    pathFindKey.textContent = count ? `同名 (${count})` : '同名';
+    pathFindKey.title = label;
+    pathFindKey.setAttribute('aria-label', label);
+  }
+
   private async copyPathValue(): Promise<void> {
-    const ir = this.pathIr();
-    if (!ir) return;
-    const node = resolveSegments(ir, this.pathSegments);
+    const selection = this.currentPathSelection();
+    if (!selection) return;
+    const node = resolveSegments(selection.document.ir, selection.hit.segments);
     if (!node) return;
-    const res = await copyText(valueTextOf(node));
-    this.setStatus(res.ok ? '已复制当前值' : res.message, res.ok ? 'info' : 'error');
+    const value = valueTextOf(node);
+    const result = await copyStructureValue(value);
+    if (this.currentPathSelection() !== selection) return;
+    if (!result.ok && value) openStructureCopy(value, '手动复制当前值', this.dom.pathCopyValue);
+    const label = this.isPreviousOutput(selection.document.pane) ? '上次输出的值' : '当前值';
+    this.setStatus(result.ok ? '已复制' + label : result.message, result.ok ? 'ready' : 'error');
+  }
+
+  private openStructureExplorer(): void {
+    if (this.tab === 'escape' || this.structureExplorer?.el.open) return;
+    const moreActions = this.dom.root?.querySelector<HTMLButtonElement>('#moreActions');
+    const fromMenu = moreActions?.getAttribute('aria-expanded') === 'true';
+    if (fromMenu) moreActions.click();
+    if (this.activePane === 'in' && this.timer !== undefined) this.requestAutoRun();
+    const sources: StructureSource[] = [];
+    const path = this.currentPathSelection();
+    let preferred = 0;
+    for (const pane of ['in', 'out'] as const) {
+      const document = this.pathDocumentFor(pane);
+      if (!document) continue;
+      const handle = pane === 'in' ? this.in : this.out;
+      const { from, to, head } = handle.view.state.selection.main;
+      const { source, text, ir, offset, coordinates } = document;
+      const initialPath = path?.document === document
+        ? path.hit.segments
+        : locate(ir, text, coordinates.toSource(head) - offset)?.segments;
+      if (pane === this.activePane) preferred = sources.length;
+      sources.push({
+        label: pane === 'in' ? '输入' : this.isPreviousOutput(pane) ? '输出（上次结果）' : '输出',
+        ir,
+        initialPath,
+        selection: source.slice(coordinates.toSource(from), coordinates.toSource(to)),
+        nodeText: (node, limit = Infinity) => text.slice(node.span.start, Math.min(node.span.end, node.span.start + limit)),
+        reveal: (node) => {
+          if (this.pathDocumentFor(pane) !== document) return false;
+          this.selectPathHit(document, pathNodeHit(node), false);
+          return true;
+        },
+        focusEditor: () => handle.view.focus(),
+      });
+    }
+    if (!sources.length) {
+      this.setStatus(this.pathUnavailableReason(this.activePane) ?? '请先处理包含结构的文档', 'error');
+      return;
+    }
+    const explorer = showStructureExplorer(sources, preferred, fromMenu ? moreActions : undefined);
+    this.structureExplorer = explorer;
+    explorer.el.addEventListener('close', () => {
+      if (this.structureExplorer === explorer) this.structureExplorer = null;
+    }, { once: true });
   }
 
   /** v1.9 / X-6：本地文件读取的统一实现（拖入与文件选择共用，零网络） */
-  private readLocalFile(file: File): void {
+  private async readLocalFile(file: File): Promise<void> {
+    const id = ++this.fileReadId;
+    const version = this.inputVersion;
+    const current = () => version === this.inputVersion && id === this.fileReadId;
     if (file.size > 20 * 1024 * 1024) {
       this.setStatus('文件超过 20MB，为保住输入流畅度已拒收', 'error');
       return;
     }
-    void file.text().then(
-      (text) => this.setInput(text),
-      () => this.setStatus(`无法读取文件：${file.name}`, 'error'),
-    );
+    try {
+      const bytes = await file.arrayBuffer();
+      if (!current()) return;
+      const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+      if (text.includes('\0')) throw new TypeError('binary');
+      this.setInput(text);
+    } catch {
+      if (current()) this.setStatus('无法读取文件，请选择 UTF-8 文本文件，原输入已保留', 'error');
+    }
   }
 
   /** v1.9 / X-5：打开完整错误详情浮层（窄栏不再只能悬停 title） */
@@ -1015,7 +1156,14 @@ export class AppController {
     const dismiss = (): void => { el.remove(); this.errorEl = null; opener?.focus(); };
     close.addEventListener('click', dismiss);
     el.addEventListener('click', (e) => { if (e.target === el) dismiss(); });
-    el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); dismiss(); } });
+    bindDialogKeys(el, dismiss);
+    if (this.state?.error) {
+      const jump = document.createElement('button');
+      jump.className = 'btn btn--ghost btn--xs';
+      jump.textContent = '跳至错误';
+      jump.onclick = () => { dismiss(); this.actions.run('error'); };
+      head.insertBefore(jump, close);
+    }
     document.body.appendChild(el);
     this.errorEl = el;
     close.focus();
@@ -1024,114 +1172,111 @@ export class AppController {
   // ── v1.4 路径定位（FR-P1～P10） ────────────────────────────────────
 
   /** 光标事件入口（单击 / 双击 / 拖选 / 方向键），记录所属编辑器 */
-  private onCursor(pane: 'in' | 'out', offset: number): void {
+  private onCursor(pane: PathPane, offset: number): void {
     this.activePane = pane;
-    this.pathPane = pane;
     this.updatePath(pane, offset);
   }
 
-  /**
-   * 更新路径条。
-   *
-   * 命中 → 显示路径；未命中（分隔符 / 空白 / 文末）→ **保持上一次**（FR-P4）；
-   * 只有「明确不可用」时才改文案，绝不把报错态伪装成「没点中」。
-   */
-  private updatePath(pane: 'in' | 'out', offset: number): void {
-    // v1.5 / D25：转换 tab 也开放路径定位（输出区是目标语言，同样有「这个值在哪」的需求）。
-    // 转义 tab 是纯文本通道，没有结构 → 不提供。
+  private updatePath(pane: PathPane, offset: number): void {
     if (this.tab === 'escape') return;
-    const handle = pane === 'in' ? this.in : this.out;
-    if (!handle) return;
-    const text = handle.getDoc();
-    // 剥离前缀后，输入 IR 的坐标从日志主体开头计算。
-    const prefixLength = pane === 'in' ? this.strippedPrefix.length : 0;
-    const hit = locate(this.irForPane(pane), prefixLength ? text.slice(prefixLength) : text, offset - prefixLength);
-    if (hit) {
-      this.showPath(hit);
+    const document = this.pathDocumentFor(pane);
+    if (document) {
+      const hit = locate(document.ir, document.text, document.coordinates.toSource(offset) - document.offset);
+      if (hit) this.showPath(document, hit);
+      // 仅保留同一个窗格和文档版本内经过分隔符时的路径。
+      else if (this.pathSelection?.document !== document) this.clearPath();
       return;
     }
-    const reason = this.pathUnavailableReason(pane, text);
+    const reason = this.pathUnavailableReason(pane);
     if (reason) this.showPathReason(reason);
+    else this.clearPath();
   }
 
   /** 一次处理结束后按当前焦点重算 —— 输入内容变了，偏移对应的元素也变了 */
-  private refreshPathForActive(): void {
+  private refreshPathForActive(source: string): void {
     if (this.tab === 'escape') return;
+    const result = this.state;
+    this.inputPathDocument = null;
+    if (result?.ir && result.status !== 'error' && result.status !== 'timeout' && result.source !== 'java' && source === this.input) {
+      const doc = this.in.view.state.doc;
+      // 解析器剥离确认的日志前缀，节点偏移从日志主体开始。
+      const offset = result.sourceOffset ?? 0;
+      this.inputPathDocument = {
+        pane: 'in', doc, source, text: source.slice(offset), ir: result.ir, offset,
+        coordinates: sourceCoordinates(source),
+      };
+    }
     const handle = this.activePane === 'in' ? this.in : this.out;
     if (!handle) return;
     this.updatePath(this.activePane, handle.view.state.selection.main.head);
   }
 
-  /**
-   * 取某个编辑器对应的 IR。
-   *
-   * 输入区直接用转换结果里的 IR（零成本，且与源文本同一坐标系）；
-   * 输出区必须对**显示中的文本**重新解析 —— 它是同语言规范化结果，
-   * 与输入不是同一份文本（来源为 Python 时更是另一套语法）。
-   */
-  private irForPane(pane: 'in' | 'out'): JVal | undefined {
+  private pathDocumentFor(pane: PathPane): PathDocument | null {
+    if (this.tab === 'escape') return null;
     if (pane === 'in') {
-      const r = this.state;
-      if (!r || r.status === 'error' || r.status === 'timeout') return undefined;
-      // FR-P8：Java 转义串的 Span 落在解码后文本，与源码偏移对不上 —— 宁可不给
-      if (r.source === 'java') return undefined;
-      return r.ir;
+      const document = this.inputPathDocument;
+      return document && document.doc === this.in.view.state.doc && this.state?.ir === document.ir ? document : null;
     }
-    const text = this.out.getDoc();
-    // v1.7 体检：闸门必须早于解析。原先在 pathUnavailableReason() 里才判 T2，
-    // 光标首次移动已经把 >1M 输出整篇 lex+parse 了一遍，闸门形同虚设。
-    if (text.length > T2) return undefined;
+    const doc = this.out.view.state.doc;
     const lang = this.lastGoodLang;
-    if (!supportsPath(lang)) return undefined;
     const cache = this.outPathCache;
-    if (cache && cache.text === text && cache.lang === lang) return cache.ir ?? undefined;
-    const ir = pathIrFor(text, lang);
-    this.outPathCache = { text, lang, ir };
-    return ir ?? undefined;
+    if (cache?.doc === doc && cache.lang === lang) return cache.document;
+    if (!supportsPath(lang) || doc.length === 0) return null;
+    const text = doc.toString();
+    // 先过码点数闸门，再对显示中的输出重做解析。
+    const oversized = doc.length > T2 && computeStats(text).chars > T2;
+    const ir = oversized ? null : pathIrFor(text, lang);
+    const document: PathDocument | null = ir
+      ? { pane, doc, source: text, text, ir, offset: 0, coordinates: sourceCoordinates(text) }
+      : null;
+    this.outPathCache = { doc, lang, document, oversized };
+    return document;
   }
 
-  /** 明确不可用的原因；null = 只是没落在元素上，保持上一次即可 */
-  private pathUnavailableReason(pane: 'in' | 'out', text: string): string | null {
-    if (!text.trim()) return null;
+  private pathUnavailableReason(pane: PathPane): string | null {
     if (pane === 'in') {
       const r = this.state;
-      // 防抖过渡态（内容刚变、结果未出）：别闪，保持上一次
-      if (!r) return null;
+      if (!r || this.in.view.state.doc.length === 0) return null;
       if (r.status === 'error' || r.status === 'timeout') return '语法错误，无法定位路径';
       if (r.source === 'java') return '该格式不支持路径定位';
       return null;
     }
+    const doc = this.out.view.state.doc;
+    if (doc.length === 0) return null;
     if (!supportsPath(this.lastGoodLang)) return '该格式不支持路径定位';
-    if (text.length > T2) return '文档过大，输出区不提供路径';
+    if (this.outPathCache?.doc === doc && this.outPathCache.oversized) return '文档过大，输出区不提供路径';
     return null;
   }
 
-  private showPath(hit: PathHit): void {
-    if (!this.dom.pathBar) return;
-    this.dom.pathBar.hidden = false;
-    this.pathValue = hit.path;
-    this.pathSegments = hit.segments;
+  private showPath(document: PathDocument, hit: PathHit): void {
+    if (this.pathSelection?.document !== document || this.pathSelection.hit.path !== hit.path) this.resetPathCopyLabel();
+    this.pathSelection = { document, hit };
+    if (this.dom.pathBar) this.dom.pathBar.hidden = false;
     this.pathHead = '$';
     this.setPathText(hit.path, false);
     const kind = this.dom.pathKind;
     if (kind) {
       kind.hidden = false;
-      kind.textContent = hit.target === 'key' ? '键' : (KIND_LABEL[hit.valueKind] ?? '');
+      const label = hit.target === 'key' ? '键' : (KIND_LABEL[hit.valueKind] ?? '');
+      kind.textContent = this.isPreviousOutput(document.pane) ? label + ' · 上次输出' : label;
     }
     if (this.dom.pathCopy) this.dom.pathCopy.disabled = false;
     // v1.10：路径变化时同步导航按钮可用态
     this.syncPathNavButtons();
   }
 
+  private isPreviousOutput(pane: PathPane): boolean {
+    return pane === 'out' && !this.dom.staleBadge.hidden;
+  }
+
   private showPathReason(reason: string): void {
-    this.pathValue = '';
-    this.pathSegments = [];
+    this.pathSelection = null;
     this.pathHead = '';
     if (this.dom.pathBar) this.dom.pathBar.hidden = false;
     this.setPathText(reason, true);
     if (this.dom.pathKind) this.dom.pathKind.hidden = true;
     if (this.dom.pathCopy) this.dom.pathCopy.disabled = true;
-    this.syncPathNavButtons(null);
+    this.syncPathNavButtons();
     // 禁用态必须把「已复制」的临时文案收回，否则会出现
     //「路径条写着报错、按钮却写着已复制」的自相矛盾画面
     this.resetPathCopyLabel();
@@ -1139,15 +1284,14 @@ export class AppController {
 
   /** 清空（切 tab / 空文档）：回到占位态，且不保留任何可复制内容（FR-P9） */
   private clearPath(): void {
-    this.pathValue = '';
-    this.pathSegments = [];
+    this.pathSelection = null;
     this.pathHead = '';
     if (this.dom.pathBar) this.dom.pathBar.hidden = this.tab === 'escape';
     if (this.dom.pathNav) this.dom.pathNav.hidden = this.tab === 'escape';
     this.setPathText(PATH_PLACEHOLDER, true);
     if (this.dom.pathKind) this.dom.pathKind.hidden = true;
     if (this.dom.pathCopy) this.dom.pathCopy.disabled = true;
-    this.syncPathNavButtons(null);
+    this.syncPathNavButtons();
     this.resetPathCopyLabel();
   }
 
@@ -1211,11 +1355,15 @@ export class AppController {
   }
 
   private async copyPath(): Promise<void> {
-    if (!this.pathValue) return;
-    const res = await copyText(this.pathValue);
+    const selection = this.currentPathSelection();
+    if (!selection) return;
+    const { path } = selection.hit;
+    const res = await copyText(path);
+    if (this.currentPathSelection() !== selection) return;
     const btn = this.dom.pathCopy;
-    if (!btn) return;
     if (res.ok) {
+      if (this.isPreviousOutput(selection.document.pane)) this.setStatus('已复制上次输出路径');
+      if (!btn) return;
       btn.textContent = '已复制';
       btn.classList.remove('btn--flash');
       void btn.offsetWidth;
@@ -1228,8 +1376,7 @@ export class AppController {
       }, 1200);
       return;
     }
-    // 自动复制失败：全选路径文本，引导手动复制（与 FR-E6 同款兜底）
-    if (this.dom.pathText) selectAllIn(this.dom.pathText);
+    openStructureCopy(path, '手动复制路径', btn);
     this.setStatus(res.message, 'error');
   }
 
@@ -1249,7 +1396,10 @@ export class AppController {
    *  v1.5.1：有输入时首次 Esc 只警告，3s 内再按一次才关，避免误触丢内容。
    */
   private bindGlobalKeys(): void {
+    document.addEventListener('pointerdown', () => { this.escArmedAt = 0; }, true);
     document.addEventListener('keydown', (e) => {
+      if (!this.dom.editorIn.isConnected || e.defaultPrevented || e.isComposing) return;
+      if (this.errorEl || document.querySelector('dialog[open], #commandHelp')) return;
       if (this.compareEl) {
         if (e.key === 'Escape') {
           this.closeCompare();
@@ -1257,76 +1407,20 @@ export class AppController {
         }
         return;
       }
-      const mod = e.metaKey || e.ctrlKey;
-      // v1.9 / X-4：Alt+K 打开命令与快捷键帮助（各宿主均未占用）
-      const isAltK = e.code === 'KeyK' || e.key === 'k' || e.key === 'K';
-      if (e.altKey && !mod && !e.shiftKey && isAltK) {
+      if (e.key !== 'Escape') this.escArmedAt = 0;
+      const focused = document.activeElement;
+      if (focused?.closest('input, textarea, select') && !focused.closest('.cm-content')) return;
+      const action = this.actions.match(e);
+      if (action) {
         e.preventDefault();
-        this.openCommands();
+        this.actions.run(action.id);
         return;
       }
-      // v1.7.2：切 tab 后焦点留在 tab 按钮上（点击与 Alt+1/2/3 都是），
-      // CM6 的 searchKeymap 只在编辑器内触发，Ctrl+F 会落到浏览器原生查找。
-      // 全局兜底：焦点不在任一编辑器内时，把焦点交回输入区再开查找面板。
-      // 输出区内的 Ctrl+F 仍由 CM6 keymap 处理（焦点在 .cm-editor 内不接管）。
-      if (mod && !e.shiftKey && !e.altKey && (e.code === 'KeyF' || e.key.toLowerCase() === 'f')) {
-        const active = document.activeElement as HTMLElement | null;
-        if (!active?.closest?.('.cm-editor')) {
-          e.preventDefault();
-          this.in.openSearch();
-          return;
-        }
-      }
-      // v1.5.1 / N02：macOS 下 Option+1/2/3/T 的 e.key 是 ¡/™/£/† 等特殊字符，
-      // 必须优先按物理键位 e.code 判定；e.key 仅作无 code（jsdom / 老浏览器）时兜底。
-      const codeDigit = /^Digit[0-9]$/.test(e.code) ? e.code.slice(5) : '';
-      const digit = codeDigit || (/^[1-3]$/.test(e.key) ? e.key : '');
-      if (e.altKey && !mod && !e.shiftKey && ['1', '2', '3'].includes(digit)) {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey &&
+          (e.code === 'KeyF' || e.key.toLowerCase() === 'f') && !focused?.closest('.cm-editor')) {
         e.preventDefault();
-        const id = TAB_ORDER[Number(digit) - 1];
-        this.switchTab(id);
-        const btn = id === 'format' ? this.dom.tabFormat : id === 'escape' ? this.dom.tabEscape : this.dom.tabConvert;
-        btn?.focus();
+        this.in.openSearch();
         return;
-      }
-      const isAltT = e.code === 'KeyT' || e.key === 't' || e.key === 'T' || e.key === '†';
-      if (e.altKey && !mod && !e.shiftKey && isAltT) {
-        if (this.opts.surface === 'panel') {
-          e.preventDefault();
-          void this.handleEnlarge();
-        }
-        return;
-      }
-      // v1.5.1 / N03：Mod+Shift+C / A 在 Chrome 里分别是 DevTools Inspect 与
-      // Tab Search，网页根本收不到 keydown；S 在部分宿主同样被占用。
-      // 主键位改为 Alt+C/S/A（仍用 e.code 判定以兼容 macOS 的 Option 组合）。
-      const altCode = /^Key[CSA]$/.test(e.code) ? e.code.slice(3).toLowerCase() : '';
-      const altLetter = altCode || (/^[csa]$/i.test(e.key) ? e.key.toLowerCase() : '');
-      if (e.altKey && !mod && !e.shiftKey && ['c', 's', 'a'].includes(altLetter)) {
-        e.preventDefault();
-        if (altLetter === 'c') void this.handleCopy();
-        else if (altLetter === 's') this.dom.btnDownload.click();
-        else this.selectAllOutput();
-        return;
-      }
-      // 旧键位保留作兼容：Chrome 通常收不到，其他宿主可能可达。
-      if (mod && e.shiftKey && !e.altKey) {
-        const k = e.key.toLowerCase();
-        if (k === 'c') {
-          e.preventDefault();
-          void this.handleCopy();
-          return;
-        }
-        if (k === 's') {
-          e.preventDefault();
-          this.dom.btnDownload.click();
-          return;
-        }
-        if (k === 'a') {
-          e.preventDefault();
-          this.selectAllOutput();
-          return;
-        }
       }
       if (e.key === 'Escape') {
         if (closeOpenSelect()) return;
@@ -1336,8 +1430,8 @@ export class AppController {
           if (e.repeat) return;
           // 关闭面板会卸载全部工作区，包括当前没有显示的 tab。
           const now = Date.now();
-          const hasInput = this.in.getDoc().trim() || Object.entries(this.workspaces)
-            .some(([id, workspace]) => id !== this.tab && workspace.input.trim() !== '');
+          const hasInput = this.input.length || Object.entries(this.workspaces)
+            .some(([id, workspace]) => id !== this.tab && workspace.input.length > 0);
           if (hasInput && now - this.escArmedAt > 3000) {
             this.escArmedAt = now;
             this.setStatus('再按一次 Esc 关闭侧边栏（工作区输入将丢失）');
@@ -1358,355 +1452,58 @@ export class AppController {
 
   // ── v1.5 片段（D26）：纯内存，绝不落盘（FR-H4） ──────────────────
 
-  private renderSnippets(): void {
-    document.getElementById('snippetBar')?.remove();
-    if (this.snippets.length === 0) return;
-    const bar = document.createElement('div');
-    bar.className = 'snippetbar';
-    bar.id = 'snippetBar';
-    const tip = document.createElement('span');
-    tip.className = 'snippetbar__tip';
-    tip.textContent = '片段（仅本会话）：';
-    bar.appendChild(tip);
-    // v1.10 / Y-7：过滤框（按名称 / 内容）
-    const filter = document.createElement('input');
-    filter.type = 'search';
-    filter.className = 'snippetbar__filter';
-    filter.placeholder = '过滤片段';
-    filter.setAttribute('aria-label', '过滤片段');
-    const renderChips = (): void => {
-      bar.querySelectorAll('.snippetbar__chip').forEach((el) => el.remove());
-      const q = filter.value.trim().toLowerCase();
-      this.snippets.forEach((s, i) => {
-        if (q && !`${s.name} ${s.text}`.toLowerCase().includes(q)) return;
-        const chip = document.createElement('button');
-        chip.type = 'button';
-        chip.className = 'snippetbar__chip';
-        chip.dataset.fromTab = s.tab;
-        // v1.6 / N16：来自别的 tab 的片段要标出来
-        const from = TAB_TEXT[s.tab];
-        chip.title = s.name + ' · 来自' + from + ' · ' + s.text.slice(0, 200);
-        chip.textContent = s.name + ': ' + (s.text.replace(/\s+/g, ' ').slice(0, 14) || '(空)');
-        chip.setAttribute('aria-label', `片段 ${s.name}，来自${from}，点击载入，Alt+点击删除`);
-        chip.addEventListener('click', (e) => {
-          if (e.altKey) {
-            this.snippets.splice(i, 1);
-            this.renderSnippets();
-            this.setStatus('已删除片段 ' + s.name);
-            return;
-          }
-          this.setInput(s.text);
-          this.setStatus(s.tab === this.tab ? `已载入 ${s.name}` : `已载入${from}的 ${s.name}（注意来源通道不同）`);
-        });
-        bar.appendChild(chip);
-      });
-    };
-    filter.addEventListener('input', renderChips);
-    bar.appendChild(filter);
-    renderChips();
-    const clear = document.createElement('button');
-    clear.type = 'button';
-    clear.className = 'btn btn--ghost snippetbar__clear';
-    clear.textContent = '清空片段';
-    clear.addEventListener('click', () => {
-      this.snippets = [];
-      this.renderSnippets();
-    });
-    bar.appendChild(clear);
-    this.mountBar(bar);
-  }
-
-  // ── v1.5 对比浮层（D26）：并排显示输入与输出，行级标记差异 ─────────
-
-  private compareEl: HTMLElement | null = null;
+  private compareEl: CompareDialog | null = null;
 
   private openCompare(): void {
     this.closeCompare();
-    const inText = this.in.getDoc();
-    const outText = this.tab === 'escape' ? this.escapeOutput : (this.state?.output ?? '');
-    if (!inText.trim() && !outText) {
-      this.setStatus('没有可对比的内容');
+    const input = this.in.getDoc();
+    const output = this.output;
+    if (input.length + output.length > MAX_COMPARE_CHARS) {
+      this.setStatus(COMPARE_OVER_LIMIT);
       return;
     }
-    // 硬上限：超大内容直接明示，不静默比较部分内容（FR-Z4）。
-    if (inText.length + outText.length > 200_000) {
-      this.setStatus('内容过大，暂不支持并排对比（请用放大页或拆分文本）');
+    if (!output) {
+      this.setStatus('没有可对比的当前结果');
       return;
     }
 
-    // MAX_ROWS：对比硬上限（FR-Z4），超出只比前 2000 行并明示截断。
-    const MAX_ROWS = 2000;
-    const diff = alignLines(inText.split('\n'), outText.split('\n'), MAX_ROWS);
-    const inLang =
-      this.tab === 'escape' ? '纯文本' : FORMAT_LABEL[this.state?.source ?? this.locked ?? 'json'];
-    const outLang = this.tab === 'escape' ? '转义串' : FORMAT_LABEL[this.lastGoodLang];
+    const inputLang = this.tab === 'escape'
+      ? (this.escapeDir === 'encode' ? '纯文本' : '转义串')
+      : FORMAT_LABEL[this.state?.source ?? this.locked ?? 'json'];
+    const outputLang = this.tab === 'escape'
+      ? (this.escapeDir === 'encode' ? '转义串' : '纯文本')
+      : FORMAT_LABEL[this.lastGoodLang];
+    const compareButton = this.dom.btnCompare;
+    const active = document.activeElement;
+    const trigger = compareButton?.closest('#moreMenu')
+      ? document.getElementById('moreActions')
+      : active instanceof HTMLElement && active !== document.body ? active : compareButton;
+    this.escArmedAt = 0;
+    this.compareEl = openQuickCompare(
+      { text: input, label: '输入', language: inputLang },
+      { text: output, label: '输出', language: outputLang },
+      { root: this.dom.root, trigger, onClose: () => this.closeCompare() },
+    );
+  }
 
-    const overlay = document.createElement('div');
-    overlay.className = 'cmp';
-    overlay.id = 'compareOverlay';
-    overlay.setAttribute('role', 'presentation');
-
-    const dialog = document.createElement('div');
-    dialog.className = 'cmp__dialog';
-    dialog.setAttribute('role', 'dialog');
-    dialog.setAttribute('aria-modal', 'true');
-    dialog.setAttribute('aria-label', '输入与输出对比');
-
-    const head = document.createElement('div');
-    head.className = 'cmp__head';
-    const headIcon = document.createElement('span');
-    headIcon.className = 'cmp__head-icon';
-    headIcon.setAttribute('aria-hidden', 'true');
-    headIcon.innerHTML =
-      '<svg class="ico" viewBox="0 0 16 16"><rect x="2.5" y="3.5" width="4.5" height="9" rx="1"/><rect x="9" y="3.5" width="4.5" height="9" rx="1"/></svg>';
-    const headText = document.createElement('div');
-    headText.className = 'cmp__head-text';
-    const title = document.createElement('span');
-    title.className = 'cmp__title';
-    title.textContent = '对比输入与输出';
-    const sub = document.createElement('span');
-    sub.className = 'cmp__sub';
-    headText.appendChild(title);
-    headText.appendChild(sub);
-
-    // v1.11 / FR-Z2：视图切换 + 差异导航 + 计数
-    const tools = document.createElement('div');
-    tools.className = 'cmp__tools';
-    const viewBtn = document.createElement('button');
-    viewBtn.type = 'button';
-    viewBtn.className = 'btn btn--ghost btn--xs';
-    const prevBtn = document.createElement('button');
-    prevBtn.type = 'button';
-    prevBtn.className = 'btn btn--ghost btn--xs';
-    prevBtn.textContent = '↑ 上一差异';
-    prevBtn.setAttribute('aria-label', '上一处差异');
-    const nextBtn = document.createElement('button');
-    nextBtn.type = 'button';
-    nextBtn.className = 'btn btn--ghost btn--xs';
-    nextBtn.textContent = '↓ 下一差异';
-    nextBtn.setAttribute('aria-label', '下一处差异');
-    const count = document.createElement('span');
-    count.className = 'cmp__diffcount';
-    count.setAttribute('role', 'status');
-    tools.appendChild(viewBtn);
-    tools.appendChild(prevBtn);
-    tools.appendChild(nextBtn);
-    tools.appendChild(count);
-
-    const spacer = document.createElement('span');
-    spacer.className = 'spacer';
-    const closeHead = document.createElement('button');
-    closeHead.type = 'button';
-    closeHead.className = 'btn btn--ghost btn--icon';
-    closeHead.setAttribute('aria-label', '关闭');
-    closeHead.title = '关闭';
-    closeHead.textContent = '×';
-    closeHead.addEventListener('click', () => this.closeCompare());
-    head.appendChild(headIcon);
-    head.appendChild(headText);
-    head.appendChild(tools);
-    head.appendChild(spacer);
-    head.appendChild(closeHead);
-
-    const body = document.createElement('div');
-    body.className = 'cmp__body';
-
-    const foot = document.createElement('div');
-    foot.className = 'cmp__foot';
-    const note = document.createElement('span');
-    note.className = 'cmp__foot-note';
-    const footSpacer = document.createElement('span');
-    footSpacer.className = 'spacer';
-    const escKey = document.createElement('span');
-    escKey.className = 'kbd';
-    escKey.textContent = 'Esc';
-    const escNote = document.createElement('span');
-    escNote.className = 'cmp__foot-note';
-    escNote.textContent = '关闭';
-    const closeFoot = document.createElement('button');
-    closeFoot.type = 'button';
-    closeFoot.className = 'btn btn--sm';
-    closeFoot.textContent = '关闭';
-    closeFoot.addEventListener('click', () => this.closeCompare());
-    foot.appendChild(note);
-    foot.appendChild(footSpacer);
-    foot.appendChild(escKey);
-    foot.appendChild(escNote);
-    foot.appendChild(closeFoot);
-
-    sub.textContent =
-      `${inLang} → ${outLang} · ${diff.rows.length} 行` +
-      (diff.truncated ? '（行数超限，仅比对前 2000 行）' : '');
-    note.textContent = diff.truncated
-      ? '内容超出对比上限，仅展示前 2000 行的对齐结果'
-      : '按内容对齐：插入一行不会让后续整屏误报差异';
-
-    let unified = false;
-    let cursor = -1;
-
-    const makeColHead = (label: string, lang: string, rows: number): HTMLElement => {
-      const el = document.createElement('div');
-      el.className = 'cmp__colhead';
-      const t = document.createElement('span');
-      t.className = 'cmp__coltitle';
-      t.textContent = label;
-      const l = document.createElement('span');
-      l.className = 'cmp__collang';
-      l.textContent = lang;
-      const c = document.createElement('span');
-      c.className = 'cmp__colcount';
-      c.textContent = `${rows} 行`;
-      el.appendChild(t);
-      el.appendChild(l);
-      el.appendChild(c);
-      return el;
-    };
-
-    const rowLine = (text: string | null, no: number | null, isDiff: boolean, isCursor: boolean, side: 'left' | 'right'): HTMLElement => {
-      const div = document.createElement('div');
-      div.className = 'cmp__row' + (isDiff ? ' cmp__row--diff' : '') + (isCursor ? ' cmp__row--cursor' : '');
-      const rowno = document.createElement('span');
-      rowno.className = 'cmp__rowno';
-      rowno.textContent = no === null ? '·' : String(no);
-      rowno.setAttribute('aria-hidden', 'true');
-      const content = document.createElement('span');
-      content.className = 'cmp__rowtext';
-      content.textContent = text ?? '';
-      if (side === 'left') {
-        div.appendChild(rowno);
-        div.appendChild(content);
-      } else {
-        div.appendChild(content);
-        div.appendChild(rowno);
-      }
-      return div;
-    };
-
-    const renderBody = (): void => {
-      body.textContent = '';
-      leftWrap.textContent = '';
-      rightWrap.textContent = '';
-      if (unified) {
-        const col = document.createElement('pre');
-        col.className = 'cmp__col cmp__col--unified';
-        col.tabIndex = 0;
-        col.setAttribute('aria-label', '统一视图差异');
-        diff.rows.forEach((row, idx) => {
-          const line = document.createElement('div');
-          line.className = 'cmp__urow' +
-            (row.op !== 'equal' ? ' cmp__row--diff' : '') +
-            (idx === cursor ? ' cmp__row--cursor' : '');
-          const sign = document.createElement('span');
-          sign.className = 'cmp__usign';
-          sign.textContent = row.op === 'added' ? '+' : row.op === 'removed' ? '−' : row.op === 'changed' ? '~' : ' ';
-          const text = document.createElement('span');
-          text.className = 'cmp__rowtext';
-          text.textContent = row.left ?? row.right ?? '';
-          line.appendChild(sign);
-          line.appendChild(text);
-          col.appendChild(line);
-        });
-        body.appendChild(col);
-      } else {
-        leftWrap.appendChild(makeColHead('输入', inLang, diff.rows.length));
-        rightWrap.appendChild(makeColHead('输出', outLang, diff.rows.length));
-        const left = document.createElement('pre');
-        const right = document.createElement('pre');
-        left.className = 'cmp__col';
-        right.className = 'cmp__col';
-        left.tabIndex = 0;
-        right.tabIndex = 0;
-        left.setAttribute('aria-label', '输入内容');
-        right.setAttribute('aria-label', '输出内容');
-        diff.rows.forEach((row, idx) => {
-          const isDiff = row.op !== 'equal';
-          const isCursor = idx === cursor;
-          left.appendChild(rowLine(row.left, row.leftNo, isDiff, isCursor, 'left'));
-          right.appendChild(rowLine(row.right, row.rightNo, isDiff, isCursor, 'right'));
-        });
-        leftWrap.appendChild(left);
-        rightWrap.appendChild(right);
-        body.appendChild(leftWrap);
-        body.appendChild(rightWrap);
-      }
-      // 把光标行滚入视野
-      if (cursor >= 0) {
-        const active = body.querySelector('.cmp__row--cursor') as HTMLElement | null;
-        active?.scrollIntoView?.({ block: 'nearest' });
-      }
-    };
-
-    const syncTools = (): void => {
-      viewBtn.textContent = unified ? '并排视图' : '统一视图';
-      viewBtn.setAttribute('aria-pressed', String(unified));
-      prevBtn.disabled = diff.diffCount === 0;
-      nextBtn.disabled = diff.diffCount === 0;
-      count.textContent = diff.diffCount === 0
-        ? '无差异'
-        : `${cursor >= 0 ? diff.diffIndices.indexOf(cursor) + 1 : 0}/${diff.diffCount} 处差异`;
-    };
-
-    const goDiff = (dir: -1 | 1): void => {
-      if (diff.diffCount === 0) return;
-      const pos = cursor < 0 ? (dir === 1 ? -1 : 0) : diff.diffIndices.indexOf(cursor);
-      let next = pos + dir;
-      if (next < 0) next = diff.diffIndices.length - 1;
-      if (next >= diff.diffIndices.length) next = 0;
-      cursor = diff.diffIndices[next];
-      syncTools();
-      renderBody();
-    };
-
-    const leftWrap = document.createElement('div');
-    leftWrap.className = 'cmp__colwrap';
-    const rightWrap = document.createElement('div');
-    rightWrap.className = 'cmp__colwrap';
-
-    viewBtn.addEventListener('click', () => {
-      unified = !unified;
-      syncTools();
-      renderBody();
+  private openIndependentCompare(trigger?: HTMLElement | null): void {
+    this.closeCompare();
+    this.escArmedAt = 0;
+    const active = document.activeElement;
+    const restore = active instanceof HTMLElement && active !== document.body && !active.closest('#moreMenu')
+      ? active : trigger;
+    this.compareEl = openIndependentCompare(this.input, this.output, {
+      root: this.dom.root,
+      trigger: restore,
+      onClose: () => this.closeCompare(),
     });
-    prevBtn.addEventListener('click', () => goDiff(-1));
-    nextBtn.addEventListener('click', () => goDiff(1));
-
-    syncTools();
-    renderBody();
-    dialog.appendChild(head);
-    dialog.appendChild(body);
-    dialog.appendChild(foot);
-    overlay.appendChild(dialog);
-    overlay.addEventListener('click', (e) => {
-      if (e.target === overlay) this.closeCompare();
-    });
-    dialog.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        this.closeCompare();
-        return;
-      }
-      if (e.key !== 'Tab') return;
-      const boundary = e.shiftKey ? closeHead : closeFoot;
-      if (document.activeElement !== boundary) return;
-      e.preventDefault();
-      (e.shiftKey ? closeFoot : closeHead).focus();
-    });
-    document.body.appendChild(overlay);
-    this.compareEl = overlay;
-    if (this.dom.root) this.dom.root.inert = true;
-    closeHead.focus();
   }
 
   private closeCompare(): boolean {
-    if (!this.compareEl) return false;
-    this.compareEl.remove();
+    const compare = this.compareEl;
+    if (!compare) return false;
     this.compareEl = null;
-    if (this.dom.root) this.dom.root.inert = false;
-    const compareButton = this.dom.btnCompare;
-    const trigger = compareButton?.closest('#moreMenu')
-      ? document.getElementById('moreActions')
-      : compareButton;
-    trigger?.focus();
+    compare.close();
     return true;
   }
 
@@ -1722,16 +1519,17 @@ export class AppController {
     }
     if (this.timer) window.clearTimeout(this.timer);
     this.workspaces[this.tab] = {
-      input: this.in.getDoc(), locked: this.locked, overrides: [...this.panel.overrides()],
+      editor: this.in.view.state, input: this.input, locked: this.locked, overrides: [...this.panel.overrides()],
       strippedPrefix: this.strippedPrefix, lastGoodOutput: this.lastGoodOutput, lastGoodLang: this.lastGoodLang,
     };
     this.tab = id;
     const workspace = this.workspaces[id];
     // v1.7 / FR-T1：转义 tab 是纯文本通道，输入区切「无高亮」档 → 无折叠点；
     // 其余 tab 用 python 档（默认）。折叠能力随 langExt 语言管线分流，不按 tab 特判。
+    this.inputVersion++;
+    this.originalText = workspace?.input;
+    this.in.activate(workspace?.input ?? '', workspace?.editor);
     this.in.setLang(id === 'escape' ? 'java' : 'python');
-    this.suppressInput = true;
-    try { this.in.setDoc(workspace?.input ?? ''); } finally { this.suppressInput = false; }
     this.setLocked(workspace?.locked ?? null);
     this.panel.clear();
     for (const [path, type] of workspace?.overrides ?? []) this.panel.setOverride(path, type);
@@ -1805,7 +1603,16 @@ export class AppController {
     // FR-I5：方向二选一常驻显示，选中态一眼可见
     if (this.dom.escapeDirSeg) this.dom.escapeDirSeg.hidden = !isEscape;
     // v1.5 / D3：包裹外层引号只在转义 tab 显示
-    if (this.dom.wrapQuotesWrap) this.dom.wrapQuotesWrap.hidden = !isEscape;
+    if (this.dom.wrapQuotesWrap) this.dom.wrapQuotesWrap.hidden = !isEscape || this.escapeDir === 'decode';
+    for (const key of ['stripQuotes', 'strictJson'] as const) {
+      const control = this.dom.root?.querySelector<HTMLInputElement>('#' + key);
+      if (!control) continue;
+      control.checked = this[key];
+      control.parentElement!.hidden = !isEscape || this.escapeDir !== 'decode' ||
+        (key === 'strictJson' && this.escapeStyle !== 'json' && this.escapeStyle !== 'java');
+    }
+    const explorer = this.dom.root?.querySelector<HTMLButtonElement>('#btnExplorer');
+    if (explorer) explorer.hidden = isEscape;
     // v1.5.1 / N15：该开关只在 encode 分支生效（escapeText.ts:278），
     // decode 时禁用并说明，别让用户勾了却看不到任何效果。
     if (this.dom.wrapQuotes) {
@@ -1827,24 +1634,30 @@ export class AppController {
     // 非转义 tab：超大文本时恢复本名「转换」（实时转换已关，它是唯一入口），
     // 其余时候叫「重新转换」（实时转换已给出结果，它只是手动重跑）。D16。
     if (isEscape) {
-      this.dom.btnConvert.textContent = '反向：' + ESCAPE_DIR_LABEL[oppositeDir(this.escapeDir)];
+      this.dom.btnConvert.textContent = '切换方向';
+      this.dom.btnConvert.title = '切换为' + ESCAPE_DIR_LABEL[oppositeDir(this.escapeDir)] + '，继续处理原输入';
     } else {
       this.dom.btnConvert.textContent = this.oversize ? '转换' : '重新转换';
+      this.dom.btnConvert.title = '立即处理当前输入（Ctrl/Cmd+Enter）';
     }
     // v1.5 / D6：档位按钮仍只在格式化 tab；「美化/压缩」开放到转换 tab
     // （转换 tab 原先只能输出 2 空格缩进，压不成一行）。
     this.dom.btnFormat.hidden = !isFormat;
     this.dom.btnCompact.hidden = isEscape;
     if (isFormat) {
-      this.dom.btnFormat.textContent = this.strict ? '档位：严格' : '档位：容错';
-      this.dom.btnCompact.textContent = this.compact ? '缩进：压缩' : '缩进：美化';
+      const level = this.strict ? '严格' : '容错';
+      const layout = this.compact ? '压缩' : '美化';
+      this.setModeButton(this.dom.btnFormat, '档位：' + level, level);
+      if (this.canMinify() && this.minify) this.setModeButton(this.dom.btnCompact, '恢复美化', '美化');
+      else this.setModeButton(this.dom.btnCompact, '缩进：' + layout, layout);
     } else {
       // 转换 tab：单按钮直接切换（同一按钮来回按）
-      this.dom.btnCompact.textContent = this.compact ? '美化' : '压缩';
+      const next = this.compact || (this.canMinify() && this.minify) ? '美化' : '压缩';
+      this.setModeButton(this.dom.btnCompact, next, next);
     }
     // v1.11 / FR-Z3：最小化开关（仅 JSON 输出路径生效，转义 tab 隐藏）
     if (this.dom.btnMinify) {
-      this.dom.btnMinify.hidden = isEscape;
+      this.dom.btnMinify.hidden = !this.canMinify();
       this.dom.btnMinify.setAttribute('aria-pressed', String(this.minify));
       this.dom.btnMinify.textContent = this.minify ? '已最小化' : '最小化';
     }
@@ -1908,7 +1721,10 @@ export class AppController {
 
   /** FR-K4 / O-12：格式化 tab 的美化/压缩切换 */
   toggleCompact(): void {
-    this.compact = !this.compact;
+    if (this.canMinify() && this.minify) {
+      this.minify = false;
+      this.compact = false;
+    } else this.compact = !this.compact;
     this.syncTabControls();
     void this.persist();
     this.requestAutoRun();
@@ -1916,6 +1732,7 @@ export class AppController {
 
   /** v1.11 / FR-Z3：真正最小化输出开关（独立于「压缩」，仅 JSON 目标生效） */
   toggleMinify(): void {
+    if (!this.canMinify()) return;
     this.minify = !this.minify;
     this.syncTabControls();
     void this.persist();
@@ -1950,83 +1767,85 @@ export class AppController {
       escapeDir: this.escapeDir,
       wrapQuotes: this.wrapQuotes,
       hintWidth: this.hintWidthDismissed,
-      wideLayout: this.wideLayout,
+      wideLayout: this.opts.surface === 'tab' ? this.wideLayout : undefined,
+      escapeStyle: this.escapeStyle,
+      stripQuotes: this.stripQuotes,
+      strictJson: this.strictJson,
     });
   }
 
-  private schedule(): void {
+  private invalidateResult(): void {
+    this.autoRunSeq++;
+    this.escArmedAt = 0;
     if (this.timer) window.clearTimeout(this.timer);
     this.timer = undefined;
-    this.strippedPrefix = '';
     this.clearPrefixHint();
     this.clearSuggestion();
+    this.clearPath();
     this.state = null;
     this.escapeOutput = '';
+    this.dom.typePanel.hidden = true;
+    this.dom.fixbar.hidden = true;
     this.syncTargetHint();
     this.setButtons(false);
     this.dom.staleBadge.hidden = !this.lastGoodOutput;
     this.dom.editorOut.classList.toggle('is-stale', !!this.lastGoodOutput);
-    const text = this.in.getDoc();
-    const chars = computeStats(text).chars;
+  }
+
+  private schedule(): void {
+    this.strippedPrefix = '';
+    this.invalidateResult();
+    const text = this.input;
+    const stats = computeStats(text);
     if (!text.trim()) {
       this.panel.clear();
       this.setLocked(null);
     }
-    // CodeMirror 的更新回调不能同步发起第二次编辑器更新。
+    const seq = this.autoRunSeq;
+    const version = this.inputVersion;
     queueMicrotask(() => {
-      if (this.in.getDoc() !== text) return;
-      this.in.setHighlight(chars <= T1);
-      this.out.setHighlight(chars <= T1);
+      if (version !== this.inputVersion) return;
+      this.in.setHighlight(stats.chars <= T1);
+      this.out.setHighlight(stats.chars <= T1);
     });
-    // v1.5.1 / N01：闸门抽成单一入口，schedule 与 setInput 共用
-    if (this.guardOversize(text, chars)) return;
-    this.setStatus('待处理');
-    // v1.9 / X-2：自动任务带序号，切页 / 新输入会令旧任务失效
-    const seq = ++this.autoRunSeq;
+    if (this.guardOversize(text, stats)) return;
+    this.updateStats(text, this.lastGoodOutput, stats);
+    this.setStatus('待处理', 'pending');
     this.timer = window.setTimeout(() => {
-      if (seq !== this.autoRunSeq) return;
-      this.run(this.in.getDoc());
-    }, chars > T1 ? 300 : 200);
+      if (seq === this.autoRunSeq) this.run(text, stats);
+    }, stats.chars > T1 ? 300 : 200);
   }
 
-  /**
-   * v1.9 / X-2（D2 拍板）：统一自动处理入口。
-   *
-   * 所有「状态变化引起的隐式重算」（切工作区、切来源、切档位、示例、片段、
-   * 拖文件、首屏继承）都走这里并经过大文本闸门；显式的「转换 / 仍要转换」
-   * 仍直连 run()，但把触发时的工作区与输入版本快照进闭包，执行前校验一致。
-   */
   private requestAutoRun(): void {
-    const text = this.in.getDoc();
-    if (this.guardOversize(text)) return;
-    this.run(text);
-  }
-
-  /**
-   * v1.5.1 / N01：超大文本闸门的**唯一实现**。
-   *
-   * 原缺陷：只有 schedule()（编辑器 onChange）会拦，setInput()（空态示例 / 片段 /
-   * 拖文件 / 放大页交接）随后直接调 run()，既撤掉提示条又同步跑全量转换。
-   * 现在所有「写入输入」的路径都必须先过这里；显式入口（「转换」按钮、
-   * 「仍要转换」）仍然直接调 run()，它们本就是用户主动放行的大文本转换。
-   *
-   * @returns true 表示已拦截，调用方必须立即 return
-   */
-  private guardOversize(text: string, chars = computeStats(text).chars): boolean {
-    if (chars > T2) {
-      this.oversize = true;
-      this.syncTabControls();
-      this.renderOversizeHint();
-      this.setStatus('文本过大，已关闭实时转换');
-      return true;
+    const text = this.input;
+    this.autoRunSeq++;
+    this.escArmedAt = 0;
+    const stats = computeStats(text);
+    if (this.guardOversize(text, stats)) {
+      this.in.setHighlight(false);
+      this.out.setHighlight(false);
+      return;
     }
-    this.oversize = false;
-    this.clearOversizeHint();
-    this.syncTabControls();
-    return false;
+    this.run(text, stats);
   }
 
-  /** v1.5 / D19：「文本过大」提示条 + 仍要转换的一键入口 */
+  private guardOversize(text: string, stats: ConvertResult['stats']): boolean {
+    this.oversize = stats.chars > T2;
+    if (this.oversize) {
+      this.invalidateResult();
+      this.out.setDoc(this.lastGoodOutput);
+      this.updateStats(text, this.lastGoodOutput, stats);
+      if (this.dom.emptyHints) this.dom.emptyHints.hidden = true;
+      if (this.dom.emptyOut) this.dom.emptyOut.hidden = true;
+      this.renderOversizeHint();
+      this.setStatus('文本过大，已关闭实时转换', 'pending');
+    } else {
+      this.clearOversizeHint();
+    }
+    this.syncTabControls();
+    return this.oversize;
+  }
+
   private renderOversizeHint(): void {
     if (document.getElementById('oversizeBox')) return; // 大文本连续输入时只建一次
     const box = document.createElement('div');
@@ -2044,14 +1863,15 @@ export class AppController {
     btn.textContent = '仍要转换';
     btn.addEventListener('click', () => {
       this.clearOversizeHint();
-      this.setStatus('正在转换大文本…');
+      this.setStatus('正在转换大文本…', 'processing');
       // v1.9 / X-2：绑定触发时的工作区与输入版本；快速换页 / 新输入后放弃，
       // 避免处理另一份文档。大文本转换放下一帧，先把「正在转换」画出来。
+      const seq = ++this.autoRunSeq;
       const taskTab = this.tab;
       const taskVersion = this.inputVersion;
-      const taskText = this.in.getDoc();
+      const taskText = this.input;
       window.setTimeout(() => {
-        if (taskTab !== this.tab || taskVersion !== this.inputVersion) return;
+        if (seq !== this.autoRunSeq || taskTab !== this.tab || taskVersion !== this.inputVersion) return;
         this.run(taskText);
       }, 30);
     });
@@ -2064,11 +1884,15 @@ export class AppController {
   }
 
   /** 执行一次处理：按当前 tab 分派到对应链路（FR-L1 / FR-L4） */
-  run(text: string): void {
+  run(text: string, stats = computeStats(text)): void {
+    this.autoRunSeq++;
     if (this.timer) window.clearTimeout(this.timer);
     this.timer = undefined;
     if (this.dom.emptyOut) this.dom.emptyOut.hidden = true;
-    if (text.trim() === '') {
+    if (this.tab === 'escape' ? !text : !text.trim()) {
+      this.dom.root?.classList.remove('is-lite');
+      this.in.setHighlight(true);
+      this.out.setHighlight(true);
       this.state = null;
       this.escapeOutput = '';
       this.lastGoodOutput = '';
@@ -2081,7 +1905,7 @@ export class AppController {
     if (this.dom.emptyHints) this.dom.emptyHints.hidden = true;
     this.clearOversizeHint();
 
-    const chars = computeStats(text).chars; // v1.5.1 / N09：不再物化 [...text] 数组
+    const chars = stats.chars;
 
     // 性能降级（FR-G3）：关闭高亮，不重建编辑器（D-4）
     const highlightOn = chars <= T1;
@@ -2093,7 +1917,7 @@ export class AppController {
 
     if (this.tab === 'escape') {
       this.clearPrefixHint();
-      this.runEscape(text);
+      this.runEscape(text, stats);
       return;
     }
 
@@ -2105,6 +1929,7 @@ export class AppController {
       compact: this.compact,
       minify: this.minify,
       overrides: this.panel.overrides(),
+      mapOverridesOnly: this.tab === 'format',
       timeoutMs: 3000,
       target,
       strictOnly: this.tab === 'format' && this.strict,
@@ -2112,7 +1937,10 @@ export class AppController {
     });
 
     this.state = result;
-    this.updateStats(text, result.status === 'error' || result.status === 'timeout' ? this.lastGoodOutput : result.output);
+    if (this.tab === 'format' && result.source !== 'map' && result.ir) this.panel.clear();
+    this.in.setLang(result.source === 'map' ? 'java' : result.source);
+    this.syncTabControls();
+    this.updateStats(text, result.status === 'error' || result.status === 'timeout' ? this.lastGoodOutput : result.output, result.stats);
     this.syncTargetHint();
 
     // 更新判定条
@@ -2140,7 +1968,7 @@ export class AppController {
       // FR-D13：疑似日志前缀 → 给一键剥离入口（只在报错时建议，绝不自动剥）
       this.renderPrefixHint(result);
       // v1.4 / AC-99：输入区失去定位能力（提示原因并禁用复制），输出区仍是上次结果，可继续定位
-      this.refreshPathForActive();
+      this.refreshPathForActive(text);
       return;
     }
 
@@ -2155,12 +1983,12 @@ export class AppController {
       this.setFixbar(null, result);
       this.setStatus('转换超时，建议用放大页面或拆分文本', 'error');
       this.setButtons(false);
-      this.refreshPathForActive();
+      this.refreshPathForActive(text);
       return;
     }
 
     // 成功路径：清除失败态（AC-23 —— 用户补齐后角标移除、按钮解禁）
-    this.panel.retain(new Set(result.values.map((value) => value.path)));
+    if (this.panel.overrides().size) this.panel.retain(new Set(result.values.map(value => value.path)));
     this.lastGoodOutput = result.output;
     this.lastGoodLang = result.outputLang;
     this.out.setLang(result.outputLang);
@@ -2191,7 +2019,7 @@ export class AppController {
     // 类型面板（FR-C11 / D-2）
     this.renderTypePanel(result);
     // v1.4：结果换了，光标所在的元素可能也换了
-    this.refreshPathForActive();
+    this.refreshPathForActive(text);
   }
 
   /**
@@ -2200,8 +2028,10 @@ export class AppController {
    * 【与转换链路的本质区别】这是**纯字符串**通道（文本 → 文本），
    * 不经过 IR —— 绝不尝试解析输入结构。
    */
-  private runEscape(text: string): void {
-    const res = escapeText(text, this.escapeStyle, this.escapeDir, { wrapQuotes: this.wrapQuotes });
+  private runEscape(text: string, stats: ConvertResult['stats']): void {
+    const res = escapeText(text, this.escapeStyle, this.escapeDir, {
+      wrapQuotes: this.wrapQuotes, stripQuotes: this.stripQuotes, strictJson: this.strictJson,
+    });
     this.escapeOutput = res.output;
 
     if (!res.ok) {
@@ -2215,7 +2045,7 @@ export class AppController {
       this.setFixbar(null, { duplicates: undefined } as unknown as ConvertResult);
       this.clearSuggestion();
       this.dom.typePanel.hidden = true;
-      this.updateStats(text, this.lastGoodOutput);
+      this.updateStats(text, this.lastGoodOutput, stats);
       return;
     }
 
@@ -2224,13 +2054,13 @@ export class AppController {
     this.dom.staleBadge.hidden = true;
     this.dom.editorOut.classList.remove('is-stale');
     this.in.clearHighlight();
-    this.setButtons(true);
+    this.setButtons(!!res.output);
     this.setFixbar(null, { duplicates: undefined } as unknown as ConvertResult);
     // FR-I6：剥了外层引号必须说出来，让操作可追溯
-    this.setStatus(res.note ?? '已完成');
+    this.setStatus(res.output ? res.note ?? '已完成' : '已完成 · 结果为空字符串');
     this.clearSuggestion();
     this.dom.typePanel.hidden = true;
-    this.updateStats(text, res.output);
+    this.updateStats(text, res.output, stats);
   }
 
   private renderTypePanel(r: ConvertResult): void {
@@ -2255,6 +2085,8 @@ export class AppController {
    * 明细逐条列出「行号列号 + 涉及片段 + 修正动作」，> 5 处加视觉强调。
    */
   private setFixbar(r: ConvertResult | null, full: ConvertResult): void {
+    this.dom.fixbar.classList.remove('fixbar--open');
+    this.dom.fixbar.setAttribute('aria-expanded', 'false');
     const parts: string[] = [];
     const fixes = r?.fixes ?? [];
     if (fixes.length > 0) {
@@ -2273,7 +2105,7 @@ export class AppController {
 
     const rows = fixes
       .map((f) => {
-        const seg = f.before ? `「${f.before}」` : '';
+        const seg = f.before || f.after ? `「${f.before ?? ''}」 → 「${f.after ?? ''}」` : '';
         return `第 ${f.line} 行第 ${f.col} 列：${f.action}${seg}`;
       })
       .join('\n');
@@ -2324,7 +2156,7 @@ export class AppController {
     }
 
     if (!this.locked) {
-      const list = suggestFormats(text, r.source, 2);
+      const list = suggestFormats(text, r.source, 2, r.formatScores);
       if (list.length > 0) {
         const tip = document.createElement('span');
         tip.className = 'suggest__tip';
@@ -2419,7 +2251,11 @@ export class AppController {
   private setButtons(enabled: boolean): void {
     // FR-E8：无有效输出时全部禁用；失败态仅「转换」可用（FR-D7）
     this.dom.btnCopy.disabled = !enabled;
+    if (this.dom.btnCompare) this.dom.btnCompare.disabled = !enabled;
     this.dom.btnDownload.disabled = !enabled;
+    for (const button of Array.from(this.dom.root?.querySelectorAll<HTMLButtonElement>('[data-action="reuse"]') ?? [])) {
+      button.disabled = !enabled;
+    }
     this.dom.btnFormat.disabled = false;
     this.dom.btnCompact.disabled = false;
     this.dom.btnConvert.disabled = false;
@@ -2435,8 +2271,23 @@ export class AppController {
    * v1.2：状态灯 —— 让「成功 / 报错 / 待输入」不用读文字也能看见。
    * 三态：无消息=灰（待机）、有消息=绿（就绪）、error=红（故障）。
    */
-  private setStatus(msg: string, kind: 'info' | 'error' = 'info'): void {
+  private feedback(msg: string): void {
+    if (this.dom.statusMsg.dataset.phase === 'ready') {
+      this.setStatus(msg);
+      return;
+    }
+    const note = document.createElement('div');
+    note.className = 'action-feedback';
+    note.setAttribute('role', 'status');
+    note.textContent = msg;
+    this.dom.root?.querySelector('.action-feedback')?.remove();
+    this.dom.root?.append(note);
+    window.setTimeout(() => note.remove(), 2500);
+  }
+
+  private setStatus(msg: string, kind: 'ready' | 'error' | 'pending' | 'processing' | 'idle' = 'ready'): void {
     this.dom.statusMsg.textContent = msg;
+    this.dom.statusMsg.dataset.phase = kind;
     // 320px 下长错误会被省略号截断；title 让悬停仍能读到完整文案。
     this.dom.statusMsg.title = msg;
     this.dom.statusMsg.classList.toggle('statusmsg--error', kind === 'error');
@@ -2451,11 +2302,9 @@ export class AppController {
     const led = this.dom.statusLed;
     if (led) {
       led.classList.toggle('status__led--error', kind === 'error');
-      led.classList.toggle('status__led--ok', kind === 'info' && msg !== '');
+      led.classList.toggle('status__led--ok', kind === 'ready' && !!this.output);
       // v1.9 / X-3：状态相位可被测试与读屏识别（等待 / 处理中 / 就绪 / 失败）
-      led.dataset.phase = kind === 'error' ? 'error'
-        : msg === '待处理' || msg === '正在转换大文本…' ? 'pending'
-          : msg === '' || msg === '粘贴内容即可自动转换' ? 'idle' : 'ready';
+      led.dataset.phase = kind;
     }
   }
 
@@ -2465,7 +2314,7 @@ export class AppController {
     this.dom.staleBadge.hidden = true;
     this.dom.editorOut.classList.remove('is-stale');
     this.setButtons(false);
-    this.setStatus('粘贴内容即可自动转换');
+    this.setStatus('粘贴内容即可自动转换', 'idle');
     this.dom.fixbar.hidden = true;
     this.dom.typePanel.hidden = true;
     this.clearSuggestion();
@@ -2496,8 +2345,7 @@ export class AppController {
     this.updateStats('', '');
   }
 
-  private updateStats(inText: string, outText: string): void {
-    const a = computeStats(inText);
+  private updateStats(inText: string, outText: string, a = computeStats(inText)): void {
     const b = computeStats(outText);
     const highlightNotice = this.tab !== 'escape' && a.chars > T1 ? ' · 已关闭高亮（文本较大）' : '';
     const inStats = `行 ${a.lines} · 字符 ${a.chars}${highlightNotice}`;
@@ -2508,9 +2356,11 @@ export class AppController {
 
   private async handleCopy(): Promise<void> {
     // AC-39 精神：一律取程序产物，绝不取编辑器 DOM
-    const payload = this.tab === 'escape' ? this.escapeOutput : (this.state?.output ?? '');
+    const payload = this.output;
     if (!payload) return;
+    const seq = this.autoRunSeq;
     const res = await copyText(payload);
+    if (seq !== this.autoRunSeq || this.output !== payload) return;
     if (res.ok) {
       const label = this.dom.copyLabel ?? this.dom.btnCopy;
       if (this.copyFeedbackTimer !== undefined) window.clearTimeout(this.copyFeedbackTimer);
@@ -2540,15 +2390,20 @@ export class AppController {
     this.enlarging = true;
     if (this.dom.enlarge) this.dom.enlarge.disabled = true;
     const sessionId = crypto.randomUUID();
+    const version = this.autoRunSeq;
     const workspaces: Record<string, WorkspaceState> = {};
     for (const [id, workspace] of Object.entries(this.workspaces)) {
+      if (id === this.tab) continue;
       workspaces[id] = { input: workspace.input, source: workspace.locked ?? undefined, locked: !!workspace.locked, overrides: workspace.overrides, strippedPrefix: workspace.strippedPrefix };
     }
     try {
       const written = await writeSession({
         workspaces,
         strippedPrefix: this.strippedPrefix,
-        input: this.in.getDoc(),
+        input: this.input,
+        minify: this.minify,
+        stripQuotes: this.stripQuotes,
+        strictJson: this.strictJson,
         source: this.locked ?? this.state?.source,
         locked: this.locked !== null,
         compact: this.compact,
@@ -2575,9 +2430,13 @@ export class AppController {
       // v1.3.1：新开标签页后必须关掉侧边栏，否则屏幕上同时存在两个扩展实例，
       // 侧边栏那份还白占 320~360px（用户实测反馈的问题 2）。
       // tab 形态本来就是整屏，没有面板可关。
-      if (this.opts.surface === 'panel') {
-        await closeSidePanel();
+      const received = await waitForReceiver(sessionId);
+      if (!received || version !== this.autoRunSeq) {
+        await discardSession(sessionId);
+        this.setStatus(received ? '交接期间输入或模式已更新，侧边栏已保留' : '未收到标签页接收确认，当前输入已保留', 'error');
+        return;
       }
+      if (this.opts.surface === 'panel') await closeSidePanel();
     } catch {
       await discardSession(sessionId);
       this.setStatus('标签页交接失败，当前输入已保留', 'error');
@@ -2603,13 +2462,16 @@ export class AppController {
 
   private applyWideLayout(on: boolean): void {
     this.wideLayout = on && this.opts.surface === 'tab';
-    this.dom.root?.classList.toggle('is-wide', this.wideLayout);
+    const wide = this.wideLayout && window.innerWidth >= 900;
+    this.dom.root?.classList.toggle('is-wide', wide);
     if (this.dom.btnWide) {
-      this.dom.btnWide.setAttribute('aria-pressed', String(this.wideLayout));
-      this.dom.btnWide.textContent = this.wideLayout ? '上下分区' : '左右并排';
+      this.dom.btnWide.hidden = this.opts.surface !== 'tab' || window.innerWidth < 900;
+      this.dom.btnWide.setAttribute('aria-pressed', String(wide));
+      this.dom.btnWide.textContent = wide ? '上下分区' : '左右并排';
     }
-    if (this.dom.btnFocusOut) this.dom.btnFocusOut.hidden = !this.wideLayout;
-    // 分栏方向变化后按比例重排（flex 值在两种方向下都适用）
+    this.dom.splitter?.setAttribute('aria-orientation', wide ? 'vertical' : 'horizontal');
+    this.dom.splitter?.setAttribute('aria-label', wide ? '左右键调整输入和输出的宽度' : '上下键调整输入和输出的高度');
+    if (this.dom.btnFocusOut) this.dom.btnFocusOut.hidden = !wide;
     this.applySplit(this.splitRatio);
   }
 
@@ -2637,8 +2499,9 @@ export class AppController {
     const inPane = container?.querySelector('.pane--in') as HTMLElement | null;
     if (!inPane) return;
     const clamped = Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, ratio));
-    const containerH = container?.clientHeight ?? 0;
+    const containerH = container?.clientHeight || this.dom.root?.clientHeight || 0;
     this.splitRatio = clamped;
+    container?.style.setProperty('--split-columns', `${clamped}fr 7px ${1 - clamped}fr`);
     inPane.style.setProperty('flex', String(clamped));
     const outPane = container?.querySelector<HTMLElement>('.pane--out');
     outPane?.style.setProperty('flex', String(1 - clamped));
@@ -2659,17 +2522,15 @@ export class AppController {
     if (!splitter) return;
     splitter.classList.add('is-dragging');
     const container = splitter.parentElement as HTMLElement;
-    const startY = e.clientY;
+    const wide = this.dom.root?.classList.contains('is-wide');
+    const axis = wide ? 'clientX' : 'clientY';
+    const size = wide ? 'width' : 'height';
+    const start = e[axis];
     const startRatio = this.splitRatio;
-    const rect = container.getBoundingClientRect();
-    // rect.height 在 jsdom 中恒为 0，必须有兜底，否则 ratio 恒为 0
-    const inHeight = container.querySelector('.pane--in')?.getBoundingClientRect().height ?? 0;
-    const outHeight = container.querySelector('.pane--out')?.getBoundingClientRect().height ?? 0;
-    const span = inHeight + outHeight || rect.height || container.clientHeight || 0;
-    let last = startRatio;
+    const span = Array.from(container.querySelectorAll('.pane'))
+      .reduce((n, pane) => n + pane.getBoundingClientRect()[size], 0) || container.getBoundingClientRect()[size];
     const move = (ev: PointerEvent) => {
-      const dy = ev.clientY - startY;
-      last = span > 0 ? Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, startRatio + dy / span)) : startRatio;
+      const last = span > 0 ? startRatio + (ev[axis] - start) / span : startRatio;
       this.applySplit(last);
     };
     const up = () => {
@@ -2694,11 +2555,12 @@ export class AppController {
     splitter.addEventListener('keydown', (e) => {
       const cur = this.splitRatio;
       let next: number | null = null;
+      const wide = this.dom.root?.classList.contains('is-wide');
       switch (e.key) {
-        case 'ArrowUp':
+        case wide ? 'ArrowLeft' : 'ArrowUp':
           next = cur - SPLIT_STEP;
           break;
-        case 'ArrowDown':
+        case wide ? 'ArrowRight' : 'ArrowDown':
           next = cur + SPLIT_STEP;
           break;
         case 'Home':
@@ -2719,17 +2581,19 @@ export class AppController {
   /** 供放大页与外部驱动（自动化测试）写入输入内容 */
   setInput(text: string): void {
     if (!text.trim()) { this.panel.clear(); this.setLocked(null); }
-    this.in.setDoc(text); // onChange → schedule()（其中已跑一次闸门）
-    // v1.5.1 / N01：四条非 onChange 路径（空态示例 / 片段 / 拖文件 / 放大页交接）
-    // 都汇聚到这里，必须显式再过一次闸门。不能只依赖 schedule 的副作用 ——
-    // setDoc 遇到相同文本会早退，根本不触发 onChange。
-    if (this.guardOversize(text)) return;
-    this.autoRunSeq++;
-    this.run(text);
+    if (this.input !== text) {
+      this.strippedPrefix = '';
+      this.inputVersion++;
+    }
+    this.suppressInput = true;
+    try { this.in.setDoc(text); } finally { this.suppressInput = false; }
+    // CodeMirror 内部按 LF 索引，未编辑时保留传入的原文供转义处理。
+    this.originalText = text;
+    this.requestAutoRun();
   }
 
   get input(): string {
-    return this.in.getDoc();
+    return this.originalText ?? this.in.getDoc();
   }
 
   /**
@@ -2739,40 +2603,24 @@ export class AppController {
   snapshotState(): InheritedState {
     const workspaces: Record<string, WorkspaceState> = {};
     for (const [id, w] of Object.entries(this.workspaces)) {
-      workspaces[id] = {
-        input: w.input,
-        source: w.locked ?? undefined,
-        locked: w.locked !== null,
-        overrides: [...w.overrides],
-        strippedPrefix: w.strippedPrefix,
-      };
+      if (id === this.tab) continue;
+      workspaces[id] = { input: w.input, source: w.locked ?? undefined, locked: !!w.locked, strippedPrefix: w.strippedPrefix };
     }
-    // 当前 tab 的工作区只在切走时才入库，这里必须现场补最新文本。
     workspaces[this.tab] = {
-      input: this.in.getDoc(),
-      source: this.locked ?? this.state?.source ?? undefined,
-      locked: this.locked !== null,
-      overrides: [...this.panel.overrides().entries()],
-      strippedPrefix: this.strippedPrefix,
+      input: this.input, source: this.locked ?? undefined, locked: !!this.locked, strippedPrefix: this.strippedPrefix,
     };
     return {
-      workspaces,
-      strippedPrefix: this.strippedPrefix,
-      source: this.locked ?? this.state?.source ?? undefined,
-      locked: this.locked !== null,
-      compact: this.compact,
-      overrides: [...this.panel.overrides().entries()],
-      tab: this.tab,
-      target: this.target,
-      strict: this.strict,
-      escapeStyle: this.escapeStyle,
-      escapeDir: this.escapeDir,
-      wrapQuotes: this.wrapQuotes,
+      workspaces, tab: this.tab, target: this.target, strict: this.strict, compact: this.compact,
+      minify: this.minify, wideLayout: this.wideLayout, escapeStyle: this.escapeStyle, escapeDir: this.escapeDir,
+      wrapQuotes: this.wrapQuotes, stripQuotes: this.stripQuotes, strictJson: this.strictJson,
     };
   }
 
+  /** 可交付的当前结果，失效时为空。 */
   get output(): string {
-    return this.tab === 'escape' ? this.escapeOutput : (this.state?.output ?? '');
+    if (this.tab === 'escape') return this.escapeOutput;
+    if (!this.state || this.state.status === 'error' || this.state.status === 'timeout') return '';
+    return this.state.output;
   }
 
   /** 当前 tab（FR-L1） */

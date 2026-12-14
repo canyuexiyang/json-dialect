@@ -5,7 +5,7 @@
  * 类型覆盖的交互路径、性能三档降级、放大页状态继承、复制/下载来源。
  */
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import '../setup/cm6-jsdom.js';
 import { AppController, type DomRefs, type InheritedState } from '../../src/ui/controller.js';
 import { fileNameFor, downloadLabel } from '../../src/ui/download.js';
@@ -93,10 +93,11 @@ describe('M3-1 类型下拉与覆盖（FR-C6~C11）', () => {
     const { ctrl, dom } = await make();
     ctrl.setInput('{name=张三, age=18}');
     const sel = dom.typePanel.querySelector('.typedrop') as HTMLSelectElement;
-    // 面板顺序与 values 一致，找到 path 为 /age 的那一行
+    // 面板顺序与 values 一致，找到路径为 $.age 的那一行
     const rows = Array.from(dom.typePanel.querySelectorAll('.typepanel__row')) as HTMLElement[];
-    const ageRow = rows.find((r) => r.querySelector('.typepanel__path')?.textContent === '/age');
+    const ageRow = rows.find((r) => r.querySelector('.typepanel__path')?.textContent === '$.age');
     expect(ageRow).toBeTruthy();
+    expect(ageRow?.dataset.path).toBe('/age');
     const ageSel = ageRow!.querySelector('.typedrop') as HTMLSelectElement;
     ageSel.value = 'string';
     ageSel.dispatchEvent(new Event('change'));
@@ -108,7 +109,7 @@ describe('M3-1 类型下拉与覆盖（FR-C6~C11）', () => {
     const { ctrl, dom } = await make();
     ctrl.setInput('{age=18}');
     const rows1 = Array.from(dom.typePanel.querySelectorAll('.typepanel__row')) as HTMLElement[];
-    const ageRow = rows1.find((r) => r.querySelector('.typepanel__path')?.textContent === '/age')!;
+    const ageRow = rows1.find((r) => r.querySelector('.typepanel__path')?.textContent === '$.age')!;
     const ageSel = ageRow.querySelector('.typedrop') as HTMLSelectElement;
     ageSel.value = 'string';
     ageSel.dispatchEvent(new Event('change'));
@@ -122,7 +123,7 @@ describe('M3-1 类型下拉与覆盖（FR-C6~C11）', () => {
     const { ctrl, dom } = await make();
     ctrl.setInput('{age=18}');
     const ageRow = Array.from(dom.typePanel.querySelectorAll('.typepanel__row')).find(
-      (r) => (r as HTMLElement).querySelector('.typepanel__path')?.textContent === '/age',
+      (r) => (r as HTMLElement).querySelector('.typepanel__path')?.textContent === '$.age',
     ) as HTMLElement;
     const ageSel = ageRow.querySelector('.typedrop') as HTMLSelectElement;
     ageSel.value = 'string';

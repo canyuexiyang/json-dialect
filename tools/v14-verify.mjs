@@ -1,10 +1,7 @@
 /**
- * v1.4 真机验收脚本（puppeteer-core 22.x）
- *
- * 环境限制（项目记忆已验证，别再试）：
- *  - --load-extension 不可行；chrome-extension:// 伪造 origin 会 ERR_BLOCKED_BY_CLIENT
- *  - 正解：python3 -m http.server 托管 dist + evaluateOnNewDocument 注入 window.chrome
- *
+ * 浏览器页面验收（puppeteer-core 22.x）。沿用原文件名，避免打断既有脚本。
+ * 以本地 HTTP 服务托管 dist，替代 chrome.*。原生 MV3 交接另测。
+ * JSON_DIALECT_TEST_CLIPBOARD=memory 时使用隔离剪贴板，仅验证传递的字符串。
  * 覆盖：AC-89/90/92/93/94/95/96/97/98/99/101 + AC-37 零网络回归 + AC-102 观感
  * 覆盖不了：AC-81/82（依赖真实扩展上下文与 service worker）
  *
@@ -13,7 +10,7 @@
  *  ① D2：CM6 部件（行号槽 / 活动行）令牌是否落地（getComputedStyle）
  *  ② D7：resize 后路径条中段省略是否仍无溢出
  *  ③ D10：类型面板里的自绘下拉浮层是否被滚动容器裁切
- *  另有 K1：Ctrl+F 不再被 CM6 拦截（白名单扩展后应无 .cm-panels）
+ *  另测 Ctrl+F 打开编辑器搜索、宽屏调整、文件读入、结构查询、批处理与双输入对比。
  *
  * v1.5.1：新增真实键盘回归（jsdom 测不出） —— N04 Tab 焦点链、N02 macOS
  * Option 特殊字符按 e.code 切 tab、N05 非空输入下 Esc 二次确认才关面板。
@@ -35,7 +32,15 @@ const WIDTHS = [320, 360, 500];
 const DOC = '{"data":{"list":[{"userName":"Alice","amount":120},{"userName":"Bob","amount":200}]},"ok":true}';
 const DEEP = '{"aVeryLongParentName":{"anotherLongLevelName":{"thirdLevelName":{"fourthLevelName":{"targetFieldName":1}}}}}';
 
-const makeChromeStub = () => {
+const isolatedClipboard = process.env.JSON_DIALECT_TEST_CLIPBOARD === 'memory';
+const makeChromeStub = (memoryClipboard) => {
+  if (memoryClipboard) {
+    let clipboard = '';
+    Object.defineProperty(navigator, 'clipboard', { value: {
+      writeText: async text => { clipboard = text; },
+      readText: async () => clipboard,
+    } });
+  }
   const store = {};
   window.chrome = {
     runtime: {
@@ -136,14 +141,10 @@ async function readPath(page) {
 async function fill(page, text) {
   // 直接聚焦而非坐标点击：空态示例层覆盖在编辑器上方，点中心可能被示例按钮接走
   await page.focus('#editorIn .cm-content');
-  await page.evaluate(() => {
-    const view = document.querySelector('#editorIn .cm-content')?.closest('.cm-editor');
-    view?.dispatchEvent(new Event('noop'));
-  });
-  // 用键盘全选不可靠（项目记忆），改用 CodeMirror 的 DOM 选区 + 输入覆盖
-  await page.keyboard.down('Meta');
+  const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+  await page.keyboard.down(mod);
   await page.keyboard.press('a');
-  await page.keyboard.up('Meta');
+  await page.keyboard.up(mod);
   await page.keyboard.type(text);
   await sleep(420);
 }
@@ -156,7 +157,7 @@ const browser = await puppeteer.launch({
 });
 
 try {
-  await browser.defaultBrowserContext().overridePermissions(BASE, ['clipboard-read', 'clipboard-write']);
+  if (!isolatedClipboard) await browser.defaultBrowserContext().overridePermissions(BASE, ['clipboard-read', 'clipboard-write']);
 } catch (e) {
   errors.push('overridePermissions: ' + e.message);
 }
@@ -175,7 +176,7 @@ for (const width of WIDTHS) {
   });
 
   await page.evaluateOnNewDocument(`window.__V14_BASE__ = ${JSON.stringify(BASE)};`);
-  await page.evaluateOnNewDocument(makeChromeStub);
+  await page.evaluateOnNewDocument(makeChromeStub, isolatedClipboard);
   await page.goto(`${BASE}/panel.html`, { waitUntil: 'networkidle0' });
   await page.waitForSelector('.cm-editor', { timeout: 8000 });
 
@@ -284,7 +285,7 @@ for (const width of WIDTHS) {
     errors.push(`[${width}] clipboard.readText 不可用: ${e.message}`);
   }
   check(`AC-95/${width}px 复制按钮 → 按钮反馈`, btnText === '已复制', btnText);
-  check(`AC-95/${width}px 剪贴板内容 = 路径纯串`, clip === '' || clip === '$.data.list[0].amount', clip);
+  check(`AC-95/${width}px 剪贴板内容 = 路径纯串`, clip === '$.data.list[0].amount', clip);
 
   // ── 双击路径文本复制（AC-96） ──
   await page.evaluate(() => { window.__CLIP_RESET__ = 1; });
@@ -293,7 +294,7 @@ for (const width of WIDTHS) {
   await sleep(220);
   let clip2 = '';
   try { clip2 = await page.evaluate(() => navigator.clipboard.readText()); } catch { /* ignore */ }
-  check(`AC-96/${width}px 双击路径文本 → 复制`, clip2 === '' || clip2 === '$.data.list[0].amount', clip2);
+  check(`AC-96/${width}px 双击路径文本 → 复制`, clip2 === '$.data.list[0].amount', clip2);
 
   // ── 输出区口径一致（AC-101） ──
   await clickToken(page, '#editorOut', 'userName');
@@ -376,6 +377,7 @@ for (const width of WIDTHS) {
     await sleep(350);
     const triggers = await page.$$eval('.typepanel .sel__trigger', (els) => els.length);
     if (triggers > 0) {
+      if (await page.$('.typepanel.is-collapsed')) await page.click('.typepanel__head');
       await page.click('.typepanel .sel__trigger');
       await sleep(160);
       const menu = await page.evaluate(() => {
@@ -618,7 +620,7 @@ for (const width of WIDTHS) {
     );
 
     // ── v1.10 / FR-Y1/Y3/Y8：路径条导航按钮启用 + 三档不溢出 ──
-    await fill(page, '{"a":{"b":[{"c":1}]}}');
+    await fill(page, '{"a":{"b":[{"c":1},{"c":2}]}}');
     await sleep(350);
     await clickToken(page, '#editorIn', 'c');
     const navProbe = await page.evaluate(() => {
@@ -759,6 +761,7 @@ for (const width of WIDTHS) {
     const many = '{' + Array.from({ length: 64 }, (_, i) => `"k${i}":${i}`).join(',') + '}';
     await fill(page, many);
     await sleep(480);
+    if (await page.$('.typepanel.is-collapsed')) await page.click('.typepanel__head');
     const degraded = await page.evaluate(() => {
       const panel = document.getElementById('typePanel');
       if (!panel || panel.hidden) return { visible: false };
@@ -768,14 +771,15 @@ for (const width of WIDTHS) {
         head: panel.querySelector('.typepanel__head')?.textContent ?? '',
         hasSearch: !!panel.querySelector('.typepanel__search'),
         hasPager: !!panel.querySelector('.typepanel__page'),
-        note: panel.querySelector('.typepanel__note')?.textContent ?? '',
+        first: panel.querySelector('.typepanel__path')?.textContent ?? '',
+        visibleSearch: panel.querySelector('.typepanel__search')?.offsetWidth > 0,
       };
     });
     check('N08/360px 64 个值降到 ≤20 行且给出搜索 + 分页',
-      degraded.visible && degraded.rows <= 20 && degraded.hasSearch && degraded.hasPager &&
+      degraded.visible && degraded.rows === 20 && degraded.visibleSearch && degraded.hasSearch && degraded.hasPager &&
         degraded.head.includes('降级'), degraded);
-    check('N08/360px 面板明示内部路径口径（N18）',
-      degraded.note.includes('内部编号') && degraded.note.includes('$.'), degraded);
+    check('N08/360px 面板使用 JSONPath',
+      degraded.first === '$.k0', degraded);
     await page.screenshot({ path: `${OUT}/v16-360-typepanel-degraded.png` });
   }
 
@@ -887,9 +891,11 @@ for (const width of WIDTHS) {
   await sleep(120);
 
   // ── v1.11 / FR-Z2：对比浮层差异导航 + 统一视图 ──
+  await fill(page, '{"a":1,"b":2}');
+  await page.waitForFunction(() => !document.getElementById('btnCompare').disabled, {timeout: 2500});
+  await page.click('#moreActions');
+  await page.click('#btnCompare');
   const cmpProbe = await page.evaluate(() => {
-    const btn = document.getElementById('btnCompare');
-    btn?.click();
     const ov = document.getElementById('compareOverlay');
     if (!ov) return { opened: false };
     const tools = ov.querySelectorAll('.cmp__tools button');
@@ -898,6 +904,10 @@ for (const width of WIDTHS) {
     const before = !!ov.querySelector('.cmp__col--unified');
     viewBtn?.click();
     const after = !!document.getElementById('compareOverlay')?.querySelector('.cmp__col--unified');
+    const columns = ov.querySelectorAll('.cmp__col').length;
+    const viewSwitched = before !== after && columns === (after ? 1 : 2);
+    viewBtn?.click();
+    const restored = !!ov.querySelector('.cmp__col--unified') === before;
     // 关闭
     document.querySelector('#compareOverlay button[aria-label="关闭"]')?.click();
     return {
@@ -905,13 +915,22 @@ for (const width of WIDTHS) {
       tools: tools.length,
       count,
       hasCount: /处差异|无差异/.test(count),
-      viewSwitched: !before && after,
+      viewSwitched: viewSwitched && restored,
       closed: !document.getElementById('compareOverlay'),
     };
   });
+  for (const method of ['escape', 'backdrop']) {
+    await page.click('#moreActions');
+    await page.click('#btnCompare');
+    await page.waitForSelector('#compareOverlay');
+    if (method === 'escape') await page.keyboard.press('Escape');
+    else await page.mouse.click(2, 2);
+    cmpProbe[method] = await page.evaluate(() =>
+      !document.getElementById('compareOverlay') && !document.getElementById('statusMsg').textContent.includes('再按一次 Esc'));
+  }
   check(
     `${width}px v1.11/FR-Z2 对比差异导航/计数/统一视图切换/三退路`,
-    cmpProbe.opened && cmpProbe.tools >= 3 && cmpProbe.hasCount && cmpProbe.viewSwitched && cmpProbe.closed,
+    cmpProbe.opened && cmpProbe.tools >= 3 && cmpProbe.hasCount && cmpProbe.viewSwitched && cmpProbe.closed && cmpProbe.escape && cmpProbe.backdrop,
     cmpProbe,
   );
 
@@ -925,7 +944,7 @@ for (const width of WIDTHS) {
   await dark.setViewport({ width: 360, height: 900, deviceScaleFactor: 2 });
   await dark.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
   await dark.evaluateOnNewDocument(`window.__V14_BASE__ = ${JSON.stringify(BASE)};`);
-  await dark.evaluateOnNewDocument(makeChromeStub);
+  await dark.evaluateOnNewDocument(makeChromeStub, isolatedClipboard);
   dark.on('pageerror', (e) => errors.push(`[dark] pageerror: ${e.message}`));
   dark.on('console', (m) => { if (m.type() === 'error') errors.push(`[dark] console: ${m.text()}`); });
   await dark.goto(`${BASE}/panel.html`, { waitUntil: 'networkidle0' });
@@ -974,6 +993,127 @@ for (const width of WIDTHS) {
 
   await dark.screenshot({ path: `${OUT}/v16-360-dark.png` });
   await dark.close();
+}
+
+// 独立页用真实文件选择、编辑器输入和布局测量覆盖工作区、查询、批处理和结构对比。
+{
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4000);
+  await page.setViewport({ width: 1280, height: 760 });
+  await page.evaluateOnNewDocument(makeChromeStub, isolatedClipboard);
+  const external = [];
+  let workers = 0;
+  page.on('pageerror', e => errors.push('[app] ' + e.message));
+  page.on('console', m => { if (m.type() === 'error') errors.push('[app] ' + m.text()); });
+  page.on('workercreated', worker => { if (worker.url().includes('/batch.worker-')) workers++; });
+  page.on('request', req => {
+    if (/^https?:/.test(req.url()) && new URL(req.url()).origin !== new URL(BASE).origin) external.push(req.url());
+  });
+  await page.goto(BASE + '/app.html', { waitUntil: 'networkidle0' });
+  const chooser = page.waitForFileChooser();
+  await page.click('#btnOpenFile');
+  await (await chooser).accept([path.resolve('samples/golden/json_precise_same.in.txt')]);
+  await page.waitForFunction(() => !document.getElementById('btnCopy').disabled);
+  const loaded = await page.$eval('#editorOut .cm-content', node => node.textContent);
+  check('文件实际读入，保留大整数、重复字段与小数位',
+    loaded.includes('9223372036854775807') && loaded.includes('1.2300') &&
+    loaded.includes('beta') && loaded.includes('stable'), loaded);
+
+  await page.click('#btnWide');
+  const panes = () => page.$$eval('.pane', nodes => nodes.map(el => {
+    const { x, y, width } = el.getBoundingClientRect();
+    return { x, y, width };
+  }));
+  const before = await panes();
+  const split = await (await page.$('#splitter')).boundingBox();
+  await page.mouse.move(split.x + 2, split.y + 22);
+  await page.mouse.down();
+  await page.mouse.move(split.x + 130, split.y + 22, { steps: 5 });
+  await page.mouse.up();
+  const after = await panes();
+  await page.focus('#splitter');
+  await page.keyboard.press('ArrowLeft');
+  const adjusted = await panes();
+  check('宽屏左右分栏可横拖及按方向键调整',
+    before.length === 2 && before[0].y === before[1].y && before[0].x + before[0].width <= before[1].x &&
+    after[0].width > before[0].width + 80 && adjusted[0].width < after[0].width - 45,
+    { before, after, adjusted });
+
+  const replaceInput = async text => {
+    await page.focus('#editorIn .cm-content');
+    const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+    await page.keyboard.down(mod);
+    await page.keyboard.press('a');
+    await page.keyboard.up(mod);
+    await page.keyboard.sendCharacter(text);
+  };
+  await replaceInput('{"id":1,"tags":[1,2]}');
+  await page.waitForFunction(() => document.querySelector('#editorOut .cm-content').textContent.includes('"tags"'));
+  await page.click('#btnExplorer');
+  await page.type('#structure-query', '$.tags[*]');
+  await page.keyboard.press('Enter');
+  const options = '[aria-label="JSONPath 匹配项"] [role="option"]';
+  await page.waitForSelector(options);
+  const rows = await page.$$eval(options, nodes => nodes.map(n => n.textContent));
+  check('JSONPath 查询定位两个不同数组成员', rows.length === 2 && rows[0].includes('[0]') && rows[1].includes('[1]'), rows);
+  await page.keyboard.press('Escape');
+
+  await page.click('#moreActions');
+  await page.click('#btnIndependent');
+  const right = (await page.$$('.cmp__inputs textarea'))[1];
+  await right.focus();
+  await right.evaluate(node => node.select());
+  await page.keyboard.sendCharacter('{"id":"1","tags":[1],"ok":true}');
+  await page.click('.cmp__actions .btn');
+  const summary = await page.$eval('.cmp__summary', node => node.textContent);
+  await right.type(' ');
+  const invalidated = await page.$eval('.cmp__tools--export', node => node.hidden);
+  check('结构对比分类计数准确，编辑后旧报告不可导出',
+    /新增 1/.test(summary) && /删除 1/.test(summary) && /修改 0/.test(summary) && /类型变化 1/.test(summary) && invalidated,
+    { summary, invalidated });
+  await page.keyboard.press('Escape');
+
+  await replaceInput('{"n":1}\n{"n":}\n{"n":3}');
+  await page.click('#btnBatch');
+  await page.click('[data-start]');
+  await page.waitForSelector('[data-summary]', { visible: true });
+  const totals = await page.$eval('[data-summary]', el => el.textContent);
+  const disabled = await page.$eval('[data-download]', el => el.disabled);
+  await page.click('[data-partial]');
+  const enabled = await page.$eval('[data-download]', el => !el.disabled);
+  check('本地 Worker 逐行统计，部分失败需确认才能导出',
+    workers === 1 && totals.includes('成功 2 · 失败 1') && disabled && enabled,
+    { workers, totals, disabled, enabled });
+  await page.click('.batch-records tbody tr:nth-child(2) summary');
+  const locate = '.batch-records details[open] button';
+  await page.waitForSelector(locate);
+  await page.click(locate);
+  await page.waitForFunction(() => document.activeElement.closest('#editorIn') && window.getSelection().toString());
+  const selection = await page.evaluate(() => window.getSelection().toString());
+  check('从失败记录定位并选中原文', selection === '{"n":}', selection);
+  await page.click('#btnClear');
+  await replaceInput('{"recovered":true}');
+  await page.waitForFunction(() => document.querySelector('#editorOut .cm-content').textContent.includes('recovered'));
+  const recovered = await page.$eval('#editorOut .cm-content', el => el.textContent);
+  check('清空多行报错文档后继续输入，旧行标记不会破坏编辑器',
+    JSON.parse(recovered).recovered === true, recovered);
+  await page.setViewport({ width: 320, height: 700 });
+  await page.goto(BASE + '/panel.html');
+  await page.waitForSelector('#widthHintClose');
+  await page.click('#widthHintClose');
+  await page.click('[data-example="json"]');
+  await page.click('#moreActions');
+  await sleep(180);
+  const hit = await page.evaluate(() => {
+    const menu = document.getElementById('moreMenu');
+    const bounds = menu.getBoundingClientRect();
+    const y = document.getElementById('splitter').getBoundingClientRect().y + 2;
+    const target = document.elementFromPoint(bounds.x + bounds.width / 2, y);
+    return { overlaps: y > bounds.top && y < bounds.bottom, inMenu: menu.contains(target) };
+  });
+  check('320px 菜单与分隔条重叠处点击仍落在菜单内', hit.overlaps && hit.inMenu, hit);
+  check('独立页及本地 Worker 无外部请求', external.length === 0, external);
+  await page.close();
 }
 
 await browser.close();

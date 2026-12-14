@@ -85,7 +85,7 @@ export function base64Decode(text: string): string {
   }
   const bytes = base64DecodeBytes(s);
   try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
     throw new Error('Base64 解码结果不是合法的 UTF-8 字节序列');
   }
@@ -153,7 +153,10 @@ function urlDecode(s: string): string {
   try {
     return decodeURIComponent(s);
   } catch {
-    throw new Error('不是合法的 URL 百分号编码（% 后须跟两位十六进制）');
+    if (/%(?![0-9a-f]{2})/i.test(s)) {
+      throw new Error('不是合法的 URL 百分号编码（% 后须跟两位十六进制）');
+    }
+    throw new Error('URL 百分号解码结果不是合法的 UTF-8 字节序列');
   }
 }
 
@@ -197,9 +200,13 @@ export interface EscapeOptions {
   /**
    * v1.5 / D3：encode 时给结果包裹一对双引号，产出可直接贴进代码的
    * 完整字符串常量 —— 与转换 tab 的「Java 转义字符串」输出（带外壳）语义对齐。
-   * decode 方向不需要它：剥壳由 FR-I6 自动完成。
+   * decode 方向通过 stripQuotes 配置剥壳。
    */
   wrapQuotes?: boolean;
+  /** false 时将首尾引号按原始文本处理。默认自动剥离配对引号。 */
+  stripQuotes?: boolean;
+  /** JSON / Java 字符串去除转义时，可按 JSON 字符串语法校验。 */
+  strictJson?: boolean;
 }
 
 // ── 外层引号剥离（FR-I6） ──────────────────────────────────────────────
@@ -213,15 +220,15 @@ export interface EscapeOptions {
 function isWrappedByQuotes(text: string, quote: string): boolean {
   if (text.length < 2) return false;
   if (!text.startsWith(quote) || !text.endsWith(quote)) return false;
-  for (let i = 1; i < text.length - 1; i++) {
+  for (let i = 1; i < text.length; i++) {
     const ch = text[i];
     if (ch === '\\') {
       i++; // 跳过被转义的字符
       continue;
     }
-    if (ch === quote) return false; // 中间出现未转义的同种引号 → 不是外层包裹
+    if (ch === quote) return i === text.length - 1;
   }
-  return true;
+  return false;
 }
 
 /**
@@ -265,15 +272,27 @@ export function escapeText(
   try {
     // FR-I6：仅「去除转义」时脱掉常量外壳（复制自代码的字符串自带外层引号）
     let working = text;
-    if (dir === 'decode') {
+    const strictJson = dir === 'decode' && opts.strictJson && (style === 'json' || style === 'java');
+    if (dir === 'decode' && opts.stripQuotes !== false) {
       const s = stripOuterQuotes(text, style);
       if (s.stripped) {
-        working = s.text;
-        stripped = true;
-        note = '已自动去除外层引号';
+        if (!strictJson || text.trim().startsWith('"')) {
+          working = s.text;
+          stripped = true;
+          note = '已自动去除外层引号';
+        }
       }
     }
-    let output = applyEscape(working, style, dir);
+    let output: string;
+    if (strictJson) {
+      try {
+        output = JSON.parse('"' + working + '"') as string;
+      } catch {
+        throw new Error('字符串不符合 JSON 转义语法');
+      }
+    } else {
+      output = applyEscape(working, style, dir);
+    }
     // v1.5 / D3：encode + wrapQuotes → 带外壳的完整字符串常量
     if (dir === 'encode' && opts.wrapQuotes) {
       output = '"' + output + '"';

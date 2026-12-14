@@ -10,10 +10,10 @@
 
 import type { JVal, ObjEntry, Span } from '../ir.js';
 import { keyToString, makePath } from '../ir.js';
-import { normalizeNumber, decodeStringBody } from '../escape.js';
+import { normalizeNumber, decodeStringBody, encodeJsonContent, UnrepresentablePythonString } from '../escape.js';
 import type { Mark, Token } from '../lexer.js';
 import type { SourceFormat } from '../types.js';
-import { Deadline, ParseError, errAt } from '../errors.js';
+import { ParseError, TimeoutError, errAt, type Deadline } from '../errors.js';
 
 export interface ParseOptions {
   strict: boolean;
@@ -75,6 +75,13 @@ const NULL_WORDS = new Set(['null', 'Null', 'NULL', 'none', 'None', 'NONE', 'nil
 const NAN_WORDS = new Set(['nan', 'NaN', 'NAN', 'inf', 'Inf', 'INF', 'Infinity', 'infinity', 'INFINITY']);
 /** 带符号的非 JSON 数值：-inf / +nan 等（FR-A15） */
 const SIGNED_NAN = /^[+-](nan|inf|infinity)$/i;
+const JSON_NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+const PYTHON_NUMBER = /^[+-]?(?:\d(?:_?\d)*(?:\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:[eE][+-]?\d(?:_?\d)*)?$/;
+
+function hashableKey(node: JVal): boolean {
+  if (node.k === 'obj') return false;
+  return node.k !== 'arr' || (node.tuple === true && node.items.every(hashableKey));
+}
 
 function mk(
   type: Mark['type'],
@@ -109,12 +116,25 @@ export function parseValue(
   const isPy = opts.fmt === 'python';
 
   const die = (kind: ParseError['kind'], t?: Token, detail?: string): never => {
-    throw errAt(kind, t ?? c.peek(-1), detail);
+    if (t) throw errAt(kind, t, detail);
+    const last = toks.at(-1);
+    const start = last?.start ?? 0;
+    const text = opts.rawText ?? last?.raw ?? '';
+    const end = opts.rawText?.length ?? last?.end ?? 0;
+    let line = last?.line ?? 1;
+    let col = last?.col ?? 0;
+    for (let i = opts.rawText === undefined ? 0 : start; i < text.length; i++) {
+      opts.deadline?.check();
+      if (text[i] === '\n') {
+        line++;
+        col = 0;
+      } else col++;
+    }
+    throw new ParseError(kind, line, col, detail, { start: end, end, line, col });
   };
   /** 断言守卫：`if (!t) die(...)` 之后 TS 仍认为 t 可能为 undefined，需显式收窄 */
   const need = (t: Token | undefined, kind: ParseError['kind'], detail?: string): Token => {
-    if (!t) throw errAt(kind, undefined, detail);
-    return t;
+    return t ?? die(kind, undefined, detail);
   };
 
   function collect(node: JVal, path: string): void {
@@ -122,7 +142,7 @@ export function parseValue(
     if (node.k === 'obj') {
       const counts = new Map<string, number>();
       node.entries.forEach((e) => {
-        const key = keyToString(e.key);
+        const key = keyToString(e.key, opts.deadline);
         const occurrence = counts.get(key) ?? 0;
         counts.set(key, occurrence + 1);
         collect(e.val, makePath(path, key, occurrence));
@@ -167,23 +187,32 @@ export function parseValue(
     if (t.marks.length) marks.push(...t.marks);
     try {
       if (strict && !isPy) return JSON.parse(t.raw) as string;
-      return decodeStringBody(t.body ?? t.raw.slice(t.triple ? 3 : 1, t.closed === false ? undefined : t.triple ? -3 : -1), isPy ? 'python' : 'json', strict, opts.deadline);
+      const body = t.body ?? t.raw.slice(t.triple ? 3 : 1, t.closed === false ? undefined : t.triple ? -3 : -1);
+      return decodeStringBody(body, isPy ? 'python' : 'json', strict, opts.deadline, {
+        preservePythonCodePoints: isPy,
+        onInvalidEscape: isPy ? undefined : (before, value) => {
+          marks.push(mk('escape_normalized', t, before, encodeJsonContent(value, opts.deadline)));
+        },
+      });
     } catch (e) {
-      if (e instanceof Error && e.name === 'TimeoutError') throw e;
-      return die('bad_value', t, '字符串转义无效');
+      if (e instanceof TimeoutError) throw e;
+      if (e instanceof UnrepresentablePythonString) return die('unsupported_value', t, e.message);
+      return die('bad_value', t, e instanceof Error && e.message.includes('Unicode 名称') ? e.message : '字符串转义无效');
     }
   }
 
   function numberValue(t: Token): string {
     const raw = t.numRaw ?? t.raw;
-    if (strict && !isPy && !/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(raw)) {
+    if (strict && !isPy && !JSON_NUMBER.test(raw)) {
       return die('bad_value', t, 'JSON 数字格式无效');
     }
-    if (strict && isPy && /^[+-]?0+[1-9]\d*$/.test(raw)) {
+    if (isPy && !PYTHON_NUMBER.test(raw)) return die('bad_value', t, 'Python 数字格式无效');
+    const digits = isPy ? raw.replace(/_/g, '') : raw;
+    if (strict && isPy && /^[+-]?0+[1-9]\d*$/.test(digits)) {
       return die('bad_value', t, 'Python 整数不能有前导零');
     }
     try {
-      const normalized = normalizeNumber(raw);
+      const normalized = normalizeNumber(digits);
       // v1.6 / N10：严格档也必须「修正可见」——原先只在 !strict 记 mark，
       // 导致 Python 严格档把 .5 静默改成 0.5 却报告 status=ok / fixes=0。
       if (normalized !== raw) marks.push(mk('number_normalized', t, raw, normalized));
@@ -243,17 +272,12 @@ export function parseValue(
             c.next();
             if (strict && !isPy) die('bad_value', keyTok, 'JSON 键必须是字符串');
             key = { k: 'num', raw: numberValue(keyTok), span: spanFrom(keyTok, keyTok) };
-            marks.push(mk('nonstring_key', keyTok, keyTok.raw, `"${keyTok.raw}"`));
           } else {
             const w = keyTok.raw;
-            // True/False/None 作键：按 Python 语义保留为 bool/null 节点（严格档也放行，
-            // 不记修正 —— 它是合法 Python 字面量，不是「被修好的错误」）；
-            // 宽松档下记一条 nonstring_key，提示目标 JSON 会把键转成字符串。
-            // 其余裸键在严格档直接报错，宽松档按 FR-A16 转字符串键并记修正。
+            // True/False/None 是合法 Python 键，字符串化由实际目标决定。
             if (isPy && (w === 'True' || w === 'False' || w === 'None')) {
               c.next();
               key = w === 'None' ? { k: 'null', span: spanFrom(keyTok, keyTok) } : { k: 'bool', value: w === 'True', span: spanFrom(keyTok, keyTok) };
-              if (!strict) marks.push(mk('nonstring_key', keyTok, w, `"${w}"`));
             } else {
               if (strict) die('unexpected_token', keyTok, '键名缺少引号');
               c.next();
@@ -265,9 +289,8 @@ export function parseValue(
           }
         } else if (keyTok.type === 'punct' && keyTok.raw === '(') {
           if (strict && !isPy) die('bad_value', keyTok, 'JSON 键必须是字符串');
-          const openP = keyTok;
           key = parseNode(depth + 1);
-          marks.push(mk('nonstring_key', openP, keyToString(key), `"${keyToString(key)}"`));
+          if (!hashableKey(key)) die('bad_value', keyTok, 'Python 字典键包含不可哈希的值');
         } else {
           return die('unexpected_token', keyTok, '键名位置无效');
         }
@@ -295,7 +318,7 @@ export function parseValue(
           const afterComma = c.peek();
           if (afterComma?.type === 'punct' && afterComma.raw === '}') {
             if (strict && !isPy) die('unexpected_token', nx, '多余逗号');
-            marks.push(mk('trailing_comma', nx, ',', ''));
+            marks.push(mk(isPy ? 'optional_comma' : 'trailing_comma', nx, ',', ''));
             c.next();
             closed = true;
             break;
@@ -308,7 +331,7 @@ export function parseValue(
           break;
         }
         if (nx === undefined) {
-          if (strict) die('missing_bracket', open, '缺少右花括号');
+          if (strict) die('missing_bracket', undefined, '缺少右花括号');
           marks.push(mk('bracket_closed', c.peek(-1), '', '}'));
           closed = true;
           break;
@@ -321,7 +344,7 @@ export function parseValue(
         die('unexpected_token', nx, '缺少逗号');
       }
       if (!closed) {
-        if (strict) die('missing_bracket', open, '缺少右花括号');
+        if (strict) die('missing_bracket', undefined, '缺少右花括号');
         marks.push(mk('bracket_closed', c.peek(-1), '', '}'));
       }
       return { k: 'obj', entries, span: spanFrom(open, c.peek(-1)) };
@@ -366,7 +389,9 @@ export function parseValue(
           const afterComma = c.peek();
           if (afterComma?.type === 'punct' && afterComma.raw === closeCh) {
             if (strict && !isPy) die('unexpected_token', nx, '多余逗号');
-            marks.push(mk('trailing_comma', nx, ',', ''));
+            if (openCh !== '(' || items.length !== 1) {
+              marks.push(mk(isPy ? 'optional_comma' : 'trailing_comma', nx, ',', ''));
+            }
             c.next();
             closed = true;
             break;
@@ -379,7 +404,7 @@ export function parseValue(
           break;
         }
         if (nx === undefined) {
-          if (strict) die('missing_bracket', open, `缺少${closeCh === ']' ? '右方括号' : '右括号'}`);
+          if (strict) die('missing_bracket', undefined, `缺少${closeCh === ']' ? '右方括号' : '右括号'}`);
           marks.push(mk('bracket_closed', c.peek(-1), '', closeCh));
           closed = true;
           break;
@@ -391,12 +416,12 @@ export function parseValue(
         die('unexpected_token', nx, '缺少逗号');
       }
       if (!closed) {
-        if (strict) die('missing_bracket', open, `缺少${closeCh === ']' ? '右方括号' : '右括号'}`);
+        if (strict) die('missing_bracket', undefined, `缺少${closeCh === ']' ? '右方括号' : '右括号'}`);
         marks.push(mk('bracket_closed', c.peek(-1), '', closeCh));
       }
       // FR-A5：Python 元组 → JSON 数组（arr 已统一表示）
       if (isPy && openCh === '(' && items.length === 1 && !comma) return items[0];
-      return { k: 'arr', items, span: spanFrom(open, c.peek(-1)), ...(isPy && openCh === '(' ? { tuple: true } : {}) };
+      return { k: 'arr', items, span: spanFrom(open, c.peek(-1)), ...(openCh === '(' ? { tuple: true } : {}) };
     }
 
     // ---- 字符串 ----
@@ -456,8 +481,9 @@ export function parseValue(
   if (!c.eof()) {
     const rest = c.peek()!;
     // 区分两种形态：并列多个值（JSON Lines）vs 单纯尾部垃圾
-    const isAnotherValue =
-      rest.type === 'punct' && (rest.raw === '{' || rest.raw === '[' || rest.raw === '(');
+    const isAnotherValue = rest.type === 'string' && rest.closed || rest.type === 'number' ||
+      rest.type === 'punct' && (rest.raw === '{' || rest.raw === '[' || rest.raw === '(') ||
+      rest.type === 'ident' && (TRUE_WORDS.has(rest.raw) || FALSE_WORDS.has(rest.raw) || NULL_WORDS.has(rest.raw));
     if (isAnotherValue) {
       die('multiple_values', rest, '本工具一次只处理一个值');
     }

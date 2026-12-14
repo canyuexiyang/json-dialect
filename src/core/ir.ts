@@ -5,6 +5,9 @@
  * 全程不调用 Number()，杜绝精度丢失与科学计数法归一化。
  */
 
+import { encodePythonString } from './escape.js';
+import type { Deadline } from './errors.js';
+
 /** 位置信息：同时提供字符偏移量与行列（FR-D6 行列定位） */
 export interface Span {
   start: number;
@@ -60,21 +63,29 @@ export function makePath(parent: string, seg: string | number, occurrence = 0): 
 }
 
 /** 取对象键的字符串表示；非字符串键按 FR-A16 转换 */
-export function keyToString(k: JVal): string {
-  switch (k.k) {
-    case 'str':
-      return k.value;
-    case 'num':
-      return k.raw;
-    case 'bool':
-      return k.value ? 'True' : 'False';
-    case 'null':
-      return 'None';
-    case 'arr':
-      return '(' + k.items.map(keyToString).join(', ') + ')';
-    case 'obj':
-      return '{' + k.entries.map((e) => keyToString(e.key) + ': ' + keyToString(e.val)).join(', ') + '}';
+export function keyToString(k: JVal, deadline?: Deadline): string {
+  if (k.k === 'str') return k.value;
+  function literal(node: JVal): string {
+    deadline?.check();
+    switch (node.k) {
+      case 'str':
+        return encodePythonString(node.value, deadline);
+      case 'num':
+        return node.raw;
+      case 'bool':
+        return node.value ? 'True' : 'False';
+      case 'null':
+        return 'None';
+      case 'arr': {
+        const body = node.items.map(literal).join(', ');
+        if (node.tuple) return '(' + body + (node.items.length === 1 ? ',' : '') + ')';
+        return '[' + body + ']';
+      }
+      case 'obj':
+        return '{' + node.entries.map((e) => literal(e.key) + ': ' + literal(e.val)).join(', ') + '}';
+    }
   }
+  return literal(k);
 }
 
 /** 该键是否属于「非字符串键」（FR-A16 需记录修正） */

@@ -20,7 +20,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import '../setup/cm6-jsdom.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import { AppController, type DomRefs } from '../../src/ui/controller.js';
+import { AppController } from '../../src/ui/controller.js';
 import { mountShell } from '../../src/ui/shell.js';
 import { closeSidePanel } from '../../src/ui/sidePanel.js';
 
@@ -126,7 +126,7 @@ describe('closeSidePanel：官方 API 优先，且只认 windowId', () => {
 });
 
 describe('点「标签页」必须同时关掉侧边栏', () => {
-  it('panel 形态：点击后确实调用了关闭', async () => {
+  it('panel 形态只在独立页成功接收后关闭', async () => {
     const closeArgs: unknown[] = [];
     setChrome({
       runtime: { getURL: (p: string) => `chrome-extension://x/${p}` },
@@ -141,7 +141,7 @@ describe('点「标签页」必须同时关掉侧边栏', () => {
         session: { get: async () => ({}), set: async () => {}, remove: async () => {} },
       },
     });
-    vi.spyOn(window, 'open').mockReturnValue(window);
+    const open = vi.spyOn(window, 'open').mockReturnValue(window);
 
     const dom = mountShell('panel');
     const app = new AppController(dom, { surface: 'panel' });
@@ -149,8 +149,13 @@ describe('点「标签页」必须同时关掉侧边栏', () => {
     await flush();
 
     dom.enlarge!.click();
-    await flush(120);
-
+    await flush(25);
+    expect(closeArgs).toEqual([]);
+    const id = String(open.mock.calls[0][0]).split('#')[1];
+    expect(id).toBeTruthy();
+    const { acknowledgeSession } = await import('../../src/ui/sessionState.js');
+    acknowledgeSession(id);
+    await flush(80);
     expect(closeArgs).toEqual([{ windowId: 99 }]);
   });
 

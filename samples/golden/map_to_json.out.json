@@ -1,0 +1,9 @@
+{
+  "pending": [],
+  "meta": {},
+  "tags": ["red", "blue"],
+  "retry": 0,
+  "accepted": false,
+  "host": "cn-shanghai",
+  "nested": {"id": 9223372036854775807, "needs_review": null}
+}

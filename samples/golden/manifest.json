@@ -1,0 +1,45 @@
+[
+  {
+    "name": "json_precise_same",
+    "format": "json",
+    "file": "json_precise_same.in.txt",
+    "target": "json",
+    "strictOnly": true,
+    "exactNumbers": true
+  },
+  {
+    "name": "python_tuple_same",
+    "format": "python",
+    "file": "python_tuple_same.in.txt",
+    "target": "python",
+    "strictOnly": true
+  },
+  {
+    "name": "map_to_json",
+    "format": "map",
+    "file": "map_to_json.in.txt",
+    "target": "json",
+    "strictOnly": true
+  },
+  {
+    "name": "java_to_json",
+    "format": "java",
+    "file": "java_to_json.in.txt",
+    "target": "json",
+    "strictOnly": true
+  },
+  {
+    "name": "log_json_path",
+    "format": "json",
+    "file": "log_json_path.in.txt",
+    "target": "json",
+    "strippedPrefix": "2026-12-14 14:09:27.125 INFO [http-nio-8080-exec-7] c.example.OrderClient - "
+  },
+  {
+    "name": "log_java_thread",
+    "format": "java",
+    "file": "log_java_thread.in.txt",
+    "target": "json",
+    "strippedPrefix": "[2026-12-14 16:00:22.927] INFO [7124] c.example.OrderGateway - response "
+  }
+]

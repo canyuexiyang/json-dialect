@@ -1,0 +1,4 @@
+2026-12-14 14:09:27.125 INFO [http-nio-8080-exec-7] c.example.OrderClient - {
+  "request": {"billing.address": {"城市": "上海", "sequence": 9223372036854775807}},
+  "elapsedMs": 37
+}

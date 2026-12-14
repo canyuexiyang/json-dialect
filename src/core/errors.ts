@@ -13,6 +13,7 @@ export type ErrorKind =
   | 'missing_colon' // 键值分隔符缺失（FR-C13 对象内）
   | 'unexpected_char' // 存在无法识别的字符
   | 'bad_value' // 类型无法推断 / 非法值
+  | 'unsupported_value' // 值无法无损表示
   | 'unexpected_token' // 结构位置出现不应出现的 token
   | 'trailing_content' // 主干结构之后存在多余内容（FR-D11）
   | 'multiple_values' // 检测到多个并列值（JSON Lines，FR-D11）
@@ -24,6 +25,7 @@ const KIND_TEXT: Record<ErrorKind, string> = {
   missing_colon: '键值分隔符缺失',
   unexpected_char: '存在无法识别的字符',
   bad_value: '类型无法推断',
+  unsupported_value: '内容无法无损转换',
   unexpected_token: '结构不完整',
   trailing_content: '尾部存在多余内容',
   multiple_values: '检测到多个并列值',
@@ -36,7 +38,7 @@ export class ParseError extends Error {
   col: number;
   span?: Span;
 
-  constructor(kind: ErrorKind, line: number, col: number, detail?: string, span?: Span) {
+  constructor(kind: ErrorKind, line: number, col: number, readonly detail?: string, span?: Span) {
     super(`第 ${line} 行第 ${col} 列：${KIND_TEXT[kind]}${detail ? `（${detail}）` : ''}`);
     this.name = 'ParseError';
     this.kind = kind;

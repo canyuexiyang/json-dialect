@@ -1,33 +1,9 @@
-/**
- * Java 转义字符串 parser（FR-C2 / AC-10）
- *
- * 输入形如：{\"name\": \"张三\", \"age\": 18}
- * 处理：整段被双引号包裹 → 先反转义 → 再按 JSON 解析。
- *
- * 严格模式额外要求「整段包裹」这一结构前提（C-2 修订）；
- * 宽松模式下也接受未包裹但含 \" 的文本。
- */
-
-import type { Token } from '../lexer.js';
-import { lex } from '../lexer.js';
+/** Java 转义输入：先解码字符串外壳，再解析完整的内部 JSON。 */
+import { lex, type Token } from '../lexer.js';
 import { decodeStringBody } from '../escape.js';
 import { parseJson } from './json.js';
 import type { ParseOptions, ParseOut } from './engine.js';
-import { ParseError, type Deadline } from '../errors.js';
-
-/** 判断是否呈现 Java 转义字符串特征（§7.1 C-2 结构前提） */
-export function looksLikeJavaEscaped(text: string): boolean {
-  const t = text.trim();
-  if (t.length < 2) return false;
-  if (!(t[0] === '"' && t[t.length - 1] === '"')) return false;
-  const body = t.slice(1, -1);
-  if (body.includes('\\"')) return true;
-  // v1.10 / Y-7（D3 拍板）：Java 目标可产出不含 \" 的合法字符串（如 "[1, 2]"）。
-  // 手动锁定 Java 的严格档应接受「整段包裹 + 解码后是完整 JSON 容器」，
-  // 否则自产出无法回读。纯标量（如 "hello"）仍不算 Java 转义串。
-  const inner = body.replace(/\\"/g, '"');
-  return /^\s*[{[]/.test(inner) && /[}\]]\s*$/.test(inner);
-}
+import { errAt, ParseError, type Deadline } from '../errors.js';
 
 export function unescapeJavaText(text: string, deadline?: Deadline): string {
   const t = text.trim();
@@ -38,11 +14,37 @@ export function unescapeJavaText(text: string, deadline?: Deadline): string {
 }
 
 export function parseJavaEsc(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseOut {
-  const raw = opts.rawText ?? toks.map((t) => t.raw).join('');
-  if (opts.strict && !looksLikeJavaEscaped(raw)) {
-    throw new ParseError('unexpected_char', 1, 0, '不是整段包裹的 Java 转义字符串');
+  let inner: string;
+  let wrapper: Token | undefined;
+  if (opts.strict) {
+    const outer = toks.filter((t) => t.type !== 'ws');
+    const token = outer[0];
+    if (outer.length !== 1 || token.type !== 'string' || token.quote !== '"' || token.triple || !token.closed) {
+      throw errAt('unexpected_char', outer[1] ?? token, '需要一段完整的双引号包裹字符串');
+    }
+    try {
+      // Java 目标按 JSON 字符串规则生成外壳，严格回读用同一套语法。
+      inner = JSON.parse(token.raw) as string;
+    } catch {
+      throw errAt('bad_value', token, 'Java 外层字符串转义无效');
+    }
+    wrapper = token;
+  } else {
+    const raw = opts.rawText ?? toks.map((t) => t.raw).join('');
+    inner = unescapeJavaText(raw, opts.deadline);
   }
-  const inner = unescapeJavaText(raw, opts.deadline);
   const innerToks = lex(inner, { deadline: opts.deadline }).tokens;
-  return parseJson(innerToks, opts);
+  try {
+    return parseJson(innerToks, { ...opts, rawText: inner });
+  } catch (error) {
+    if (!(error instanceof ParseError) || !wrapper || !error.span) throw error;
+    let offset = 1;
+    for (let i = 0; i < error.span.start && offset < wrapper.raw.length - 1; i++) {
+      opts.deadline?.check();
+      offset += wrapper.raw[offset] !== '\\' ? 1 : wrapper.raw[offset + 1] === 'u' ? 6 : 2;
+    }
+    const col = wrapper.col + offset;
+    const start = wrapper.start + offset;
+    throw new ParseError(error.kind, wrapper.line, col, error.detail, { line: wrapper.line, col, start, end: start });
+  }
 }

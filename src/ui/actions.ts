@@ -54,6 +54,17 @@ export class ActionRegistry {
     return [...this.defs.values()].filter((d) => d.region === 'global' || d.region === region);
   }
 
+  match(e: KeyboardEvent): ActionDef | undefined {
+    const mod = e.ctrlKey || e.metaKey;
+    const key = e.code.match(/^(?:Key|Digit)([A-Z0-9])$/)?.[1] ??
+      (e.key === '†' ? 'T' : e.key.toUpperCase());
+    const shortcut = e.altKey && !mod && !e.shiftKey ? 'Alt+' + key
+      : mod && !e.altKey && !e.shiftKey && e.key === 'Enter' ? 'Ctrl/Cmd+Enter'
+      : mod && !e.altKey && e.shiftKey && /^[CSA]$/.test(key) ? 'Alt+' + key
+      : '';
+    return shortcut ? this.all().find(def => def.keys === shortcut) : undefined;
+  }
+
   all(): ActionDef[] {
     return [...this.defs.values()];
   }

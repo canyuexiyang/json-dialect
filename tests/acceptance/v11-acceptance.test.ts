@@ -149,6 +149,7 @@ describe('AC-62～67 目标格式解耦（4×3）', () => {
       for (const t of ALL_TARGETS) {
         const r = convert(text, { target: t });
         expect(r.status).not.toBe('error');
+        expect(r.source).toBe(src);
         expect(r.outputLang).toBe(t);
       }
     }

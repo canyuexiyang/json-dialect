@@ -134,7 +134,8 @@ describe('AC-68 tab 框架（FR-L1 / FR-L2 / FR-L3）', () => {
     expect(dom.fmtSelect.hidden).toBe(true);
     expect(dom.targetSelect!.hidden).toBe(true);
     // FR-I5：方向由常驻二选一控件表达，底部按钮说清「反向会变成什么」
-    expect(dom.btnConvert.textContent).toBe('反向：去除转义');
+    expect(dom.btnConvert.textContent).toBe('切换方向');
+    expect(dom.btnConvert.title).toContain('去除转义');
   });
 
   it('FR-L3 历史偏好覆盖默认值（放大页继承）', async () => {
@@ -253,7 +254,8 @@ describe('转义 tab（FR-I1 / FR-I3 / FR-I4）', () => {
     expect(ctrl.currentEscapeDir).toBe('decode');
     expect(dom.escapeDirDecode!.getAttribute('aria-pressed')).toBe('true');
     expect(dom.escapeDirEncode!.getAttribute('aria-pressed')).toBe('false');
-    expect(dom.btnConvert.textContent).toBe('反向：增加转义');
+    expect(dom.btnConvert.textContent).toBe('切换方向');
+    expect(dom.btnConvert.title).toContain('增加转义');
   });
 
   it('FR-I5 底部「反向」按钮等价于翻转方向控件', () => {
@@ -261,10 +263,12 @@ describe('转义 tab（FR-I1 / FR-I3 / FR-I4）', () => {
     ctrl.setEscape('json', 'encode');
     dom.btnConvert.click();
     expect(ctrl.currentEscapeDir).toBe('decode');
-    expect(dom.btnConvert.textContent).toBe('反向：增加转义');
+    expect(dom.btnConvert.textContent).toBe('切换方向');
+    expect(dom.btnConvert.title).toContain('增加转义');
     dom.btnConvert.click();
     expect(ctrl.currentEscapeDir).toBe('encode');
-    expect(dom.btnConvert.textContent).toBe('反向：去除转义');
+    expect(dom.btnConvert.textContent).toBe('切换方向');
+    expect(dom.btnConvert.title).toContain('去除转义');
   });
 
   it('FR-I6 去除转义时自动脱掉外层引号，并显式提示', () => {

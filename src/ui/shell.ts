@@ -128,6 +128,8 @@ __WIDTH_HINT__
     <span>包裹外层引号</span>
   </label>
 
+  <label class="wrapq" hidden><input id="stripQuotes" type="checkbox" checked>去除外层引号</label>
+  <label class="wrapq" hidden><input id="strictJson" type="checkbox">严格 JSON 解码</label>
   <span class="detectbar__spacer"></span>
   <span class="badge badge--plain auto-badge" id="autoBadge">自动识别</span>
 </header>
@@ -137,7 +139,6 @@ __WIDTH_HINT__
   <span class="pathbar__label">路径</span>
   <code class="pathbar__path pathbar__path--empty" id="pathText" role="status" aria-live="polite">点选 JSON 中的键或值</code>
   <span class="badge badge--kind" id="pathKind" hidden></span>
-  <span class="pathbar__hint">点击输入或输出中的键 / 值即可定位</span>
   <button id="pathCopy" class="btn btn--ghost btn--xs pathbar__copy" type="button" disabled>复制路径</button>
 </div>
 
@@ -151,6 +152,7 @@ __WIDTH_HINT__
   <button id="pathCopyValue" class="btn btn--ghost btn--xs pathbar__nav" type="button" title="复制当前值" aria-label="复制当前值" disabled>复制值</button>
 </div>
 
+<div class="workspace-panes">
 <!-- ② 输入区（可编辑） -->
 <section class="pane pane--in" id="paneIn" role="tabpanel" aria-label="输入">
   <div class="pane__head">
@@ -170,7 +172,7 @@ __WIDTH_HINT__
     <div class="emptyhints__btns">
       <button class="btn btn--sm" type="button" data-example="json">示例：JSON</button>
       <button class="btn btn--sm" type="button" data-example="python">示例：Python</button>
-      <button class="btn btn--sm" type="button" data-example="map">示例：Map</button>
+      <button class="btn btn--sm" type="button" data-example="library">示例库…</button>
     </div>
     <span class="emptyhints__kbd"><kbd class="kbd">Ctrl / ⌘ V</kbd> 直接粘贴 · 内容不离开本机</span>
   </div>
@@ -188,13 +190,15 @@ __WIDTH_HINT__
     <span class="pane__kicker">READ ONLY</span>
     <span class="stats" id="statsOut">行 1 · 字符 0</span>
     <span class="badge badge--stale" id="staleBadge" hidden>已过期</span>
+    <button id="btnFocusOut" class="btn btn--ghost btn--xs" type="button" title="聚焦输出区（Alt+O）" hidden>聚焦输出</button>
+    <button class="btn btn--ghost btn--xs" id="btnReuse" data-action="reuse" type="button" disabled title="替换当前输入，可撤销">结果转输入</button>
   </div>
   <div id="editorOut" class="editor editor--out"></div>
   <div id="emptyOut" class="empty-out" hidden>转换结果会实时出现在这里</div>
   <div id="typePanel" class="typepanel" hidden></div>
-  <button id="btnFocusOut" class="btn btn--ghost btn--xs pane__focus" type="button" title="聚焦输出区" aria-label="聚焦输出区" hidden>聚焦输出</button>
 </section>
 
+</div>
 <!-- ⑤ 底部操作栏（FR-F5） -->
 <footer class="toolbar">
   <span class="status">
@@ -209,6 +213,9 @@ __WIDTH_HINT__
     <button id="btnCompact" class="btn btn--ghost mode-btn" data-short="美化">缩进：美化</button>
     <button id="btnMinify" class="btn btn--ghost mode-btn" type="button" title="真正最小化 JSON 输出（去除逗号/冒号后空格）" aria-pressed="false" hidden>最小化</button>
     <button id="btnSnippet" class="btn btn--ghost" title="把当前输入存为片段（仅本次会话内存）">存为片段</button>
+    <button id="btnExplorer" class="btn btn--ghost" data-action="explore" type="button">结构查询</button>
+    <button id="btnBatch" class="btn btn--ghost" data-action="batch" type="button">批量处理</button>
+    <button id="btnIndependent" class="btn btn--ghost" data-action="independent" type="button">双文本对比</button>
     <button id="btnCompare" class="btn btn--ghost" title="并排对比输入与输出">对比</button>
     <span class="toolbar__sep" aria-hidden="true"></span>
     <button id="btnErrorDetail" class="btn btn--ghost btn--xs" type="button" title="查看完整错误" aria-label="查看完整错误" hidden>错误详情</button>
@@ -273,7 +280,7 @@ export function mountShell(surface: SurfaceKind): DomRefs {
   root.innerHTML = TEMPLATE.replace('__ENLARGE__', surface === 'panel' ? ENLARGE_BLOCK : '')
     .replace('__WIDTH_HINT__', surface === 'panel' ? WIDTH_HINT_BLOCK : '')
     .replace('__LAYOUT__', surface === 'tab' ? LAYOUT_BLOCK : LAYOUT_BLOCK.replace('type="button"', 'type="button" hidden'))
-    .replace('__MORE__', surface === 'panel' ? MORE_BLOCK : '');
+    .replace('__MORE__', MORE_BLOCK);
 
   const q = <T extends HTMLElement>(id: string): T => {
     const el = root.querySelector(`#${id}`);

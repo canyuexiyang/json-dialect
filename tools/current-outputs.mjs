@@ -10,25 +10,38 @@ import { convert } from '../src/core/index.ts';
 import { escapeText } from '../src/core/escapeText.ts';
 
 const dir = path.resolve('samples');
-const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
 const EXT_FOR = { json: 'json', python: 'py', java: 'java' };
 
-const results = manifest.map((sample) => {
-  const input = fs.readFileSync(path.join(dir, sample.file), 'utf8');
-  const opts = {};
-  if (sample.strippedPrefix) opts.strippedPrefix = sample.strippedPrefix;
-  if (sample.target) opts.target = sample.target;
-  const result = convert(input, opts);
-  const extension = EXT_FOR[result.outputLang];
-  return {
-    kind: 'convert',
-    name: sample.name,
-    status: result.status,
-    language: result.outputLang,
-    output: result.output,
-    expected: fs.readFileSync(path.join(dir, sample.file.replace('.in.txt', `.out.${extension}`)), 'utf8'),
-  };
-});
+function readConversionSamples(directory, verifySource = false) {
+  const manifest = JSON.parse(fs.readFileSync(path.join(directory, 'manifest.json'), 'utf8'));
+  return manifest.map((sample) => {
+    const input = fs.readFileSync(path.join(directory, sample.file), 'utf8');
+    const opts = { target: sample.target, strictOnly: sample.strictOnly };
+    const confirmed = sample.strippedPrefix;
+    const before = confirmed ? convert(input, opts) : null;
+    const result = convert(input, { ...opts, strippedPrefix: before?.prefixHint?.prefix });
+    const extension = EXT_FOR[sample.target ?? result.outputLang];
+    return {
+      kind: 'convert',
+      name: sample.name,
+      status: result.status,
+      source: result.source,
+      expectedSource: verifySource ? sample.format : undefined,
+      language: result.outputLang,
+      expectedLanguage: sample.target,
+      exactNumbers: sample.exactNumbers,
+      output: result.output,
+      expected: fs.readFileSync(path.join(directory, sample.file.replace('.in.txt', `.out.${extension}`)), 'utf8'),
+      prefixCheck: confirmed ? {
+        requiresConfirmation: before?.status === 'error' && before?.output === '',
+        exact: before?.prefixHint?.prefix === confirmed && before?.prefixHint?.body === input.slice(confirmed.length),
+        recorded: result.sourceOffset === confirmed.length && result.fixes.some(fix => fix.action === '剥离日志前缀'),
+      } : undefined,
+    };
+  });
+}
+
+const results = [...readConversionSamples(dir), ...readConversionSamples(path.join(dir, 'golden'), true)];
 
 // v1.5 / D13：转义黄金样本
 const escapeDir = path.join(dir, 'escape');

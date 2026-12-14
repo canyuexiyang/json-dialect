@@ -23,13 +23,26 @@ import os
 import sys
 import subprocess
 import urllib.parse
+from decimal import Decimal
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SAMPLES = os.path.join(ROOT, "samples")
+SOURCES = ("json", "python", "map", "java")
+TARGETS = ("json", "python", "java")
+
+
+class JsonObject(list):
+    """保留对象成员的出现顺序和重复键。"""
+
+
+class JsonNumber(str):
+    """按需核验数值字面量，保留负零、尾零和指数写法。"""
 
 
 def semantic(value):
     """比较类型、顺序和值，避免 True == 1 掩盖类型变化。"""
+    if isinstance(value, JsonObject):
+        return ("object", [(key, semantic(item)) for key, item in value])
     if isinstance(value, dict):
         return ("dict", [(semantic(key), semantic(item)) for key, item in value.items()])
     if isinstance(value, (list, tuple)):
@@ -37,12 +50,20 @@ def semantic(value):
     return (type(value).__name__, value)
 
 
-def parse_output(language, text):
+def invalid_json_constant(value):
+    raise ValueError("无效的 JSON 数值：" + value)
+
+
+def parse_output(language, text, exact_numbers=False):
     """按目标语言解析引擎输出。Java 转义串 = JSON 字符串常量 → 两遍解析。"""
-    if language == "json":
-        return json.loads(text)
     if language == "java":
-        return json.loads(json.loads(text))  # 外层常量 → 内层 JSON 结构
+        text = json.loads(text)  # 外层常量 → 内层 JSON 结构
+    if language in ("json", "java"):
+        return json.loads(
+            text, object_pairs_hook=JsonObject, parse_constant=invalid_json_constant,
+            parse_int=JsonNumber if exact_numbers else int,
+            parse_float=JsonNumber if exact_numbers else Decimal,
+        )
     return ast.literal_eval(text)
 
 
@@ -92,6 +113,8 @@ def main() -> int:
     failures: list[str] = []
     checked = 0
     escape_checked = 0
+    prefix_checked = 0
+    directions = set()
 
     generated = subprocess.run(
         ["node", os.path.join(ROOT, "node_modules/vite-node/vite-node.mjs"), "tools/current-outputs.mjs"],
@@ -110,20 +133,40 @@ def main() -> int:
                 failures.append("%s: %s" % (name, err))
             continue
 
+        prefix = result.get("prefixCheck")
+        if prefix:
+            prefix_checked += 1
+            if not prefix["requiresConfirmation"] or not prefix["exact"] or not prefix["recorded"]:
+                failures.append("%s: 日志前缀未完整通过发现、确认、记录" % name)
+                continue
+        if result.get("expectedSource", result["source"]) != result["source"]:
+            failures.append("%s: 来源应为 %s，实际为 %s" % (name, result["expectedSource"], result["source"]))
+            continue
+        if result.get("expectedLanguage", result["language"]) != result["language"]:
+            failures.append("%s: 目标应为 %s，实际为 %s" % (name, result["expectedLanguage"], result["language"]))
+            continue
         if result["status"] in ("error", "timeout", "empty"):
             failures.append("%s: 当前引擎转换失败 (%s)" % (name, result["status"]))
             continue
         try:
-            actual = parse_output(result["language"], result["output"])
-            expected = parse_output(result["language"], result["expected"])
+            exact = result.get("exactNumbers", False)
+            actual = parse_output(result["language"], result["output"], exact)
+            expected = parse_output(result["language"], result["expected"], exact)
             if semantic(actual) != semantic(expected):
                 failures.append("%s: 当前输出与黄金样本的值不一致" % name)
+            else:
+                directions.add((result["source"], result["language"]))
         except Exception as exc:  # noqa: BLE001
             failures.append("%s: 目标语言解析失败 -> %s" % (name, exc))
 
     if checked == 0:
-        print("没有找到任何 .out.py / .out.json，请先运行 tools/emit_outputs.mjs")
+        print("没有找到任何黄金样本，请检查 samples/ 目录下的清单及对应文件")
         return 1
+
+    required = {(source, target) for source in SOURCES for target in TARGETS}
+    missing = required - directions
+    if missing:
+        failures.append("缺少通过核验的转换方向：" + "、".join("%s → %s" % pair for pair in sorted(missing)))
 
     if failures:
         print("交叉校验失败 %d / %d：" % (len(failures), checked))
@@ -133,7 +176,8 @@ def main() -> int:
 
     print(
         "交叉校验通过：%d 个当前输出全部通过目标语言解析与黄金样本语义比对"
-        "（含转义链路 %d 条）" % (checked, escape_checked)
+        "（%d 个转换方向，%d 条日志前缀，%d 条转义链路）"
+        % (checked, len(directions), prefix_checked, escape_checked)
     )
     return 0
 

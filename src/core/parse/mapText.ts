@@ -33,19 +33,23 @@ export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseO
   // 以等长空白替换注释，保留原文偏移；裸值中的 # 不当作注释。
   const chars = original.split('');
   let quote = '';
+  let canQuote = true;
   for (let i = 0; i < chars.length; i++) {
     opts.deadline?.check();
     const ch = original[i];
     if (quote) {
       if (ch === '\\') i++;
       else if (ch === quote) quote = '';
-    } else if (ch === '"' || ch === "'") {
+    } else if (canQuote && (ch === '"' || ch === "'")) {
       quote = ch;
+      canQuote = false;
     } else if (ch === '#' && (i === 0 || /\s/.test(original[i - 1]))) {
       const start = i;
       while (i < chars.length && original[i] !== '\n') { opts.deadline?.check(); chars[i++] = ' '; }
       const p = span(start, i);
       marks.push({ type: 'comment_stripped', line: p.line, col: p.col, before: original.slice(start, i), after: '' });
+    } else if (!/\s/.test(ch)) {
+      canQuote = '{[(,='.includes(ch);
     }
   }
   const text = chars.join('');
@@ -59,6 +63,7 @@ export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseO
     const stack: string[] = [];
     const found: number[] = [];
     let q = '';
+    let canQuote = true;
     const closes: Record<string, string> = { '}': '{', ']': '[', ')': '(' };
     for (let i = start; i < end; i++) {
       opts.deadline?.check();
@@ -68,13 +73,14 @@ export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseO
         else if (ch === q) q = '';
         continue;
       }
-      if (ch === '"' || ch === "'") q = ch;
+      if (canQuote && (ch === '"' || ch === "'")) q = ch;
       else if ('{[('.includes(ch)) {
         stack.push(ch);
         if (stack.length > (opts.maxDepth ?? 200)) fail(i, 'unexpected_token', '嵌套过深');
       } else if ('}])'.includes(ch)) {
         if (stack.pop() !== closes[ch]) fail(i, 'unexpected_token', '括号不匹配或存在尾部内容');
       } else if (ch === sep && stack.length === 0) found.push(i);
+      if (!/\s/.test(ch)) canQuote = '{[(,='.includes(ch);
     }
     if (q) fail(end, 'unclosed_quote', 'Map 字符串引号未闭合');
     if (stack.length) fail(end, 'missing_bracket', 'Map 括号未闭合');
@@ -94,6 +100,10 @@ export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseO
       if (!raw.endsWith(close)) fail(end, 'missing_bracket', 'Map 括号未闭合或尾部有多余内容');
       // 去掉外壳后若遇到负深度，则是并列根结构或尾部残留。
       const commas = separators(start + 1, end - 1, ',');
+      const [innerStart, innerEnd] = trim(start + 1, end - 1);
+      if (innerStart === innerEnd) {
+        return raw[0] === '{' ? { k: 'obj', entries: [], span: location } : { k: 'arr', items: [], span: location };
+      }
       const boundaries = [start, ...commas, end - 1];
       const entries: ObjEntry[] = [];
       const items: JVal[] = [];

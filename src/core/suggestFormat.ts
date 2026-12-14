@@ -4,12 +4,11 @@
  * 三层解析与全格式回退（FR-B11）都已失败，说明文本确实不符合任何已知格式的规范。
  * 此时仍应给用户一个可点击的出口，而不是只丢一句「解析失败」。
  *
- * 策略：复用 detect 的打分（同一份 Token 流，零额外扫描），
- * 排除当前失败的格式，按分数降序给出建议。
+ * 优先复用转换时的打分，排除当前失败的格式，按分数降序给出建议。
  */
 
 import { lex } from './lexer.js';
-import { detect } from './detect.js';
+import { detect, type DetectResult } from './detect.js';
 import { FORMAT_LABEL, type SourceFormat } from './types.js';
 
 export interface FormatSuggestion {
@@ -25,18 +24,22 @@ export interface FormatSuggestion {
  * @param text   原始输入
  * @param failed 当前失败的来源格式（会被排除）
  * @param limit  最多返回几条
+ * @param formatScores  同一输入在当前转换时得出的打分
  */
 export function suggestFormats(
   text: string,
   failed: SourceFormat,
   limit = 2,
+  formatScores?: DetectResult['scores'],
 ): FormatSuggestion[] {
-  if (text.trim() === '') return [];
-  let scores: Record<SourceFormat, number>;
-  try {
-    scores = detect(lex(text).tokens, text).scores;
-  } catch {
-    return [];
+  let scores = formatScores;
+  if (!scores) {
+    if (text.trim() === '') return [];
+    try {
+      scores = detect(lex(text).tokens, text).scores;
+    } catch {
+      return [];
+    }
   }
   const out: FormatSuggestion[] = [];
   const cands = (Object.keys(scores) as SourceFormat[]).filter((f) => f !== failed);

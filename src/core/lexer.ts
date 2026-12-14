@@ -28,6 +28,7 @@ export type MarkType =
   | 'quote_fixed' // 单/双引号互转补齐或引号未闭合
   | 'key_quoted' // 裸键名补引号
   | 'trailing_comma' // 删除末尾多余逗号
+  | 'optional_comma' // 跨语言转换时移除合法的可选尾逗号
   | 'missing_comma' // 补充缺失的逗号（两个条目之间）
   | 'tail_ignored' // 忽略主干结构之后的残留内容
   | 'prefix_stripped' // 剥离主干结构之前的日志前缀（FR-D14）
@@ -36,6 +37,8 @@ export type MarkType =
   | 'nan_converted' // NaN / Infinity → null（FR-A15）
   | 'nonstring_key' // 非字符串键转字符串（FR-A16）
   | 'string_edge' // 字符串边界容错（越过未闭合引号继续扫描）
+  | 'escape_normalized' // 转义序列规范化
+  | 'key_collision' // 转换后不同键具有相同的目标名称
   | 'escaped_quote'; // 字符串内引号转义
 
 export interface Mark {
@@ -69,7 +72,7 @@ export interface Token {
 
 const PUNCT = new Set(['{', '}', '[', ']', '(', ')', ',', ':', '=']);
 const NUM_START = /[0-9]/;
-const NUM_BODY = /[0-9eE+\-.]/;
+const NUM_BODY = /[0-9eE_+\-.]/;
 const IDENT_START = /[A-Za-z_$@]/;
 const IDENT_BODY = /[A-Za-z0-9_$@.]/;
 
@@ -143,7 +146,7 @@ export function lex(text: string, opts: LexOptions = {}): LexResult {
     // BOM（U+FEFF）：直接跳过，不产出 token（AC-57 / F3）。
     // 不能改写 text 后再扫描 —— 那会让所有 start 偏移整体前移，
     // 与「日志前缀剥离按 start 截取原文」的逻辑对不上。
-    if (ch === '\uFEFF') {
+    if (ch === '\uFEFF' && i === 0) {
       i++;
       continue;
     }
@@ -193,7 +196,8 @@ export function lex(text: string, opts: LexOptions = {}): LexResult {
     // 注意：符号后必须紧跟数字才认定为数字，否则 `-inf` 会被切成 `-` + `inf`（FR-A15 需识别为 ident）
     if (
       NUM_START.test(ch) ||
-      ((ch === '-' || ch === '+') && /[0-9]/.test(text[i + 1] ?? '')) ||
+      ((ch === '-' || ch === '+') &&
+        (NUM_START.test(text[i + 1] ?? '') || (text[i + 1] === '.' && NUM_START.test(text[i + 2] ?? '')))) ||
       (ch === '.' && /[0-9]/.test(text[i + 1] ?? ''))
     ) {
       const s = i;

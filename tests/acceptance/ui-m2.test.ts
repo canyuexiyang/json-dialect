@@ -6,7 +6,7 @@
  * 「修正条显示 N 处」只有真的渲染出来才算通过。
  */
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import '../setup/cm6-jsdom.js';
 import { AppController, type DomRefs } from '../../src/ui/controller.js';
 
@@ -91,7 +91,7 @@ describe('M2-1 修正提示条（FR-D4/D5）', () => {
     ctrl.run("{'a': 1, }");
     const detail = dom.fixbar.querySelector('.fixbar__detail')?.textContent ?? '';
     expect(detail).toMatch(/第 1 行第 \d+ 列/);
-    expect(detail).toContain('删除末尾多余逗号');
+    expect(detail).toContain('移除可选的尾逗号「,」 → 「」');
   });
 
   it('AC-19 注释剥离计入修正条', () => {

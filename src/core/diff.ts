@@ -32,7 +32,9 @@ export interface DiffResult {
   truncated: boolean;
 }
 
-const MAX_LINES = 2000;
+export const MAX_COMPARE_LINES = 2000;
+export const MAX_COMPARE_CHARS = 200_000;
+export const COMPARE_OVER_LIMIT = '内容过大。两侧合计最多 200,000 个字符，请拆分后对比';
 
 /**
  * LCS 对齐两行序列。
@@ -40,33 +42,43 @@ const MAX_LINES = 2000;
  * 返回的行序以「左侧为主轴」：equal/changed 成对，removed 只有左侧，
  * added 只有右侧。相邻 removed+added 合并为 changed。
  */
-export function alignLines(left: string[], right: string[], maxLines = MAX_LINES): DiffResult {
+export function alignLines(left: string[], right: string[], maxLines = MAX_COMPARE_LINES): DiffResult {
   const truncated = left.length > maxLines || right.length > maxLines;
   const a = truncated ? left.slice(0, maxLines) : left;
   const b = truncated ? right.slice(0, maxLines) : right;
   const n = a.length;
   const m = b.length;
 
-  // dp[i][j] = a[i:] 与 b[j:] 的 LCS 长度
-  const dp: Uint32Array[] = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) {
-      dp[i][j] = a[i] === b[j]
-        ? dp[i + 1][j + 1] + 1
-        : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  // 回溯成操作序列（leftNo/rightNo 用 1-based 原始行号）
+  const ops: DiffRow[] = [];
+  let prefix = 0;
+  while (prefix < n && prefix < m && a[prefix] === b[prefix]) {
+    ops.push({ op: 'equal', left: a[prefix], right: b[prefix], leftNo: prefix + 1, rightNo: prefix + 1 });
+    prefix++;
+  }
+
+  // 已经对齐的开头无需进入 LCS 表。
+  const CellArray = Math.min(n, m) - prefix <= 0xffff ? Uint16Array : Uint32Array;
+  const dp = Array.from({ length: n - prefix + 1 }, () => new CellArray(m - prefix + 1));
+  for (let i = n - 1; i >= prefix; i--) {
+    const row = dp[i - prefix];
+    const next = dp[i - prefix + 1];
+    for (let j = m - 1; j >= prefix; j--) {
+      const column = j - prefix;
+      row[column] = a[i] === b[j]
+        ? next[column + 1] + 1
+        : Math.max(next[column], row[column + 1]);
     }
   }
 
-  // 回溯成操作序列（leftNo/rightNo 用 1-based 原始行号）
-  const ops: DiffRow[] = [];
-  let i = 0;
-  let j = 0;
+  let i = prefix;
+  let j = prefix;
   while (i < n && j < m) {
     if (a[i] === b[j]) {
       ops.push({ op: 'equal', left: a[i], right: b[j], leftNo: i + 1, rightNo: j + 1 });
       i++;
       j++;
-    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+    } else if (dp[i - prefix + 1][j - prefix] >= dp[i - prefix][j - prefix + 1]) {
       ops.push({ op: 'removed', left: a[i], right: null, leftNo: i + 1, rightNo: null });
       i++;
     } else {

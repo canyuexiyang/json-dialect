@@ -5,7 +5,7 @@
  *
  * 不可违背的三条：
  *  1. **不读 DOM** —— 路径由 IR 的 Span 计算（FR-P5 / AC-103）。
- *     复制取程序产物、不取编辑器文本，这是 AC-39 的同一条原则。
+ *     节点复制和定位使用 IR 的身份与坐标。
  *  2. **偏移坐标系是「源文本」** —— Span.start/end 直接来自 lexer 的
  *     Token.start/end。Java 转义串是「先解码再解析」，Span 落在解码空间，
  *     与源码对不上，因此 java 一律不支持（FR-P8）。**不做近似**：
@@ -19,9 +19,12 @@ import { keyToString } from './ir.js';
 import { lex } from './lexer.js';
 import { parseJson } from './parse/json.js';
 import { parsePython } from './parse/python.js';
+import { toJson } from './serialize/toJson.js';
 
 /** 路径段：对象成员 / 数组下标 */
-export type PathSegment = { kind: 'key'; key: string } | { kind: 'index'; index: number };
+export type PathSegment =
+  | { kind: 'key'; key: string; occurrence?: number }
+  | { kind: 'index'; index: number };
 
 /** 命中的是键、值，还是容器自身（点中 `{` `}` `[` `]` 时） */
 export type PathTarget = 'key' | 'value' | 'container';
@@ -38,11 +41,8 @@ export interface PathHit {
   span: Span;
 }
 
-/** 分隔符与空白：命中这些一律「保持上一次」（FR-P4） */
-const SEPARATOR = new Set([',', ':', '=', ' ', '\t', '\n', '\r']);
-
 /** 括号：命中这些返回容器自身路径 */
-const BRACKET = new Set(['{', '}', '[', ']']);
+const BRACKET = new Set(['{', '}', '[', ']', '(', ')']);
 
 /** 合法标识符键才用点号；其余（含中文、点号、空格、数字开头、空串）一律方括号 */
 const IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
@@ -54,7 +54,7 @@ const IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
  * 部分 CLI 里会出错。方括号是**所有实现都认**的交集写法 ——
  * 复制的目标是「贴到哪里都能用」，不是「看起来最短」。
  */
-export function formatPath(segments: PathSegment[]): string {
+export function formatPath(segments: readonly PathSegment[]): string {
   let out = '$';
   for (const seg of segments) {
     if (seg.kind === 'index') {
@@ -69,10 +69,13 @@ export function formatPath(segments: PathSegment[]): string {
 }
 
 function escapeKey(key: string): string {
-  return key.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  return JSON.stringify(key).slice(1, -1)
+    .replace(/\\"/g, '"')
+    .replace(/'/g, "\\'")
+    .replace(/[\u007f-\u009f\u2028\u2029]/g, (ch) => '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0'));
 }
 
-function valueKindOf(node: JVal): ValueKind {
+export function valueKindOf(node: JVal): ValueKind {
   switch (node.k) {
     case 'obj':
       return 'object';
@@ -89,15 +92,35 @@ function valueKindOf(node: JVal): ValueKind {
   }
 }
 
-function keySegment(key: JVal): PathSegment {
-  return { kind: 'key', key: keyToString(key) };
+type ObjectNode = Extract<JVal, { k: 'obj' }>;
+type KeySegment = Extract<PathSegment, { kind: 'key' }>;
+
+const objectSegments = new WeakMap<ObjectNode, KeySegment[]>();
+
+function keySegments(node: ObjectNode): KeySegment[] {
+  const cached = objectSegments.get(node);
+  if (cached) return cached;
+  const counts = new Map<string, number>();
+  const segments = node.entries.map(({ key: entryKey }): KeySegment => {
+    const key = keyToString(entryKey);
+    const occurrence = counts.get(key) ?? 0;
+    counts.set(key, occurrence + 1);
+    return occurrence ? { kind: 'key', key, occurrence } : { kind: 'key', key };
+  });
+  objectSegments.set(node, segments);
+  return segments;
+}
+
+export function samePathSegment(a: PathSegment, b: PathSegment): boolean {
+  if (a.kind === 'index') return b.kind === 'index' && a.index === b.index;
+  return b.kind === 'key' && a.key === b.key && (a.occurrence ?? 0) === (b.occurrence ?? 0);
 }
 
 function hit(
   segments: PathSegment[],
   target: PathTarget,
   node: JVal,
-  span: Span,
+  span: Span = node.span,
 ): PathHit {
   return { segments, path: formatPath(segments), target, valueKind: valueKindOf(node), span };
 }
@@ -112,22 +135,24 @@ function descend(node: JVal, segments: PathSegment[], off: number): PathHit | nu
   if (off < node.span.start || off >= node.span.end) return null;
 
   if (node.k === 'obj') {
-    for (const entry of node.entries) {
-      const seg = [...segments, keySegment(entry.key)];
+    for (const [i, entry] of node.entries.entries()) {
+      if (off < entry.key.span.start) return null;
       // 键命中：与该成员的值**同一条路径**，只把 target 标成 key（FR-P 决策 D-4）
-      if (off >= entry.key.span.start && off < entry.key.span.end) {
-        return hit(seg, 'key', entry.val, entry.key.span);
+      if (off < entry.key.span.end) {
+        return hit([...segments, keySegments(node)[i]], 'key', entry.val, entry.key.span);
       }
-      const sub = descend(entry.val, seg, off);
-      if (sub) return sub;
+      if (off >= entry.val.span.start && off < entry.val.span.end) {
+        return descend(entry.val, [...segments, keySegments(node)[i]], off);
+      }
     }
     return null;
   }
 
   if (node.k === 'arr') {
     for (let i = 0; i < node.items.length; i++) {
-      const sub = descend(node.items[i], [...segments, { kind: 'index', index: i }], off);
-      if (sub) return sub;
+      const item = node.items[i];
+      if (off < item.span.start) return null;
+      if (off < item.span.end) return descend(item, [...segments, { kind: 'index', index: i }], off);
     }
     return null;
   }
@@ -147,11 +172,11 @@ function bracketAt(node: JVal, segments: PathSegment[], off: number): PathHit | 
   }
 
   if (node.k === 'obj') {
-    for (const entry of node.entries) {
+    for (const [i, entry] of node.entries.entries()) {
       const span = entry.val.span;
-      if (off >= span.start && off <= span.end) {
-        const sub = bracketAt(entry.val, [...segments, keySegment(entry.key)], off);
-        if (sub) return sub;
+      if (off < span.start) return null;
+      if (off < span.end) {
+        return bracketAt(entry.val, [...segments, keySegments(node)[i]], off);
       }
     }
     return null;
@@ -159,9 +184,9 @@ function bracketAt(node: JVal, segments: PathSegment[], off: number): PathHit | 
 
   for (let i = 0; i < node.items.length; i++) {
     const span = node.items[i].span;
-    if (off >= span.start && off <= span.end) {
-      const sub = bracketAt(node.items[i], [...segments, { kind: 'index', index: i }], off);
-      if (sub) return sub;
+    if (off < span.start) return null;
+    if (off < span.end) {
+      return bracketAt(node.items[i], [...segments, { kind: 'index', index: i }], off);
     }
   }
   return null;
@@ -185,7 +210,6 @@ export function locate(ir: JVal | null | undefined, text: string, offset: number
   if (leaf) return leaf;
 
   if (BRACKET.has(ch)) return bracketAt(ir, [], offset);
-  if (SEPARATOR.has(ch)) return null;
   return null;
 }
 
@@ -208,11 +232,12 @@ export function siblingPath(segments: PathSegment[], dir: -1 | 1, ir: JVal): Pat
   if (!parent) return null;
   const last = segments[segments.length - 1];
   if (parent.k === 'obj' && last.kind === 'key') {
-    const i = parent.entries.findIndex((e) => keyToString(e.key) === last.key);
+    const siblings = keySegments(parent);
+    const i = siblings.findIndex((seg) => samePathSegment(seg, last));
     if (i < 0) return null;
-    const next = parent.entries[i + dir];
+    const next = siblings[i + dir];
     if (!next) return null;
-    return [...segments.slice(0, -1), keySegment(next.key)];
+    return [...segments.slice(0, -1), next];
   }
   if (parent.k === 'arr' && last.kind === 'index') {
     const next = segments.slice(0, -1).concat({ kind: 'index', index: last.index + dir });
@@ -222,20 +247,58 @@ export function siblingPath(segments: PathSegment[], dir: -1 | 1, ir: JVal): Pat
 }
 
 /** 从 IR 根节点按路径段解析出节点；任何越界 / 键不存在均返回 null */
-export function resolveSegments(ir: JVal, segments: PathSegment[]): JVal | null {
+export function resolveSegments(ir: JVal, segments: readonly PathSegment[]): JVal | null {
   let node: JVal = ir;
   for (const seg of segments) {
     if (seg.kind === 'key') {
       if (node.k !== 'obj') return null;
-      const found = node.entries.find((e) => keyToString(e.key) === seg.key);
-      if (!found) return null;
-      node = found.val;
+      const i = keySegments(node).findIndex((candidate) => samePathSegment(candidate, seg));
+      if (i < 0) return null;
+      node = node.entries[i].val;
     } else {
       if (node.k !== 'arr' || seg.index < 0 || seg.index >= node.items.length) return null;
       node = node.items[seg.index];
     }
   }
   return node;
+}
+
+/** 将导航目标转成与光标命中一致的显示数据。 */
+export function pathHitFor(ir: JVal, segments: PathSegment[]): PathHit | null {
+  const node = resolveSegments(ir, segments);
+  if (!node) return null;
+  return hit(segments, node.k === 'obj' || node.k === 'arr' ? 'container' : 'value', node);
+}
+
+export function pathNodeHit(node: PathNode): PathHit {
+  const target = node.node.k === 'obj' || node.node.k === 'arr' ? 'container' : 'value';
+  return hit(pathNodeSegments(node), target, node.node);
+}
+
+interface SourceCoordinates {
+  toEditor(sourceOffset: number): number;
+  toSource(editorOffset: number): number;
+}
+
+/** 编辑器将 CRLF 视作单个换行。索引被折叠的字符，保留原文坐标和复制内容。 */
+export function sourceCoordinates(text: string): SourceCoordinates {
+  const breaks: number[] = [];
+  for (let at = text.indexOf('\r\n'); at >= 0; at = text.indexOf('\r\n', at + 2)) breaks.push(at);
+  const before = (offset: number, editor: boolean): number => {
+    let low = 0;
+    let high = breaks.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      const position = editor ? breaks[middle] - middle : breaks[middle];
+      if (position < offset) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  };
+  return {
+    toEditor: (offset) => offset - before(offset, false),
+    toSource: (offset) => offset + before(offset, true),
+  };
 }
 
 /**
@@ -249,36 +312,107 @@ export function valueTextOf(node: JVal): string {
     case 'num': return node.raw;
     case 'bool': return node.value ? 'true' : 'false';
     case 'null': return 'null';
-    case 'arr': return '[' + node.items.map(valueTextOf).join(', ') + ']';
-    case 'obj':
-      return '{' + node.entries
-        .map((e) => JSON.stringify(keyToString(e.key)) + ': ' + valueTextOf(e.val))
-        .join(', ') + '}';
+    case 'arr':
+    case 'obj': return toJson(node, { compact: true });
   }
 }
 
-/**
- * v1.10 / Y-2：从 IR 中查找下一个同名键（深度优先，循环回绕）。
- * 返回完整路径段；找不到返回 null。
- */
-export function findNextKey(ir: JVal, key: string, from: PathSegment[]): PathSegment[] | null {
-  const all: PathSegment[][] = [];
-  const walk = (node: JVal, path: PathSegment[]): void => {
+/** 通过父级引用保留节点身份，展开/查询时才构造路径字符串。 */
+export interface PathNode {
+  node: JVal;
+  parent: PathNode | null;
+  segment: PathSegment | null;
+  index: number;
+  depth: number;
+}
+
+const roots = new WeakMap<JVal, PathNode>();
+const pathChildren = new WeakMap<PathNode, PathNode[]>();
+const keyIndexes = new WeakMap<JVal, Map<string, PathNode[]>>();
+const NO_CHILDREN: readonly PathNode[] = [];
+
+export function rootPathNode(ir: JVal): PathNode {
+  let root = roots.get(ir);
+  if (!root) {
+    root = { node: ir, parent: null, segment: null, index: 0, depth: 0 };
+    roots.set(ir, root);
+  }
+  return root;
+}
+
+export function pathNodeChildCount({ node }: PathNode): number {
+  if (node.k === 'obj') return node.entries.length;
+  if (node.k === 'arr') return node.items.length;
+  return 0;
+}
+
+export function pathNodeChildren(parent: PathNode): readonly PathNode[] {
+  const { node } = parent;
+  if (node.k !== 'obj' && node.k !== 'arr') return NO_CHILDREN;
+  let children = pathChildren.get(parent);
+  if (!children) {
+    const depth = parent.depth + 1;
     if (node.k === 'obj') {
-      for (const e of node.entries) {
-        const seg: PathSegment = keySegment(e.key);
-        if (keyToString(e.key) === key) all.push([...path, seg]);
-        walk(e.val, [...path, seg]);
-      }
-    } else if (node.k === 'arr') {
-      node.items.forEach((item, i) => walk(item, [...path, { kind: 'index', index: i }]));
+      const segments = keySegments(node);
+      children = node.entries.map(({ val }, index) => ({ node: val, parent, segment: segments[index], index, depth }));
+    } else {
+      children = node.items.map((item, index) => ({ node: item, parent, segment: { kind: 'index', index }, index, depth }));
     }
-  };
-  walk(ir, []);
-  if (all.length === 0) return null;
-  const cursor = formatPath(from);
-  const idx = all.findIndex((p) => formatPath(p) === cursor);
-  return all[(idx + 1) % all.length];
+    pathChildren.set(parent, children);
+  }
+  return children;
+}
+
+export function pathNodeSegments(node: PathNode): PathSegment[] {
+  const segments: PathSegment[] = [];
+  for (let current: PathNode | null = node; current; current = current.parent) {
+    if (current.segment) segments.push(current.segment);
+  }
+  return segments.reverse();
+}
+
+export function pathNodeAt(ir: JVal, segments: readonly PathSegment[]): PathNode | null {
+  let node = rootPathNode(ir);
+  for (const segment of segments) {
+    const children = pathNodeChildren(node);
+    const next = segment.kind === 'index'
+      ? (node.node.k === 'arr' ? children[segment.index] : undefined)
+      : children.find((child) => samePathSegment(child.segment!, segment));
+    if (!next) return null;
+    node = next;
+  }
+  return node;
+}
+
+/** 文档顺序（深度优先）的同名字段。每个文档只索引一次。 */
+export function pathsWithKey(ir: JVal, key: string): readonly PathNode[] {
+  let index = keyIndexes.get(ir);
+  if (!index) {
+    index = new Map();
+    const stack = [rootPathNode(ir)];
+    while (stack.length) {
+      const current = stack.pop()!;
+      if (current.segment?.kind === 'key') {
+        const name = current.segment.key;
+        const matches = index.get(name);
+        if (matches) matches.push(current);
+        else index.set(name, [current]);
+      }
+      const children = pathNodeChildren(current);
+      for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
+    }
+    keyIndexes.set(ir, index);
+  }
+  return index.get(key) ?? NO_CHILDREN;
+}
+
+/** 从当前字段起按文档顺序查找同名字段，最后一项回到第一项。 */
+export function findNextKey(ir: JVal, key: string, from: PathSegment[]): PathSegment[] | null {
+  const matches = pathsWithKey(ir, key);
+  if (!matches.length) return null;
+  const current = pathNodeAt(ir, from);
+  const index = current ? matches.indexOf(current) : -1;
+  return pathNodeSegments(matches[(index + 1) % matches.length]);
 }
 
 /** 输出区二次解析支持的输出语言（java 为转义串，坐标系不可映射，FR-P8） */

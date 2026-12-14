@@ -711,14 +711,14 @@ body {
   align-items: center;
 }
 
-/* 模式 chip：真实文本仍是「档位：容错」，视觉只显示短标签，兼容测试断言 */
+/* 直接显示当前模式，避免伪元素文字与实际状态不一致。 */
 .mode-btn {
   height: 26px;
   padding: 0 9px;
   border: var(--rule) solid var(--dsw-alias-border-l2);
   border-radius: 999px;
   background: var(--bg);
-  font-size: 0;
+  font-size: 12px;
   gap: 5px;
 }
 
@@ -729,13 +729,6 @@ body {
   flex: none;
   border-radius: 50%;
   background: var(--text-faint);
-}
-
-.mode-btn::after {
-  content: attr(data-short);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text);
 }
 
 .mode-btn:hover:not(:disabled) {
@@ -1281,7 +1274,7 @@ body.theme-dark .seg__btn--on {
   pointer-events: none;
 }
 
-.app--panel .empty-out {
+:is(.app--panel, .app--large.is-narrow) .empty-out {
   top: var(--pane-head-h-panel);
 }
 
@@ -1504,6 +1497,11 @@ body.theme-dark .seg__btn--on {
 }
 
 /* ── 底部操作栏 ──────────────────────────────────────────── */
+/* 入场动画会创建堆叠上下文。菜单打开时须高于分隔条和编辑器空态。 */
+.toolbar:has(.more-menu:not([hidden])) {
+  z-index: 6;
+}
+
 .toolbar {
   position: relative;
   flex: none;
@@ -1701,8 +1699,7 @@ body.theme-dark .seg__btn--on {
   gap: 0;
 }
 
-.more-menu .mode-btn::before,
-.more-menu .mode-btn::after {
+.more-menu .mode-btn::before {
   display: none;
 }
 
@@ -2220,10 +2217,9 @@ body.theme-dark .cmp__dialog {
 
 /* ── 片段条 ──────────────────────────────────────────────── */
 .snippetbar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
+  flex: none;
+  max-height: 28vh;
+  overflow: auto;
   padding: 5px 10px;
   background: var(--bg);
   border-bottom: var(--rule) solid var(--border);
@@ -2427,253 +2423,250 @@ body.theme-dark .cmp__dialog {
 }
 
 /* ── 侧边栏形态：320–400px 的真实约束 ───────────────────── */
-.app--panel .topbar {
+:is(.app--panel, .app--large.is-narrow) .topbar {
   height: var(--topbar-h-panel);
   gap: 10px;
   padding: 0 10px;
 }
 
-.app--panel .brand {
+:is(.app--panel, .app--large.is-narrow) .brand {
   gap: 7px;
 }
 
-.app--panel .brand__badge {
+:is(.app--panel, .app--large.is-narrow) .brand__badge {
   width: 20px;
   height: 20px;
   border-radius: 5px;
 }
 
-.app--panel .brand__badge .ico {
+:is(.app--panel, .app--large.is-narrow) .brand__badge .ico {
   width: 13px;
   height: 13px;
 }
 
-.app--panel .brand__mark {
+:is(.app--panel, .app--large.is-narrow) .brand__mark {
   font-size: 12px;
   line-height: 14px;
 }
 
-.app--panel .brand__sub {
+:is(.app--panel, .app--large.is-narrow) .brand__sub {
   display: none;
 }
 
-.app--panel .tabbar {
+:is(.app--panel, .app--large.is-narrow) .tabbar {
   gap: 0;
 }
 
-.app--panel .tab {
+:is(.app--panel, .app--large.is-narrow) .tab {
   height: 28px;
   gap: 0;
   padding: 0 7px;
   font-size: 11.5px;
 }
 
-.app--panel .tab__ico {
+:is(.app--panel, .app--large.is-narrow) .tab__ico {
   display: none;
 }
 
-.app--panel .local-pill {
+:is(.app--panel, .app--large.is-narrow) .local-pill {
   display: none;
 }
 
-.app--panel .topbar__tool {
+:is(.app--panel, .app--large.is-narrow) .topbar__tool {
   margin-left: 0;
 }
 
-.app--panel .enlarge {
+:is(.app--panel, .app--large.is-narrow) .enlarge {
   width: 28px;
   padding: 0;
 }
 
-.app--panel .enlarge .enlarge__label {
+:is(.app--panel, .app--large.is-narrow) .enlarge .enlarge__label {
   display: none;
 }
 
-.app--panel .detectbar {
+:is(.app--panel, .app--large.is-narrow) .detectbar {
   min-height: var(--detect-h-panel);
   gap: 6px;
   padding: 6px 10px;
 }
 
-.app--panel .detectbar__label {
+:is(.app--panel, .app--large.is-narrow) .detectbar__label {
   min-height: 26px;
 }
 
-.app--panel .sel__trigger {
+:is(.app--panel, .app--large.is-narrow) .sel__trigger {
   height: 26px;
   gap: 5px;
   padding: 0 7px 0 8px;
   font-size: 11.5px;
 }
 
-.app--panel .sel__tag {
+:is(.app--panel, .app--large.is-narrow) .sel__tag {
   font-size: 8.5px;
 }
 
-.app--panel .sel__value {
+:is(.app--panel, .app--large.is-narrow) .sel__value {
   max-width: 112px;
 }
 
-.app--panel .auto-badge {
+:is(.app--panel, .app--large.is-narrow) .auto-badge {
   display: none;
 }
 
-.app--panel .target-hint {
+:is(.app--panel, .app--large.is-narrow) .target-hint {
   height: 18px;
   padding: 0 5px;
   font-size: 9px;
 }
 
-.app--panel .seg {
+:is(.app--panel, .app--large.is-narrow) .seg {
   height: 26px;
 }
 
-.app--panel .seg__btn {
+:is(.app--panel, .app--large.is-narrow) .seg__btn {
   height: 20px;
   padding: 0 7px;
   font-size: 10.5px;
 }
 
-.app--panel .wrapq {
+:is(.app--panel, .app--large.is-narrow) .wrapq {
   height: 22px;
   font-size: 11px;
 }
 
-.app--panel .pathbar {
+:is(.app--panel, .app--large.is-narrow) .pathbar {
   height: 30px;
   gap: 6px;
   padding: 0 10px;
 }
 
-.app--panel .pathbar__hint {
+:is(.app--panel, .app--large.is-narrow) .pathbar__hint {
   display: none;
 }
 
-.app--panel .pathbar__path {
+:is(.app--panel, .app--large.is-narrow) .pathbar__path {
   font-size: 11px;
 }
 
-.app--panel .badge--kind {
+:is(.app--panel, .app--large.is-narrow) .badge--kind {
   height: 17px;
   padding: 0 5px;
   font-size: 9px;
 }
 
-.app--panel .pathbar__copy {
+:is(.app--panel, .app--large.is-narrow) .pathbar__copy {
   height: 22px;
   padding: 0 6px;
   font-size: 10.5px;
 }
 
-.app--panel .pane__head {
+:is(.app--panel, .app--large.is-narrow) .pane__head {
   height: var(--pane-head-h-panel);
   gap: 6px;
   padding: 0 10px;
 }
 
-.app--panel .pane__title {
+:is(.app--panel, .app--large.is-narrow) .pane__title {
   font-size: 11.5px;
 }
 
-.app--panel .pane__kicker {
+:is(.app--panel, .app--large.is-narrow) .pane__kicker {
   display: none;
 }
 
-.app--panel .stats {
+:is(.app--panel, .app--large.is-narrow) .stats {
   font-size: 10px;
 }
 
-.app--panel .pane__clear {
+:is(.app--panel, .app--large.is-narrow) .pane__clear {
   height: 22px;
   padding: 0 6px;
   font-size: 10.5px;
 }
 
-.app--panel .splitter {
+:is(.app--panel, .app--large.is-narrow) .splitter {
   flex-basis: 6px;
 }
 
-.app--panel .emptyhints {
+:is(.app--panel, .app--large.is-narrow) .emptyhints {
   top: var(--pane-head-h-panel);
   gap: 6px;
   padding: 14px;
 }
 
-.app--panel .emptyhints__badge {
+:is(.app--panel, .app--large.is-narrow) .emptyhints__badge {
   width: 32px;
   height: 32px;
   border-radius: 9px;
 }
 
-.app--panel .emptyhints__title {
+:is(.app--panel, .app--large.is-narrow) .emptyhints__title {
   font-size: 12px;
 }
 
-.app--panel .emptyhints__text {
+:is(.app--panel, .app--large.is-narrow) .emptyhints__text {
   font-size: 10px;
   line-height: 1.55;
 }
 
-.app--panel .emptyhints__text br {
+:is(.app--panel, .app--large.is-narrow) .emptyhints__text br {
   display: none;
 }
 
-.app--panel .emptyhints__btns .btn {
+:is(.app--panel, .app--large.is-narrow) .emptyhints__btns .btn {
   flex: 1 1 auto;
   min-width: 0;
 }
 
-.app--panel .fixbar {
+:is(.app--panel, .app--large.is-narrow) .fixbar {
   min-height: 28px;
   padding: 4px 10px;
   font-size: 10.5px;
 }
 
-.app--panel .fixbar__detail {
+:is(.app--panel, .app--large.is-narrow) .fixbar__detail {
   font-size: 10px;
 }
 
-.app--panel .typepanel {
+:is(.app--panel, .app--large.is-narrow) .typepanel {
   max-height: 150px;
 }
 
-.app--panel .typepanel__head {
+:is(.app--panel, .app--large.is-narrow) .typepanel__head {
   min-height: 28px;
   padding: 3px 10px;
   font-size: 11px;
 }
 
-.app--panel .typepanel__note {
+:is(.app--panel, .app--large.is-narrow) .typepanel__note {
   display: none;
 }
 
-.app--panel .typepanel__row {
+:is(.app--panel, .app--large.is-narrow) .typepanel__row {
   min-height: 28px;
   gap: 6px;
   padding: 2px 10px;
 }
 
-.app--panel .typepanel__path {
+:is(.app--panel, .app--large.is-narrow) .typepanel__path {
   font-size: 10px;
 }
 
-.app--panel .typepanel__tools {
+:is(.app--panel, .app--large.is-narrow) .typepanel__tools {
   padding: 4px 10px 6px;
 }
 
-.app--panel .editor .cm-content {
+:is(.app--panel, .app--large.is-narrow) .editor .cm-content {
   font-size: var(--code-size-panel);
 }
 
-.app--panel .editor .cm-gutters {
+:is(.app--panel, .app--large.is-narrow) .editor .cm-gutters {
   font-size: 9.5px;
-}
-
-.app--panel .editor .cm-gutters {
   min-width: 30px;
 }
 
-.app--panel .toolbar {
+:is(.app--panel, .app--large.is-narrow) .toolbar {
   flex-wrap: wrap;
   row-gap: 8px;
   column-gap: 8px;
@@ -2681,63 +2674,63 @@ body.theme-dark .cmp__dialog {
   padding: 8px 10px;
 }
 
-.app--panel .status {
+:is(.app--panel, .app--large.is-narrow) .status {
   flex: 0 1 auto;
 }
 
-.app--panel .statusmsg {
+:is(.app--panel, .app--large.is-narrow) .statusmsg {
   font-size: 11.5px;
 }
 
-.app--panel .status__meta {
+:is(.app--panel, .app--large.is-narrow) .status__meta {
   display: none;
 }
 
-.app--panel .status__modes {
+:is(.app--panel, .app--large.is-narrow) .status__modes {
   display: inline-flex;
 }
 
-.app--panel .toolbar__actions {
+:is(.app--panel, .app--large.is-narrow) .toolbar__actions {
   flex: 1 1 100%;
   margin-left: 0;
   gap: 6px;
   flex-wrap: nowrap;
 }
 
-.app--panel .toolbar__actions .btn:not(.btn--icon) {
+:is(.app--panel, .app--large.is-narrow) .toolbar__actions .btn:not(.btn--icon) {
   flex: 1 1 auto;
   min-width: 0;
 }
 
-.app--panel .toolbar__actions .btn--icon {
+:is(.app--panel, .app--large.is-narrow) .toolbar__actions .btn--icon {
   flex: 0 0 28px;
 }
 
-.app--panel #btnDownload {
+:is(.app--panel, .app--large.is-narrow) #btnDownload {
   flex: 0 0 28px;
   width: 28px;
   padding: 0;
   gap: 0;
 }
 
-.app--panel #btnDownload .btn__label {
+:is(.app--panel, .app--large.is-narrow) #btnDownload .btn__label {
   display: none;
 }
 
-.app--panel .toolbar__sep {
+:is(.app--panel, .app--large.is-narrow) .toolbar__sep {
   display: none;
 }
 
-.app--panel .statusmsg {
+:is(.app--panel, .app--large.is-narrow) .statusmsg {
   max-width: 220px;
 }
 
-.app--panel .suggest {
+:is(.app--panel, .app--large.is-narrow) .suggest {
   gap: 7px;
   padding: 8px 10px;
 }
 
-.app--panel .suggest__btn {
+:is(.app--panel, .app--large.is-narrow) .suggest__btn {
   flex: 1 1 auto;
   font-size: 11px;
 }
@@ -2793,16 +2786,16 @@ body.theme-dark .cmp__dialog {
 
 /* 320px 兜底：动作行只保留核心 + 更多 */
 @media (max-width: 340px) {
-  .app--panel .statusmsg {
+  :is(.app--panel, .app--large.is-narrow) .statusmsg {
     max-width: 190px;
   }
-  .app--panel .pane__kicker {
+  :is(.app--panel, .app--large.is-narrow) .pane__kicker {
     display: none;
   }
-  .app--panel .tab {
+  :is(.app--panel, .app--large.is-narrow) .tab {
     padding: 0 6px;
   }
-  .app--panel .more-menu {
+  :is(.app--panel, .app--large.is-narrow) .more-menu {
     right: 8px;
     min-width: 216px;
   }
@@ -2823,7 +2816,7 @@ body.theme-dark .cmp__dialog {
 .app.is-lite .sel__menu,
 .app.is-lite .fixbar,
 .app.is-lite .suggest,
-.app.is-lite .cmp {
+.app.is-lite ~ .cmp {
   animation: none;
 }
 /* ── v1.9.0：命令帮助 / 错误详情 / 文件入口 / 宽屏分栏 ─────────────── */
@@ -2863,7 +2856,7 @@ body.theme-dark .cmp__dialog {
 .cmdhelp__region {
   margin-left: auto;
   font-size: 11px;
-  color: var(--text-subtle);
+  color: var(--text-dim);
 }
 .cmdhelp__body {
   flex: 1 1 auto;
@@ -2876,7 +2869,7 @@ body.theme-dark .cmp__dialog {
   font-size: 10.5px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--text-subtle);
+  color: var(--text-dim);
 }
 .cmdhelp__row {
   display: flex;
@@ -2906,7 +2899,7 @@ body.theme-dark .cmp__dialog {
   flex: none;
   padding: 9px 14px;
   font-size: 10.5px;
-  color: var(--text-subtle);
+  color: var(--text-dim);
   border-top: var(--rule) solid var(--dsw-alias-border-l1);
 }
 
@@ -2944,42 +2937,34 @@ body.theme-dark .cmp__dialog {
   overflow: auto;
   margin: 0;
   padding: 14px;
-  font-family: var(--font-mono);
+  font-family: var(--mono);
   font-size: 12px;
   line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-word;
-  color: var(--dsw-alias-state-error-label, var(--text));
+  color: var(--danger);
 }
 
-/* 独立页宽屏左右分栏：只作用于 tab 形态，侧边栏保持上下分区 */
-.app--large.is-wide {
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-content: stretch;
-}
-.app--large.is-wide > .topbar,
-.app--large.is-wide > .detectbar,
-.app--large.is-wide > .pathbar,
-.app--large.is-wide > .toolbar {
-  flex: 0 0 100%;
-  width: 100%;
-}
-.app--large.is-wide > .pane {
+/* 只有编辑窗格参与分栏。状态、导航和提示保持正常文档顺序。 */
+.workspace-panes {
   flex: 1 1 0;
-  height: auto;
-  min-height: 0;
+  min-height: 184px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
-.app--large.is-wide > .splitter {
-  flex: 0 0 7px;
+.app--large.is-wide .workspace-panes {
+  display: grid;
+  grid-template-columns: var(--split-columns, 1fr 7px 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.app--large.is-wide .splitter {
   height: auto;
   cursor: col-resize;
-  border-top: 0;
-  border-bottom: 0;
-  border-left: var(--rule) solid var(--dsw-alias-border-l1);
-  border-right: var(--rule) solid var(--dsw-alias-border-l1);
+  border-block: 0;
+  border-inline: var(--rule) solid var(--border);
 }
-.app--large.is-wide > .splitter::after {
+.app--large.is-wide .splitter::after {
   width: 2px;
   height: 36px;
 }
@@ -3023,4 +3008,88 @@ body.theme-dark .cmp__dialog {
   color: var(--text);
   background: var(--bg);
   border: var(--rule) solid var(--dsw-alias-border-l2);
+}
+
+.more-menu { max-height: calc(100vh - 118px); overflow: auto; }
+.toolbar__actions { max-width: 100%; }
+.status__led[data-phase="processing"],
+.status__led[data-phase="pending"] { background: var(--warn); }
+.typepanel { max-height: min(164px, 50%); }
+.typepanel__head {
+  font-family: inherit;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  cursor: pointer;
+}
+.typepanel__note { padding-inline: 12px; color: var(--text-dim); }
+.typepanel.is-collapsed > :not(.typepanel__head) { display: none; }
+.typepanel__row.is-overridden { background: var(--signal-soft); }
+.typepanel__row.is-overridden::before { content: '已覆盖'; color: var(--signal); font-size: 11px; }
+.cmdhelp__search {
+  margin: 10px 14px 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg-inset);
+  color: var(--text);
+  font: inherit;
+  padding: 8px 10px;
+}
+.cmdhelp__row.is-current { color: var(--signal); background: var(--signal-soft); }
+.action-feedback {
+  position: absolute;
+  z-index: 99;
+  bottom: 84px;
+  left: 50%;
+  width: max-content;
+  max-width: 92%;
+  transform: translateX(-50%);
+  padding: 7px 12px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: var(--lift);
+}
+.app[data-channel="escape"] [data-example]:not([data-example="library"]) { display: none; }
+.examples {
+  width: min(480px, 94vw);
+  max-height: 88vh;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--text);
+  background: var(--bg-panel);
+  box-shadow: var(--pop-shadow);
+}
+.examples::backdrop { background: color-mix(in srgb, var(--text) 20%, transparent); }
+.examples header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.examples select, .snippetbar input { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--border-strong); border-radius: 5px; padding: 5px; }
+.examples select { width: 100%; }
+.examples pre, .snippetbar pre { background: var(--bg-recess); font: 12px/1.6 var(--mono); padding: 10px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.examples p { font-size: 13px; line-height: 1.6; }
+.snippetbar summary { cursor: pointer; color: var(--text-dim); font-weight: 500; }
+.snippetbar[open] summary { margin-bottom: 5px; }
+.snippetbar input { min-width: 0; max-width: 60%; }
+.snippetbar__row { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; padding-block: 3px; }
+.snippetbar__row .btn { padding-inline: 4px; }
+.snippetbar__chip, .snippetbar__row input { flex: 1 1 68px; min-width: 0; text-align: left; }
+.snippetbar pre { flex: 1 1 100%; max-height: 140px; overflow: auto; }
+@media (max-width: 1130px) {
+  .app--large .toolbar { padding-block: 7px; }
+  .app--large .toolbar__actions { flex-wrap: wrap; }
+  .app--large .status__meta { display: none; }
+}
+@media (max-width: 580px) {
+  .brand__text, .pathnav__label { display: none; }
+  .app .pathnav { padding-inline: 6px; gap: 2px; }
+  .app .pathbar__nav { padding-inline: 5px; }
+  .app .toolbar__actions .btn { padding-inline: 6px; }
+  .app .emptyhints__btns { gap: 4px; max-width: 320px; }
+  .app .emptyhints__btns .btn { padding-inline: 6px; }
+  .app .status { max-width: 100%; }
+  .app .pane__head { gap: 4px; }
+  .app .stats { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+@media (max-height: 600px) {
+  .app .emptyhints__text, .app .emptyhints__kbd, .app .emptyhints__badge { display: none; }
 }

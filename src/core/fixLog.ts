@@ -26,6 +26,7 @@ const ACTION_TEXT: Record<Mark['type'], string> = {
   quote_fixed: '引号未闭合，已容错闭合',
   key_quoted: '键名补充引号',
   trailing_comma: '删除末尾多余逗号',
+  optional_comma: '移除可选的尾逗号',
   missing_comma: '补充缺失的逗号',
   tail_ignored: '忽略主干结构之后的残留内容',
   prefix_stripped: '剥离日志前缀',
@@ -35,6 +36,8 @@ const ACTION_TEXT: Record<Mark['type'], string> = {
   nonstring_key: '非字符串键转换为字符串',
   string_edge: '字符串边界容错',
   escaped_quote: '字符串内引号转义',
+  escape_normalized: '无效字符串转义已规范化',
+  key_collision: '转换后的键冲突，求值时后者将覆盖前者',
 };
 
 const MAX_SNIPPET = 24;
@@ -72,8 +75,11 @@ export function dedupeFixes(fixes: FixEntry[]): FixEntry[] {
 export interface DuplicateInfo {
   count: number;
   keys: string[];
+  /** 跨语言转换时，提示仍依据 Python 源键的相等规则。 */
+  source?: 'python';
 }
 
 export function formatDuplicateHint(dup: DuplicateInfo): string {
-  return `存在重复键 ${dup.count} 个，目标语言求值时后者将覆盖前者（${dup.keys.join('、')}）`;
+  const language = dup.source === 'python' ? 'Python 源字面量' : '目标语言';
+  return `存在重复键 ${dup.count} 个，${language}求值时后者将覆盖前者（${dup.keys.join('、')}）`;
 }

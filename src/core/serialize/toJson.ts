@@ -48,7 +48,7 @@ export function toJson(ir: JVal, opts: SerializeOptions = {}): string {
             if (!inline) out.push('\n');
           }
           if (!inline) out.push(' '.repeat((depth + 1) * step));
-          out.push(encodeJsonString(keyToString(e.key), opts.deadline));
+          out.push(encodeJsonString(keyToString(e.key, opts.deadline), opts.deadline));
           out.push(colon);
           walk(e.val, depth + 1);
         });

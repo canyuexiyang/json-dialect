@@ -46,7 +46,7 @@ export function toPython(
           }
           if (!compact) out.push(' '.repeat((depth + 1) * step));
           if (opts.preserveTypes) walk(e.key, depth + 1);
-          else out.push(encodePythonString(keyToString(e.key), opts.deadline));
+          else out.push(encodePythonString(keyToString(e.key, opts.deadline), opts.deadline));
           out.push(': ');
           walk(e.val, depth + 1);
         });

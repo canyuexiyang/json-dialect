@@ -20,6 +20,9 @@ export interface SessionState {
   source?: string;
   locked?: boolean;
   compact?: boolean;
+  minify?: boolean;
+  stripQuotes?: boolean;
+  strictJson?: boolean;
   overrides?: Array<[string, string]>;
   /** O-9：tab / 目标 / 严格档 / 转义设置需一并继承，否则放大页回到默认 tab */
   tab?: string;
@@ -130,6 +133,9 @@ export interface Prefs {
   strict?: boolean;
   /** FR-I5：转义 tab 的方向（去除转义 / 增加转义），历史偏好覆盖默认值 */
   escapeDir?: string;
+  escapeStyle?: string;
+  stripQuotes?: boolean;
+  strictJson?: boolean;
   /** v1.5 / D3：转义 tab encode 是否包裹外层引号 */
   wrapQuotes?: boolean;
   /** v1.3.1：宽度引导条已被用户关闭（侧边栏宽度无 API，只能提示一次） */
@@ -161,8 +167,32 @@ export async function loadPrefs(): Promise<Prefs> {
 export async function savePrefs(p: Prefs): Promise<void> {
   try {
     if (!chrome?.storage?.local) return;
+    // 侧边栏不掌管独立页的分栏偏好，保留其最新值。
+    if (p.wideLayout === undefined) {
+      const { wideLayout } = await loadPrefs();
+      if (typeof wideLayout === 'boolean') p.wideLayout = wideLayout;
+    }
     await withTimeout(chrome.storage.local.set({ [PREF_KEY]: p }), 1500, undefined);
   } catch {
     // ignore
+  }
+}
+
+/** 只在同源扩展页间传递接收回执，正文仍仅通过 storage.session 交接。 */
+export function acknowledgeSession(id: string): void {
+  const channel = new BroadcastChannel(`json-dialect-received:${id}`);
+  channel.postMessage('received');
+  channel.close();
+}
+
+export async function waitForReceiver(id: string): Promise<boolean> {
+  const channel = new BroadcastChannel(`json-dialect-received:${id}`);
+  try {
+    const received = new Promise<boolean>(resolve => {
+      channel.onmessage = event => { if (event.data === 'received') resolve(true); };
+    });
+    return await withTimeout(received, 4500, false);
+  } finally {
+    channel.close();
   }
 }

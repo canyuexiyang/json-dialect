@@ -20,6 +20,10 @@ export default defineConfig({
       // service worker 必须是单文件、路径固定、无哈希 —— MV3 按 manifest 里的路径加载。
       // 输出 .js 而非 .ts：chrome-extension:// 下 .ts 的 MIME 判定不可靠。
       output: {
+        // 两个入口共用编辑器依赖，独立构建后业务改动不影响这部分的资源哈希。
+        manualChunks(id) {
+          if (id.includes('/node_modules/')) return 'editor';
+        },
         entryFileNames: (chunk: { name: string }) =>
           chunk.name === 'background' ? 'background.js' : 'assets/[name]-[hash].js',
       },
