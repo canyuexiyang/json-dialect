@@ -1706,10 +1706,13 @@ export async function verifyPolicy({ browser, base, check }) {
     const page = await browser.newPage();
     try {
       const external = await preparePage(page, base);
+      // 前序用例已访问过两个入口。条件请求返回 304 时，CDP 不会重复提供缓存的策略头。
+      await page.setCacheEnabled(false);
       const response = await page.goto(base + '/' + file);
       await page.waitForSelector('#editorIn .cm-content');
       const header = response.headers()['content-security-policy'];
-      check(file + ' · 测试页面沿用构建清单的安全策略', !!policy && header === policy, header);
+      check(file + ' · 测试页面沿用构建清单的安全策略', !!policy && response.status() === 200 && header === policy,
+        { status: response.status(), header });
       const sent = [];
       page.on('request', req => sent.push(req.url()));
       const denied = await page.evaluate(async () => {
