@@ -1,7 +1,7 @@
 import { explicitJson, type ExplicitJson } from '../core/characters.js';
 import { copyText } from './clipboard.js';
 import { openStructureCopy } from './copyDialog.js';
-import { createDialog, makeButton } from './dialogs.js';
+import { createDialog, makeButton, setPreviewText } from './dialogs.js';
 import { downloadFile, timestamp } from './download.js';
 import { SliceTask } from './sliceTask.js';
 
@@ -61,7 +61,7 @@ export function showCharacterExport(text: string, current: () => boolean, trigge
     result = next;
     const clipped = next.text.length > 24000;
     const end = clipped && /[\ud800-\udbff]/.test(next.text[23999]) ? 23999 : 24000;
-    preview.value = next.text.slice(0, end);
+    setPreviewText(preview, next.text.slice(0, end));
     status.textContent = '已转义 ' + next.changed + ' 处。' +
       (clipped ? '仅预览开头，复制和下载包含全部内容。' : '已展示全部内容。');
     copy.disabled = download.disabled = false;

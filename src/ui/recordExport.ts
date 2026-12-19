@@ -1,10 +1,11 @@
-import type { JVal } from '../core/ir.js';
+import { arr, EMPTY_SPAN, type JVal } from '../core/ir.js';
 import { serializeRecords, type RecordFormat, type RecordExport } from '../core/records.js';
 import { copyText } from './clipboard.js';
 import { openStructureCopy } from './copyDialog.js';
-import { createDialog, makeButton } from './dialogs.js';
+import { createDialog, makeButton, setPreviewText } from './dialogs.js';
 import { downloadFile, timestamp } from './download.js';
 import { SliceTask } from './sliceTask.js';
+import { showRedaction } from './redaction.js';
 import './recordExport.css';
 
 export interface RecordSelection {
@@ -32,9 +33,11 @@ export function showRecordExport(selection: RecordSelection, trigger: HTMLElemen
     '<p class="records__note" role="status"></p><p class="records__hint"></p>' +
     '<footer class="tool-dialog__foot"></footer>';
   el.querySelector('h2')!.textContent = selection.title;
-  const close = makeButton('关闭');
+  const close = makeButton('关闭', 'btn btn--ghost records__close');
   close.addEventListener('click', dialog.close);
-  el.querySelector('header')!.appendChild(close);
+  const redact = makeButton('脱敏预览', 'btn records__redact');
+  redact.title = '仅处理本次提取的完整结果，保留当前格式，原文不进入剪贴板';
+  el.querySelector('header')!.append(redact, close);
   const json = makeButton('JSON 数组');
   const ndjson = makeButton('NDJSON');
   el.querySelector('[role=group]')!.append(json, ndjson);
@@ -55,7 +58,7 @@ export function showRecordExport(selection: RecordSelection, trigger: HTMLElemen
 
   function freeze(message: string): void {
     result = undefined;
-    copy.disabled = download.disabled = reuse.disabled = true;
+    redact.disabled = copy.disabled = download.disabled = reuse.disabled = true;
     preview.value = '';
     notice.hidden = true;
     note.textContent = message;
@@ -77,10 +80,9 @@ export function showRecordExport(selection: RecordSelection, trigger: HTMLElemen
     const clipped = text.length > PREVIEW_UNITS;
     let end = PREVIEW_UNITS;
     if (clipped && text.charCodeAt(end - 1) >= 0xd800 && text.charCodeAt(end - 1) <= 0xdbff) end--;
-    preview.value = clipped ? text.slice(0, end) : text;
-    preview.scrollTop = 0;
+    setPreviewText(preview, clipped ? text.slice(0, end) : text);
     note.textContent = clipped ? '仅预览开头，复制和下载均包含全部 ' + data.count + ' 项' : '已展示全部 ' + data.count + ' 项';
-    copy.disabled = download.disabled = false;
+    redact.disabled = copy.disabled = download.disabled = false;
     reuse.disabled = reuse.hidden || !!data.replaceBlocked;
     el.removeAttribute('aria-busy');
   }
@@ -112,6 +114,18 @@ export function showRecordExport(selection: RecordSelection, trigger: HTMLElemen
 
   json.addEventListener('click', () => { if (format !== 'json') build('json'); });
   ndjson.addEventListener('click', () => { if (format !== 'ndjson') build('ndjson'); });
+  redact.addEventListener('click', () => {
+    if (!valid() || !result) return;
+    const ready = result;
+    // 直接使用已选记录，包含所有页及选列后的字段，绝不读取截短预览或写入主编辑器。
+    showRedaction([{
+      label: '提取 ' + ready.count + ' 项',
+      ir: arr(selection.records.map(ref => ref.node), EMPTY_SPAN),
+      recordFormat: format,
+      notice: '仅包含本次提取的 ' + ready.count + ' 项。返回提取窗口后仍是未脱敏结果。',
+      current: () => el.open && result === ready && selection.current(),
+    }], 0, redact);
+  });
   copy.addEventListener('click', async () => {
     if (!valid() || !result) return;
     const data = result;

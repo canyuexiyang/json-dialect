@@ -31,6 +31,20 @@ export async function verifyBatchReview(ctx) {
         await page.$eval('.batch-dialog [data-copy]', el => el.disabled), mark);
       await page.click('.batch-row__edit');
       await page.waitForSelector('[data-repair-input]');
+      await page.$eval('[data-repair-input]', field => {
+        field.value = '{"title":"' + '12345'.repeat(1600) + '",\n"price":}';
+        field.setSelectionRange(0, 0);
+        field.scrollTop = 0;
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await page.click('.batch-repair__check');
+      await page.waitForSelector('[data-repair-input][aria-invalid="true"]:focus');
+      const invalid = await page.$eval('[data-repair-input]', field => ({
+        selected: field.value.substring(field.selectionStart, field.selectionEnd),
+        top: field.scrollTop, bottom: field.scrollHeight - field.scrollTop - field.clientHeight,
+      }));
+      check(width + ' · 修订长文本失败后选中并显示末尾错误',
+        invalid.selected === '}' && invalid.top > 0 && invalid.bottom < 30, invalid);
       await selectAll(page);
       await page.keyboard.type('{\n"id":9007199254740994,\n"price":1.2300e-9\n}');
       await page.click('.batch-repair__check');
@@ -74,7 +88,7 @@ export async function verifyBatchReview(ctx) {
       await page.keyboard.up(mod);
       const restored = await editorClipboardEvent(page);
       check(width + ' · 确认替换后一次撤销逐字还原 CRLF、CR 及原错误',
-        replaced === array && restored === source && workers.filter(file => file.includes('batch.worker-')).length === 2,
+        replaced === array && restored === source && workers.filter(file => file.includes('batch.worker-')).length === 3,
         { replaced, restored, workers });
     }, { panel, dark: panel, height: panel ? 720 : 780 });
   }

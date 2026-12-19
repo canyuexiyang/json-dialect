@@ -1,5 +1,6 @@
 import { MAX_COMPARE_CHARS } from '../core/diff.js';
 import { sourceCoordinates } from '../core/path.js';
+import { focusTextRange, setPreviewText } from './dialogs.js';
 import { readLocalText } from './localText.js';
 import { button, element } from './compareView.js';
 
@@ -85,10 +86,8 @@ export function createCompareInput(side: '左侧' | '右侧', initial: string, h
     version++;
     pending = false;
     source = data;
-    field.value = source.text;
+    setPreviewText(field, source.text);
     normalized = field.value;
-    field.setSelectionRange(0, 0);
-    field.scrollTop = field.scrollLeft = 0;
     pasted = undefined;
     selection = undefined;
     infoText();
@@ -172,12 +171,7 @@ export function createCompareInput(side: '左侧' | '右侧', initial: string, h
 
   function jump({ start, end, line }: { start: number; end: number; line: number }): void {
     const coords = sourceCoordinates(get().text);
-    const from = coords.toEditor(start);
-    // Chromium 仅在获得焦点时滚到折叠光标。先定位起点，再扩选，否则长行会停在上一次编辑处。
-    if (document.activeElement === field && field.scrollWidth > field.clientWidth) field.blur();
-    field.setSelectionRange(from, from);
-    field.focus();
-    field.setSelectionRange(from, coords.toEditor(end));
+    focusTextRange(field, coords.toEditor(start), coords.toEditor(end));
     const height = Number.parseFloat(getComputedStyle(field).lineHeight);
     if (Number.isFinite(height)) field.scrollTop = height * (line - 1);
   }

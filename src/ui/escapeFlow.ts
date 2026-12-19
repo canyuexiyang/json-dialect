@@ -1,7 +1,7 @@
 import { escapeFrame, runEscapeSteps, type EscapeRun, type EscapeStep } from '../core/escapeSteps.js';
 import { sourceCoordinates } from '../core/path.js';
 import { ESCAPE_LABEL } from '../core/escapeText.js';
-import { createDialog, makeButton } from './dialogs.js';
+import { createDialog, focusTextRange, makeButton, setPreviewText } from './dialogs.js';
 import { copyText } from './clipboard.js';
 import { openStructureCopy } from './copyDialog.js';
 import { downloadFile, timestamp } from './download.js';
@@ -84,8 +84,7 @@ export function openEscapeFlow(source: FlowSource, trigger?: HTMLElement): void 
     const ready = !!result?.ok && last;
     const clipped = item.excerpt.length < item.units;
     const excerpt = item.offset ? '仅预览问题附近' : '仅预览开头';
-    preview.value = item.excerpt;
-    preview.scrollTop = 0;
+    setPreviewText(preview, item.excerpt);
     count.textContent = item.chars + ' 字符';
     note.textContent = [item.note, clipped ? excerpt : ''].filter(Boolean).join(' · ');
     note.hidden = !note.textContent;
@@ -195,8 +194,7 @@ export function openEscapeFlow(source: FlowSource, trigger?: HTMLElement): void 
     const item = result.frames.at(-1)!;
     const coords = sourceCoordinates(item.excerpt);
     const { start, end } = result.range;
-    preview.focus();
-    preview.setSelectionRange(coords.toEditor(start - item.offset), coords.toEditor(end - item.offset));
+    focusTextRange(preview, coords.toEditor(start - item.offset), coords.toEditor(end - item.offset));
   });
   copy.addEventListener('click', async () => {
     const output = finalOutput();

@@ -70,6 +70,22 @@ export function makeButton(label: string, className = 'btn btn--ghost'): HTMLBut
   return button;
 }
 
+/** 只读预览赋值后默认光标在末尾。隐藏时仅设置 scrollTop 无法阻止聚焦后跳到最后一行。 */
+export function setPreviewText(field: HTMLTextAreaElement, text: string): void {
+  field.value = text;
+  field.setSelectionRange(0, 0);
+  field.scrollTop = field.scrollLeft = 0;
+}
+
+/** Chromium 聚焦时才会滚到折叠光标。先定位起点再扩选，同时兼容换行与横向滚动。 */
+export function focusTextRange(field: HTMLTextAreaElement, from: number, to: number): void {
+  if (document.activeElement === field &&
+      (field.scrollWidth > field.clientWidth || field.scrollHeight > field.clientHeight)) field.blur();
+  field.setSelectionRange(from, from);
+  field.focus();
+  field.setSelectionRange(from, to);
+}
+
 /** 取消或 Esc 留在原处。说明文本不包含用户数据。 */
 export function askDiscard(message: string, action: string, leave: () => void): void {
   const dialog = createDialog('tool-dialog discard-dialog', '放弃修改？');

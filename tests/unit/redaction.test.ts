@@ -4,7 +4,8 @@ import { convert, type JVal } from '../../src/core/index.js';
 import { Deadline, TimeoutError } from '../../src/core/errors.js';
 import { pathIrFor } from '../../src/core/path.js';
 import { toJson } from '../../src/core/serialize/toJson.js';
-import { obj, str, EMPTY_SPAN } from '../../src/core/ir.js';
+import { arr, obj, str, EMPTY_SPAN } from '../../src/core/ir.js';
+import { queryDocument } from '../../src/core/query.js';
 import {
   DEFAULT_GROUPS, MASK, REDACTION_GROUPS, redactDocument, type RedactionRules,
 } from '../../src/core/redaction.js';
@@ -164,5 +165,61 @@ describe('脱敏预览 · 仅按显式规则替换值', () => {
       expect(JSON.stringify(result)).not.toContain('never-export-');
       expect(result.count).toBe(3);
     }), { numRuns: 120 });
+  });
+});
+
+describe('只对本次提取的记录生成脱敏副本', () => {
+  function exported(input: JVal, format: 'json' | 'ndjson', paths: string, fields?: string) {
+    const job = redactDocument(input, { groups: [], fields, paths }, format);
+    for (;;) {
+      const next = job.next();
+      if (next.done) return next.value;
+    }
+  }
+
+  it('递归查询既命中父级又命中子级时，按路径遮盖只影响指定记录里的那一次出现', () => {
+    const original = '{"part":{"text":"外","part":{"text":"内","id":9007199254740993}}}';
+    const ir = convert(original, { target: 'json' }).ir!;
+    const matches = queryDocument(ir, '$..part');
+    const rows = arr(matches.map(ref => ref.node), EMPTY_SPAN);
+    const second = exported(rows, 'ndjson', '/1/text');
+    expect(second).toMatchObject({
+      ok: true, count: 1,
+      text: '{"text":"外","part":{"text":"内","id":9007199254740993}}\n' +
+        '{"text":"[已脱敏]","id":9007199254740993}\n',
+    });
+    const nested = exported(rows, 'json', '$[0].part.text');
+    if (!nested.ok) throw new Error(nested.message);
+    expect(nested.count).toBe(1);
+    const parsed = JSON.parse(nested.text);
+    expect([parsed[0].part.text, parsed[1].text]).toEqual([MASK, '内']);
+    expect(toJson(ir, { minify: true })).toBe(original);
+  });
+
+  it('重复项、同名字段和换行安全输出，每条记录只占一行且顺序不变', () => {
+    const ir = convert('[{"alias":"A","alias":"B","v":18.50,"note":"x\\ny"},-0,1e+9]', { target: 'json' }).ir!;
+    const result = exported(ir, 'ndjson', '/1', 'alias');
+    expect(result).toMatchObject({
+      ok: true, count: 3, duplicates: 1,
+      text: '{"alias":"[已脱敏]","alias":"[已脱敏]","v":18.50,"note":"x\\ny"}\n"[已脱敏]"\n1e+9\n',
+    });
+    expect(exported(ir, 'ndjson', '$[*]')).toMatchObject({ text: ('"' + MASK + '"\n').repeat(3), count: 3 });
+  });
+
+  it.each(['json', 'ndjson'] as const)('保留 %s 记录集合的数量，拒绝覆盖集合本身和不存在的路径', format => {
+    const ir = convert('[{"n":1}]', { target: 'json' }).ir!;
+    for (const path of ['$', '#', '/1/n']) {
+      const result = exported(ir, format, path);
+      expect(result).toMatchObject({ ok: false, invalid: 'paths' });
+      expect(result).not.toHaveProperty('text');
+    }
+    expect(exported(str('abc', EMPTY_SPAN), format, '$')).toMatchObject({ ok: false });
+  });
+
+  it('整批 NDJSON 必须能完整预览，超限后不泄露任何部分结果', () => {
+    const row = str('x'.repeat(1024 * 1024), EMPTY_SPAN);
+    const result = exported(arr([row, row, row], EMPTY_SPAN), 'ndjson', '/0');
+    expect(result).toMatchObject({ ok: false, message: expect.stringContaining('过大') });
+    expect(result).not.toHaveProperty('text');
   });
 });

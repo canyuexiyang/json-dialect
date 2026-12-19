@@ -1,10 +1,11 @@
 import type { JVal } from '../core/ir.js';
+import type { RecordFormat } from '../core/records.js';
 import {
   MASK, REDACTION_GROUPS, redactDocument, type RedactionGroup, type RedactionResult,
 } from '../core/redaction.js';
 import { copyText } from './clipboard.js';
 import { openStructureCopy } from './copyDialog.js';
-import { createDialog, makeButton } from './dialogs.js';
+import { createDialog, makeButton, setPreviewText } from './dialogs.js';
 import { downloadFile, timestamp } from './download.js';
 import { SliceTask } from './sliceTask.js';
 import './redaction.css';
@@ -13,6 +14,7 @@ export interface RedactionSource {
   label: string;
   ir: JVal;
   notice?: string;
+  recordFormat?: RecordFormat;
   current(): boolean;
 }
 
@@ -55,8 +57,8 @@ export function showRedaction(
           '<textarea class="tool-field" data-fields rows="2" autocomplete="off" spellcheck="false" placeholder="userName&#10;orderId"></textarea></label>' +
         '<p>每行一个，区分大小写，保留空格。</p>' +
         '<label class="redact__custom"><span>指定路径 <b></b></span>' +
-          '<textarea class="tool-field" data-paths rows="2" autocomplete="off" spellcheck="false" placeholder="$.items[*].name&#10;/user/id"></textarea></label>' +
-        '<p>每行一条 JSONPath 或 JSON Pointer。可使用 [*] 遮盖数组内的同名字段。</p>' +
+          '<textarea class="tool-field" data-paths aria-describedby="redactPathHint" rows="2" autocomplete="off" spellcheck="false" placeholder="$.items[*].name&#10;/user/id"></textarea></label>' +
+        '<p id="redactPathHint"></p>' +
       '</section>' +
       '<section class="redact__result" aria-label="脱敏后的 JSON">' +
         '<div class="redact__line"><h3>JSON 预览</h3><span class="redact__counts"></span></div>' +
@@ -114,6 +116,18 @@ export function showRedaction(
   let timer: number | undefined;
   const task = new SliceTask();
 
+  function showScope(): void {
+    const lines = source.recordFormat === 'ndjson';
+    const format = lines ? 'NDJSON' : 'JSON';
+    el.querySelector('.redact__result h3')!.textContent = format + ' 预览';
+    el.querySelector('.redact__result')!.setAttribute('aria-label', '脱敏后的 ' + format);
+    el.querySelector('#redactPathHint')!.textContent = source.recordFormat
+      ? '按本次提取的顺序从 0 编号。用 $[*].id 遮盖每项编号，用 /0/id 只遮盖第一项的编号。'
+      : '每行一条 JSONPath 或 JSON Pointer。可使用 [*] 遮盖数组内的同名字段。';
+    paths.placeholder = source.recordFormat ? '$[*].id\n/0/name' : '$.items[*].name\n/user/id';
+    download.textContent = lines ? '下载 .ndjson' : '下载 .json';
+  }
+
   function clear(): void {
     window.clearTimeout(timer);
     task.cancel();
@@ -162,8 +176,7 @@ export function showRedaction(
     notice.textContent = notes.join(' ');
     notice.hidden = !notes.length;
     status.textContent = '已替换 ' + data.count + ' 处 · 原文未修改';
-    preview.value = data.text;
-    preview.scrollTop = 0;
+    setPreviewText(preview, data.text);
     copy.disabled = download.disabled = show.disabled = false;
   }
 
@@ -184,7 +197,7 @@ export function showRedaction(
     const run = () => {
       if (!current()) return;
       const enabled = [...groups].filter(([, group]) => group.field.checked).map(([id]) => id);
-      const job = redactDocument(source.ir, { groups: enabled, fields: fields.value, paths: paths.value });
+      const job = redactDocument(source.ir, { groups: enabled, fields: fields.value, paths: paths.value }, source.recordFormat);
       task.run(job, data => { if (current()) ready(data); }, count => {
         if (current() && count) status.textContent = '已检查 ' + count + ' 个节点…';
       });
@@ -200,6 +213,7 @@ export function showRedaction(
   }, { once: true });
   sourceSelect.addEventListener('change', () => {
     source = sources[sourceSelect.selectedIndex];
+    showScope();
     update(false);
   });
   help.addEventListener('click', () => openKeyList(help));
@@ -234,7 +248,9 @@ export function showRedaction(
   download.addEventListener('click', () => {
     if (!current() || !result) return;
     try {
-      downloadFile([result.text], 'json-dialect-redacted-' + timestamp() + '.json', 'application/json', el);
+      const format = source.recordFormat ?? 'json';
+      downloadFile([result.text], 'json-dialect-redacted-' + timestamp() + '.' + format,
+        format === 'ndjson' ? 'application/x-ndjson' : 'application/json', el);
       status.textContent = '已请求下载脱敏结果 · 替换 ' + result.count + ' 处';
     } catch {
       status.textContent = '下载失败，请使用「复制结果」';
@@ -243,6 +259,7 @@ export function showRedaction(
   preview.addEventListener('copy', event => {
     if (!current() || !result) event.preventDefault();
   });
+  showScope();
   dialog.show(initialPath ? paths : sourceSelect);
   update(false);
 }

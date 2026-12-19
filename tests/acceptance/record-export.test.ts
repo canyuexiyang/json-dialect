@@ -105,10 +105,10 @@ describe('结构浏览 · 提取匹配项', () => {
 
   it('在纯 JSON 表示有歧义时阻止提取，单独提取元组会提示类型变化', () => {
     open("[{'t': (True, None)}, {1: 'x'}]", '$[*]');
-    for (const name of ['copy', 'download', 'reuse']) expect(action(name).disabled).toBe(true);
+    for (const name of ['copy', 'download', 'reuse', 'redact']) expect(action(name).disabled).toBe(true);
     expect(preview().value).toBe('');
     expect(records().textContent).toContain('第 2 个匹配项含非字符串键');
-    records().querySelector('button')!.click();
+    action('close').click();
     search('/0/t');
     extract().click();
     expect(records().querySelector('.records__notice')?.textContent).toContain('1 个 Python 元组');
@@ -139,11 +139,48 @@ describe('结构浏览 · 提取匹配项', () => {
     expect(writeText).not.toHaveBeenCalled();
     expect(preview().value).toBe('');
     expect(records().textContent).toContain('已变更');
-    records().querySelector('button')!.click();
+    action('close').click();
     extract().click();
     app.setInput('{"new":true}');
     action('reuse').click();
     expect(action('copy').disabled).toBe(true);
     expect(app.input).toBe('{"new":true}');
+  });
+});
+
+describe('提取结果脱敏', () => {
+  const redaction = () => document.querySelector<HTMLDialogElement>('.redact[open]')!;
+  const masked = () => redaction().querySelector<HTMLTextAreaElement>('.redact__preview')!;
+  const copy = () => redaction().querySelector<HTMLButtonElement>('.redact__copy')!;
+
+  it('从未截短的完整命中集合生成 JSON 副本，无需复制原始敏感值', () => {
+    const original = '{"session":"outside","rows":[{"token":"' + 'x'.repeat(15000) + '"},{"token":"end","id":2}]}';
+    open(original, '$.rows[*]');
+    expect(preview().value).not.toContain('"end"');
+    action('redact').click();
+    expect(JSON.parse(masked().value)).toEqual([{ token: '[已脱敏]' }, { token: '[已脱敏]', id: 2 }]);
+    expect(writeText).not.toHaveBeenCalled();
+    expect(redaction().querySelector('.redact__download')?.textContent).toBe('下载 .json');
+    copy().click();
+    expect(writeText).toHaveBeenCalledWith(masked().value);
+    expect(app.input).toBe(original);
+    expect(preview().value).toContain('xxxx');
+  });
+
+  it('逐行格式直接脱敏，不读取预览文本。切换提取格式后旧预览动作失效', () => {
+    const original = '[{"token":"A","n":1.20},{"phone":"B","n":9007199254740993}]';
+    open(original, '$[*]');
+    ndjson();
+    preview().value = '不能作为原文';
+    action('redact').click();
+    expect(masked().value).toBe('{"token":"[已脱敏]","n":1.20}\n{"phone":"[已脱敏]","n":9007199254740993}\n');
+    expect(redaction().querySelector('.redact__download')?.textContent).toBe('下载 .ndjson');
+    expect(redaction().querySelector('.redact__notice')?.textContent).toContain('2 项');
+    records().querySelector<HTMLButtonElement>('[role=group] button')!.click();
+    copy().click();
+    expect(copy().disabled).toBe(true);
+    expect(masked().value).toBe('');
+    expect(writeText).not.toHaveBeenCalled();
+    expect(app.input).toBe(original);
   });
 });

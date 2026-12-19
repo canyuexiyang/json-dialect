@@ -1,7 +1,7 @@
 import type { BatchRow } from '../core/batch.js';
 import type { SuccessfulRow } from '../core/batchReview.js';
 import { runBatchJob } from './batchJob.js';
-import { askDiscard, createDialog, makeButton } from './dialogs.js';
+import { askDiscard, createDialog, focusTextRange, makeButton, setPreviewText } from './dialogs.js';
 
 export function lineRange(row: BatchRow): string {
   return row.endLine && row.endLine !== row.line ? row.line + '–' + row.endLine : String(row.line);
@@ -84,7 +84,6 @@ export function showBatchRepair(
       if (checked?.status === 'error') {
         problem(checked.error.message);
         edit.setAttribute('aria-invalid', 'true');
-        edit.focus();
         let start = 0;
         for (let line = 1; line < checked.error.line; line++) {
           const index = value.indexOf('\n', start);
@@ -92,7 +91,7 @@ export function showBatchRepair(
           start = index + 1;
         }
         const at = Math.min(value.length, start + checked.error.col);
-        edit.setSelectionRange(at, at + (checked.error.width ?? (value.codePointAt(at)! > 0xffff ? 2 : 1)));
+        focusTextRange(edit, at, at + (checked.error.width ?? (value.codePointAt(at)! > 0xffff ? 2 : 1)));
         return;
       }
       if (result.error || result.rows.length !== 1 || checked?.status !== 'success') {
@@ -104,7 +103,7 @@ export function showBatchRepair(
       const clipped = checked.json.length > max;
       let end = max;
       if (clipped && checked.json.charCodeAt(end - 1) >= 0xd800 && checked.json.charCodeAt(end - 1) <= 0xdbff) end--;
-      preview.value = clipped ? checked.json.slice(0, end) : checked.json;
+      setPreviewText(preview, clipped ? checked.json.slice(0, end) : checked.json);
       const notes = ['校验通过'];
       if (checked.duplicates) notes.push('保留 ' + checked.duplicates + ' 个重复键');
       if (clipped) notes.push('只预览开头，应用时保留完整记录');

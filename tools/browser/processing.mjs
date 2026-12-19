@@ -282,6 +282,11 @@ export async function verifyEscapeFlow(ctx) {
     await page.select('.step-editor__preset', '1');
     await page.click('.escape-flow__start');
     await page.waitForSelector('.escape-flow__locate:not([hidden])');
+    const start = await page.$eval('.escape-flow textarea', field => {
+      field.focus();
+      return [field.selectionStart, field.scrollTop, field.scrollHeight > field.clientHeight];
+    });
+    check('截断预览首次聚焦保持在开头', start[0] === 0 && start[1] === 0 && start[2], start);
     await page.click('.escape-flow__locate');
     const failure = await page.$eval('.escape-flow textarea', field => ({
       excerpt: field.value.substring(field.selectionStart, field.selectionEnd),

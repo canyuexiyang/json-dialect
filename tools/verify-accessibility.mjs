@@ -170,6 +170,13 @@ async function exercise(browser, base, { width, height, dark = false }) {
   await audit('batch-query', '.structure-explorer__extract:enabled');
   await page.click('.structure-explorer__extract');
   await audit('records', '.records__copy:enabled');
+  await page.click('.records [role=group] button:last-child');
+  await page.click('.records__redact');
+  await page.type('.redact [data-paths]', '$[*]');
+  await page.waitForSelector('.redact__copy:enabled');
+  if (panel) await page.click('.redact__show');
+  await audit('masked-rows', '.redact__preview');
+  await esc();
   await esc();
   await esc();
   await esc();

@@ -1,8 +1,9 @@
 import { Deadline, TimeoutError } from './errors.js';
 import { str, type JVal } from './ir.js';
-import { ProcessingLimitError } from './limits.js';
+import { OutputBuilder, ProcessingLimitError } from './limits.js';
+import { pathNodeChildren, rootPathNode, type PathNode } from './path.js';
 import { queryDocument } from './query.js';
-import { emptyShape, inspectJson } from './records.js';
+import { emptyShape, inspectJson, type RecordFormat } from './records.js';
 import { toJson } from './serialize/toJson.js';
 
 /**
@@ -92,7 +93,10 @@ function lines(text = '') {
 export function* redactDocument(
   ir: JVal,
   rules: RedactionRules,
+  /** 提取模式下，根是本次选中的记录集合。每条保留独立下标，输出沿用提取格式。 */
+  recordFormat?: RecordFormat,
 ): Generator<number, RedactionResult> {
+  if (recordFormat && (ir.k !== 'arr' || !ir.items.length)) return { ok: false, message: '没有可脱敏的提取记录' };
   const deadline = new Deadline(Date.now() + 3000);
   const enabled = new Set(rules.groups);
   if ((rules.fields?.length ?? 0) + (rules.paths?.length ?? 0) > MAX_RULE_TEXT) {
@@ -105,7 +109,10 @@ export function* redactDocument(
   if (!enabled.size && !fields.length && !paths.length) return { ok: false, message: '请选择一组常用字段，或添加自定义规则' };
   const custom = new Set(fields.map(field => field.value));
   const missing = new Set(custom);
-  const targets = new Set<JVal>();
+  // 递归查询可能同时提取父项和子项，同一个 JVal 可出现在不同记录里。
+  // 按本次查询的真实路径区分这些位置。仅沿命中分支取 PathNode，普通键名规则不展开路径树。
+  const targets = new Set<PathNode>();
+  const branches = new Set<PathNode>();
   const counts: Record<RedactionReason, number> = { secret: 0, contact: 0, personal: 0, device: 0, path: 0, field: 0 };
   let count = 0;
   let scanned = 0;
@@ -120,10 +127,10 @@ export function* redactDocument(
   }
 
   /** 命中的父级只计一次。为核对尚未匹配的手工字段，必要时检查已遮盖的子树。 */
-  function* visit(node: JVal, field?: RedactionReason, covered = false): Generator<number, JVal> {
+  function* visit(node: JVal, ref?: PathNode, field?: RedactionReason, covered = false): Generator<number, JVal> {
     deadline.check();
     if (++scanned % 1024 === 0) yield scanned;
-    const reason = targets.has(node) ? 'path' : field;
+    const reason = ref && targets.has(ref) ? 'path' : field;
     const mask = !covered && !!reason;
     if (mask) {
       counts[reason]++;
@@ -131,12 +138,13 @@ export function* redactDocument(
     }
     const hidden = mask || covered;
     if (hidden && !missing.size) return mask ? str(MASK, node.span) : node;
+    const children = ref && branches.has(ref) ? pathNodeChildren(ref) : undefined;
     if (node.k === 'obj') {
       let entries: typeof node.entries | undefined;
       for (let i = 0; i < node.entries.length; i++) {
         const { key, val } = node.entries[i];
         const group = key.k === 'str' ? ruleFor(key.value) : undefined;
-        const result = yield* visit(val, group, hidden);
+        const result = yield* visit(val, children?.[i], group, hidden);
         if (hidden && !missing.size) break;
         if (result !== val) {
           entries ??= node.entries.slice();
@@ -148,7 +156,7 @@ export function* redactDocument(
       let items: JVal[] | undefined;
       for (let i = 0; i < node.items.length; i++) {
         const value = node.items[i];
-        const result = yield* visit(value, undefined, hidden);
+        const result = yield* visit(value, children?.[i], undefined, hidden);
         if (hidden && !missing.size) break;
         if (result !== value) {
           items ??= node.items.slice();
@@ -168,7 +176,13 @@ export function* redactDocument(
         if (!matches.length) return { ok: false, invalid: 'paths', message: '路径第 ' + line + ' 行没有匹配项，请检查后再预览' };
         totalMatches += matches.length;
         if (totalMatches > MAX_PATH_MATCHES) return { ok: false, invalid: 'paths', message: '路径命中过多，请缩小范围或改用字段名' };
-        for (const ref of matches) targets.add(ref.node);
+        for (const ref of matches) {
+          if (recordFormat && !ref.parent) {
+            return { ok: false, invalid: 'paths', message: '请保留记录集合。若需遮盖每条记录，请用 $[*]' };
+          }
+          targets.add(ref);
+          for (let parent = ref.parent; parent && !branches.has(parent); parent = parent.parent) branches.add(parent);
+        }
       } catch (error) {
         if (!(error instanceof SyntaxError)) throw error;
         return { ok: false, invalid: 'paths', message: '路径第 ' + line + ' 行，' + error.message };
@@ -176,7 +190,7 @@ export function* redactDocument(
       deadline.check(true);
       yield scanned;
     }
-    const masked = yield* visit(ir);
+    const masked = yield* visit(ir, targets.size ? rootPathNode(ir) : undefined);
     if (missing.size) {
       const first = fields.find(field => missing.has(field.value))!;
       return { ok: false, invalid: 'fields', message: '字段第 ' + first.line + ' 行未匹配，请核对大小写和空格' };
@@ -190,12 +204,22 @@ export function* redactDocument(
     yield scanned;
     let text: string;
     let compact = false;
-    try {
-      text = toJson(masked, { deadline, maxUnits: MAX_PREVIEW_UNITS });
-    } catch (error) {
-      if (!(error instanceof ProcessingLimitError) || error.kind !== 'output_limit') throw error;
-      text = toJson(masked, { minify: true, deadline, maxUnits: MAX_PREVIEW_UNITS });
-      compact = true;
+    if (recordFormat === 'ndjson' && masked.k === 'arr') {
+      const output = new OutputBuilder(MAX_PREVIEW_UNITS);
+      for (let index = 0; index < masked.items.length; index++) {
+        output.push(toJson(masked.items[index], { minify: true, deadline, maxUnits: MAX_PREVIEW_UNITS }));
+        output.push('\n');
+        if ((index + 1) % 256 === 0) yield scanned;
+      }
+      text = output.finish();
+    } else {
+      try {
+        text = toJson(masked, { deadline, maxUnits: MAX_PREVIEW_UNITS });
+      } catch (error) {
+        if (!(error instanceof ProcessingLimitError) || error.kind !== 'output_limit') throw error;
+        text = toJson(masked, { minify: true, deadline, maxUnits: MAX_PREVIEW_UNITS });
+        compact = true;
+      }
     }
     deadline.check(true);
     return { ok: true, count, counts, text, compact, duplicates: shape.duplicateKeys, tuples: shape.tuples };

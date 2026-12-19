@@ -417,3 +417,67 @@ export async function verifyRedaction(ctx) {
     }, { panel, dark: panel, height: panel ? 720 : 780 });
   }
 }
+
+export async function verifyFilteredRedaction(ctx) {
+  const { check } = ctx;
+  for (const width of [320, 1100]) {
+    const panel = width === 320;
+    await workflow(ctx, '筛选后生成脱敏副本 ' + width, width, async page => {
+      const id = n => String(9007199254740993n + BigInt(n));
+      const rows = Array.from({ length: 94 }, (_, n) =>
+        '{"id":' + id(n) + ',"state":"' + (n % 2 ? 'skip' : 'keep') + '","token":"sample-' + n +
+        '","amount":18.50,"debug":true}');
+      const original = '[\r\n' + rows.join(',\r\n') + '\r\n]';
+      await pasteIntoEmpty(page, original);
+      await enterExplorer(page, panel);
+      await page.click('.structure-explorer__table');
+      await page.waitForSelector('.record-table__extract:enabled');
+      await watchWrites(page);
+      await page.type('.record-table input[type=search]', 'keep');
+      await page.waitForFunction(() => document.querySelector('.record-table__summary strong')?.textContent === '47 / 94 行');
+      await page.click('.record-table__choose');
+      await page.click('.columns input[value="1"]');
+      await page.click('.columns input[value="4"]');
+      await page.click('.columns__apply');
+      await page.click('.record-table__extract');
+      await page.click('.records [role=group] button:last-child');
+      await page.waitForSelector('.records__redact:enabled');
+      await page.click('.records__redact');
+      await page.type('.redact [data-paths]', '/0/id');
+      await page.waitForFunction(() => document.querySelector('.redact__status')?.textContent.includes('已替换 48 处'));
+      if (panel) await page.click('.redact__show');
+      const state = await page.evaluate(() => {
+        const el = document.querySelector('.redact[open]');
+        return {
+          writes: window.__writeCounts,
+          scope: el.querySelector('.redact__notice').textContent,
+          title: el.querySelector('.redact__result h3').textContent,
+          fits: [el, el.querySelector('header'), el.querySelector('footer')].every(n => n.scrollWidth <= n.clientWidth + 1),
+        };
+      });
+      check(width + ' · 仅预览筛选后的 47 项，未写入剪贴板或存储，包含跨页行', state.fits &&
+        state.title === 'NDJSON 预览' && state.scope.includes('47 项') &&
+        Object.values(state.writes).every(n => n === 0), state);
+      const startsAtFirst = await page.$eval('.redact__preview', async field => {
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        return { start: field.selectionStart, scroll: field.scrollTop, first: field.value.startsWith('{"id":"[已脱敏]"') };
+      });
+      check(width + ' · 完整预览从首条记录开始，切入窄栏预览时光标不跳到末尾',
+        startsAtFirst.first && startsAtFirst.start === 0 && startsAtFirst.scroll === 0, startsAtFirst);
+      await screenshot(page, 'masked-rows-' + width);
+      const file = await downloaded(page, '.redact__download');
+      const expected = Array.from({ length: 47 }, (_, n) =>
+        '{"id":' + (n === 0 ? '"[已脱敏]"' : id(2 * n)) + ',"token":"[已脱敏]","amount":18.50}\n').join('');
+      check(width + ' · 下载仅含已选列，按新行号遮盖首条编号，保留精度与末尾换行',
+        file.file.endsWith('.ndjson') && file.text === expected, { file: file.file, size: file.text.length });
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('.redact[open]', { hidden: true });
+      check(width + ' · 返回未脱敏的提取窗口，焦点回到入口', await page.evaluate(() =>
+        document.activeElement.classList.contains('records__redact') &&
+        document.querySelector('.records textarea').value.includes('"sample-0"')));
+      for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');
+      await page.focus('#editorIn .cm-content');
+      check(width + ' · 整个过程未改动 CRLF 及未选列', await editorClipboardEvent(page) === original);
+    }, { panel, dark: panel, height: panel ? 640 : 780 });
+  }
+}
