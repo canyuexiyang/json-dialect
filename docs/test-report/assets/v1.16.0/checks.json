@@ -1,0 +1,1882 @@
+{
+  "product": "JSON Dialect 1.16.0",
+  "date": "2026-12-19",
+  "build": "0008d47",
+  "artifact": "json-dialect-dist-v1.16.0.zip",
+  "sha256": "48c259d82b98bfde62ae2d9beb25301172a662c1e0532000700d3abf8887bb3c",
+  "bytes": 410035,
+  "browser": "Chromium 156.0.8078.79",
+  "context": "Linux loopback, unpacked dist pages, mocked chrome.* APIs, memory clipboard",
+  "groups": [
+    "verifyPanel",
+    "verifyDark",
+    "verifyApp",
+    "verifyBatchFiles",
+    "verifyBatchReview",
+    "verifyCharacters",
+    "verifyClipboard",
+    "verifyComparison",
+    "verifyEscapeFlow",
+    "verifyEscapes",
+    "verifyExamples",
+    "verifyExtraction",
+    "verifyFileDrop",
+    "verifyFilteredRedaction",
+    "verifyFindPanel",
+    "verifyForcedColors",
+    "verifyKeyboard",
+    "verifyLimits",
+    "verifyPolicy",
+    "verifyProcessing",
+    "verifyRedaction",
+    "verifyRefresh",
+    "verifyReview",
+    "verifyShortWorkspace",
+    "verifyStringExplorer",
+    "verifyTable",
+    "verifyTableProfile",
+    "verifyTypeBatch",
+    "verifyTyping"
+  ],
+  "passed": [
+    "D2/320px CM6 行号槽已令牌化（非默认灰条）",
+    "D2/320px CM6 活动行已令牌化（非默认黄条）",
+    "E4/320px Ctrl+F 打开编辑器内查找面板",
+    "E4/320px 搜索面板已令牌化（非 CM6 默认浅灰）",
+    "AC-98/320px 无横向滚动且控件不裁切",
+    "AC-98/320px 路径条高度 ≤ 34px（不挤占版面）",
+    "AC-89/320px 点 key → $.data.list[0].userName",
+    "AC-90/320px 点 value → 同一路径 + 数字徽标",
+    "AC-94/320px 点逗号 → 路径不变",
+    "AC-95/320px 复制按钮 → 按钮反馈",
+    "AC-95/320px 剪贴板内容 = 路径纯串",
+    "AC-96/320px 双击路径文本 → 复制",
+    "AC-101/320px 输出区同一字段路径一致",
+    "AC-98/320px 长路径不撑破（省略后无溢出）",
+    "AC-98/320px 溢出时保留尾部字段",
+    "AC-99/320px 严格档报错 → 明示无法定位并禁用复制",
+    "审查回归/320px 输出过期时统计与仍显示的内容一致",
+    "FR-S3/320px 建议条不溢出（出现）",
+    "AC-97/320px 转义 tab 隐藏路径条",
+    "AC-97/320px 切回格式化回到占位",
+    "FR-T/320px 输入区出现折叠槽与折叠箭头",
+    "FR-T/320px 点击箭头折叠出 [+] 占位符",
+    "FR-T/320px 点击 [+] 占位符恢复展开",
+    "FR-T/320px 折叠槽已令牌化（非默认透明）",
+    "FR-T/320px 转义 tab（无高亮档）无折叠箭头",
+    "E5/320px 切 tab 后焦点在 tab 上，Ctrl+F 仍打开输入区查找",
+    "320px v1.11/FR-Z2 对比差异导航/计数/统一视图切换/三退路",
+    "AC-37/320px 零外部请求",
+    "D2/360px CM6 行号槽已令牌化（非默认灰条）",
+    "D2/360px CM6 活动行已令牌化（非默认黄条）",
+    "E4/360px Ctrl+F 打开编辑器内查找面板",
+    "E4/360px 搜索面板已令牌化（非 CM6 默认浅灰）",
+    "AC-98/360px 无横向滚动且控件不裁切",
+    "AC-98/360px 路径条高度 ≤ 34px（不挤占版面）",
+    "AC-89/360px 点 key → $.data.list[0].userName",
+    "AC-90/360px 点 value → 同一路径 + 数字徽标",
+    "AC-94/360px 点逗号 → 路径不变",
+    "AC-95/360px 复制按钮 → 按钮反馈",
+    "AC-95/360px 剪贴板内容 = 路径纯串",
+    "AC-96/360px 双击路径文本 → 复制",
+    "AC-101/360px 输出区同一字段路径一致",
+    "AC-98/360px 长路径不撑破（省略后无溢出）",
+    "D7/360px 收窄 60px 后路径仍无溢出",
+    "AC-99/360px 严格档报错 → 明示无法定位并禁用复制",
+    "审查回归/360px 输出过期时统计与仍显示的内容一致",
+    "FR-S3/360px 建议条不溢出（出现）",
+    "AC-97/360px 转义 tab 隐藏路径条",
+    "AC-97/360px 切回格式化回到占位",
+    "D10/360px 类型面板下拉不被裁切（fixed 且在视口内）",
+    "v1.8.1/360px 空态可直接点击输入区键入（提示层点穿）",
+    "v1.8.1/360px 空态可直接粘贴（无需先聚焦编辑器）",
+    "D12/360px 空态示例可见且判定条为「待输入」",
+    "D12/360px 点击示例即灌入输入区",
+    "v1.8.1/360px 转义空态文案不再说「自动识别方言」",
+    "v1.8.1/360px 转义风格变化同步状态 chip",
+    "v1.8.1/360px 手动锁定/重置时自动识别徽章状态正确",
+    "v1.8.2/360px 下载按钮使用 DSH 实心下载图标（非倒三角）",
+    "v1.9/FR-X4 命令入口可见，Alt+K 帮助按区域生成并可 Esc 关闭",
+    "v1.9/FR-X6 输入区可见「打开文件」按钮（隐藏原生 input）",
+    "360px v1.10/FR-Y1 路径导航按钮存在、点选后启用、三档不溢出",
+    "V1.8/360px 更多菜单默认收拢 / 打开不越界 / chip 可开合",
+    "N04/360px Tab 能离开输入区编辑器",
+    "N04/360px 纯键盘焦点链能到达「转换」按钮",
+    "N02/360px macOS Option 特殊字符仍可切 tab（e.code）",
+    "N05/360px 首次 Esc 不关面板且给出明确警告",
+    "N05/360px 3s 内第二次 Esc 才真正关闭",
+    "N14/360px 底部工具栏在视口内且无横向滚动",
+    "N08/360px 64 个值降到 ≤20 行且给出搜索 + 分页",
+    "N08/360px 面板使用 JSONPath",
+    "FR-T/360px 输入区出现折叠槽与折叠箭头",
+    "FR-T/360px 点击箭头折叠出 [+] 占位符",
+    "FR-T/360px 点击 [+] 占位符恢复展开",
+    "FR-T/360px 折叠槽已令牌化（非默认透明）",
+    "FR-T/360px 转义 tab（无高亮档）无折叠箭头",
+    "E5/360px 切 tab 后焦点在 tab 上，Ctrl+F 仍打开输入区查找",
+    "360px v1.11/FR-Z2 对比差异导航/计数/统一视图切换/三退路",
+    "AC-37/360px 零外部请求",
+    "D2/500px CM6 行号槽已令牌化（非默认灰条）",
+    "D2/500px CM6 活动行已令牌化（非默认黄条）",
+    "E4/500px Ctrl+F 打开编辑器内查找面板",
+    "E4/500px 搜索面板已令牌化（非 CM6 默认浅灰）",
+    "AC-98/500px 无横向滚动且控件不裁切",
+    "AC-98/500px 路径条高度 ≤ 34px（不挤占版面）",
+    "AC-89/500px 点 key → $.data.list[0].userName",
+    "AC-90/500px 点 value → 同一路径 + 数字徽标",
+    "AC-94/500px 点逗号 → 路径不变",
+    "AC-95/500px 复制按钮 → 按钮反馈",
+    "AC-95/500px 剪贴板内容 = 路径纯串",
+    "AC-96/500px 双击路径文本 → 复制",
+    "AC-101/500px 输出区同一字段路径一致",
+    "AC-98/500px 长路径不撑破（省略后无溢出）",
+    "D7/500px 收窄 60px 后路径仍无溢出",
+    "AC-99/500px 严格档报错 → 明示无法定位并禁用复制",
+    "审查回归/500px 输出过期时统计与仍显示的内容一致",
+    "FR-S3/500px 建议条不溢出（出现）",
+    "AC-97/500px 转义 tab 隐藏路径条",
+    "AC-97/500px 切回格式化回到占位",
+    "FR-T/500px 输入区出现折叠槽与折叠箭头",
+    "FR-T/500px 点击箭头折叠出 [+] 占位符",
+    "FR-T/500px 点击 [+] 占位符恢复展开",
+    "FR-T/500px 折叠槽已令牌化（非默认透明）",
+    "FR-T/500px 转义 tab（无高亮档）无折叠箭头",
+    "E5/500px 切 tab 后焦点在 tab 上，Ctrl+F 仍打开输入区查找",
+    "500px v1.11/FR-Z2 对比差异导航/计数/统一视图切换/三退路",
+    "AC-37/500px 零外部请求",
+    "N13/dark 深色令牌由同步段落地（body.theme-dark）",
+    "N13/dark CM6 底色与 --bg-inset 一致（不再被 oneDark 接管）",
+    "N13/dark toolbar 阴影不再硬编码浅色值",
+    "N13/dark 小字令牌对比度已提升",
+    "FR-T/dark 深色折叠槽令牌生效（非默认、Plex Mono）",
+    "AC-37/深色面板零外部请求",
+    "文件实际读入，保留大整数、重复字段与小数位",
+    "宽屏左右分栏可横拖及按方向键调整",
+    "JSONPath 查询定位两个不同数组成员",
+    "结构对比分类计数准确，编辑后旧报告不可导出",
+    "本地 Worker 逐行统计，部分失败需确认才能导出",
+    "从失败记录定位并选中原文",
+    "清空多行报错文档后继续输入，旧行标记不会破坏编辑器",
+    "320px 菜单与分隔条重叠处点击仍落在菜单内",
+    "独立页及本地 Worker 无外部请求",
+    "停止读取大批次时完整保留原始可导出的成功行",
+    "大批次由独立 Worker 解析，表格筛选后仍显示原始路径与文件来源",
+    "从单元格返回原批次第 103 页，焦点与原文均对应第 2 份文件",
+    "批次到表格的后台查询 · 无异常及外部请求",
+    "320 · 多选或拖入后按屏幕顺序分配同名文件编号并建议日志",
+    "320 · 各文件从第 1 行独立处理，禁用部分导出，处理不写存储或剪贴板",
+    "320 · 单文件筛选后只剥离该文件首条日志，原文保留 CRLF",
+    "320 · 问题清单包含准确的未处理文件号、原名、行号和原文",
+    "320 · 明确选择仅导出成功行后按调整后的文件顺序下载，保留数字写法",
+    "320 · 跨文件查询全部成功行，选中结果能看到原文件编号和行号",
+    "320 · 提取视图保留 23.50，查询成功行无法误替换编辑器",
+    "320 · 从批次查询脱敏，仅对成功行中的匹配值生成副本",
+    "320 · 跨文件回查自动清除遮挡原记录的筛选并展开原文",
+    "320 · 退出多文件批次恢复打开按钮焦点与编辑器原始换行",
+    "文件批次 320 · 无异常及外部请求",
+    "1120 · 多选或拖入后按屏幕顺序分配同名文件编号并建议日志",
+    "1120 · 各文件从第 1 行独立处理，禁用部分导出，处理不写存储或剪贴板",
+    "1120 · 单文件筛选后只剥离该文件首条日志，原文保留 CRLF",
+    "1120 · 问题清单包含准确的未处理文件号、原名、行号和原文",
+    "1120 · 明确选择仅导出成功行后按调整后的文件顺序下载，保留数字写法",
+    "1120 · 跨文件查询全部成功行，选中结果能看到原文件编号和行号",
+    "1120 · 提取视图保留 23.50，查询成功行无法误替换编辑器",
+    "1120 · 从批次查询脱敏，仅对成功行中的匹配值生成副本",
+    "1120 · 跨文件回查自动清除遮挡原记录的筛选并展开原文",
+    "1120 · 退出多文件批次恢复打开按钮焦点与编辑器原始换行",
+    "文件批次 1120 · 无异常及外部请求",
+    "320 · 下载的问题清单仅包含第 2 行，保留大整数原文及错误位置",
+    "320 · 展开原文标注出错字符，未经确认不能导出部分记录",
+    "320 · 修订长文本失败后选中并显示末尾错误",
+    "320 · Esc 保护未应用的手工修订，预览逐字保留数值",
+    "320 · 修订进批次后无需再排除记录，无自动保存或复制",
+    "320 · 已筛选时仍完整复制 JSON 数组、下载三条准确的 NDJSON",
+    "320 · 确认替换后一次撤销逐字还原 CRLF、CR 及原错误",
+    "逐条修订 320 · 无异常及外部请求",
+    "1120 · 下载的问题清单仅包含第 2 行，保留大整数原文及错误位置",
+    "1120 · 展开原文标注出错字符，未经确认不能导出部分记录",
+    "1120 · 修订长文本失败后选中并显示末尾错误",
+    "1120 · Esc 保护未应用的手工修订，预览逐字保留数值",
+    "1120 · 修订进批次后无需再排除记录，无自动保存或复制",
+    "1120 · 已筛选时仍完整复制 JSON 数组、下载三条准确的 NDJSON",
+    "1120 · 确认替换后一次撤销逐字还原 CRLF、CR 及原错误",
+    "逐条修订 1120 · 无异常及外部请求",
+    "确认筛选内的一条跨行日志，重置部分导出勾选，余下候选仍然保留",
+    "问题清单跨筛选包含失败和未确认记录，排除已确认的跨行日志",
+    "逐行日志的局部确认 · 无异常及外部请求",
+    "立即取消本地 Worker 后没有半成品记录",
+    "Worker 不可用时可重跑 4000 条，按 40 条分页且完整导出",
+    "批量停止及主线程降级 · 无异常及外部请求",
+    "320 · 文本计数与混合换行正确，检索、前后跳转、底栏同时可见",
+    "320 · 逐处核对与预览均不写入存储或剪贴板",
+    "320 · 下载与复制保留 CRLF、CR、重复键和数字，原有转义不变",
+    "320 · Enter 回到第三行并选中原始的六个转义字符",
+    "320 · 严格 JSON 下 Alt+E 选中 emoji 后的无效转义",
+    "字符检查 320 · 无异常及外部请求",
+    "380 · 文本计数与混合换行正确，检索、前后跳转、底栏同时可见",
+    "380 · 逐处核对与预览均不写入存储或剪贴板",
+    "380 · 下载与复制保留 CRLF、CR、重复键和数字，原有转义不变",
+    "380 · Enter 回到第三行并选中原始的六个转义字符",
+    "380 · 严格 JSON 下 Alt+E 选中 emoji 后的无效转义",
+    "字符检查 380 · 无异常及外部请求",
+    "1080 · 文本计数与混合换行正确，检索、前后跳转、底栏同时可见",
+    "1080 · 逐处核对与预览均不写入存储或剪贴板",
+    "1080 · 下载与复制保留 CRLF、CR、重复键和数字，原有转义不变",
+    "1080 · Enter 回到第三行并选中原始的六个转义字符",
+    "1080 · 严格 JSON 下 Alt+E 选中 emoji 后的无效转义",
+    "字符检查 1080 · 无异常及外部请求",
+    "编辑器实际复制事件保持混合换行",
+    "权限被拒后在活动弹窗内复制完整选区并恢复焦点",
+    "选区与弹窗复制 · 无异常及外部请求",
+    "320 · 成功读取两份文件并按长整数配对，快捷键对比突出行内变化且无自动存储",
+    "320 · 两侧位置独立，复制右侧路径后可在混合换行文件精确选中对应值",
+    "320 · 显式限定后下载仅有数字写法变化，保留全量统计且不携带文件名与无关值",
+    "320 · 恢复完整范围后所有报告偏移都指向原文件对应字面量",
+    "320 · 交换两侧后立即撤销报告，退出不改变主工作区",
+    "文件结构对比 320 · 无异常及外部请求",
+    "1120 · 成功读取两份文件并按长整数配对，快捷键对比突出行内变化且无自动存储",
+    "1120 · 两侧位置独立，复制右侧路径后可在混合换行文件精确选中对应值",
+    "1120 · 显式限定后下载仅有数字写法变化，保留全量统计且不携带文件名与无关值",
+    "1120 · 恢复完整范围后所有报告偏移都指向原文件对应字面量",
+    "1120 · 交换两侧后立即撤销报告，退出不改变主工作区",
+    "文件结构对比 1120 · 无异常及外部请求",
+    "统一和并排视图仅显示变动行，保留真实行号与连续差异边界",
+    "文本行内标记 · 无异常及外部请求",
+    "定位 9000 字符的单行 JSON 时选区实际进入可见区域",
+    "压缩长行定位 · 无异常及外部请求",
+    "320 · 多步操作可以中止，结果不交付",
+    "320 · 真实线程运行三步，不写历史，布局与焦点正常",
+    "320 · 查看第二步只预览，不允许误交付",
+    "320 · 最终结果复制与本地下载保留 CRLF、重复键和大整数",
+    "320 · 送到格式化工作区得到解码结果",
+    "320 · 一次撤销恢复前一份格式化输入",
+    "320 · 转义原文仍然保留",
+    "多步转义 320 · 无异常及外部请求",
+    "1140 · 多步操作可以中止，结果不交付",
+    "1140 · 真实线程运行三步，不写历史，布局与焦点正常",
+    "1140 · 查看第二步只预览，不允许误交付",
+    "1140 · 最终结果复制与本地下载保留 CRLF、重复键和大整数",
+    "1140 · 送到格式化工作区得到解码结果",
+    "1140 · 一次撤销恢复前一份格式化输入",
+    "1140 · 转义原文仍然保留",
+    "多步转义 1140 · 无异常及外部请求",
+    "截断预览首次聚焦保持在开头",
+    "截断预览在原始步骤内定位错误并滚动到选区，后续步骤不执行",
+    "局部预览定位 · 无异常及外部请求",
+    "320 · 相同输入按 URL 组件或表单值分别解码加号",
+    "320 · 无补位 Base64url 解码完整 UTF-8 文本",
+    "320 · 不混用字母表，失败时旧输出禁止复用或复制",
+    "320 · 从错误详情选中首个非法字符",
+    "320 · Alt+E 越过引号、CRLF 和空白，定位非零填充位且无横向滚动",
+    "320 · 转义结果送回输入可还原单引号及外围空格",
+    "文本转义 320 · 无异常及外部请求",
+    "1100 · 相同输入按 URL 组件或表单值分别解码加号",
+    "1100 · 无补位 Base64url 解码完整 UTF-8 文本",
+    "1100 · 不混用字母表，失败时旧输出禁止复用或复制",
+    "1100 · 从错误详情选中首个非法字符",
+    "1100 · Alt+E 越过引号、CRLF 和空白，定位非零填充位且无横向滚动",
+    "1100 · 转义结果送回输入可还原单引号及外围空格",
+    "文本转义 1100 · 无异常及外部请求",
+    "320 · 空白输入能点击四种来源和示例库，不残留上次来源",
+    "320 · 方向键循环到末项，两篇对比原文并存",
+    "320 · 点一次示例直接查询真实订单",
+    "320 · 已有输入只试用独立批次，确认焦点与原始结果都恢复",
+    "320 · 从输出区搜索命令优先打开只读查找",
+    "示例库 320 · 无异常及外部请求",
+    "1140 · 空白输入能点击四种来源和示例库，不残留上次来源",
+    "1140 · 方向键循环到末项，两篇对比原文并存",
+    "1140 · 点一次示例直接查询真实订单",
+    "1140 · 已有输入只试用独立批次，确认焦点与原始结果都恢复",
+    "1140 · 从输出区搜索命令优先打开只读查找",
+    "示例库 1140 · 无异常及外部请求",
+    "320 · 查询结果含完整整数，提取窗口尺寸和键盘焦点正确",
+    "320 · 完整数组复制保持精度和转义",
+    "320 · 下载 NDJSON 逐字验证通过，文件名不含用户字段",
+    "320 · 批处理读取全部提取行",
+    "320 · 替换后输入区拿到数组和焦点",
+    "320 · 一次键盘撤销可恢复混合换行的原文",
+    "结构查询与提取 320 · 无异常及外部请求",
+    "1180 · 查询结果含完整整数，提取窗口尺寸和键盘焦点正确",
+    "1180 · 完整数组复制保持精度和转义",
+    "1180 · 下载 NDJSON 逐字验证通过，文件名不含用户字段",
+    "1180 · 批处理读取全部提取行",
+    "1180 · 替换后输入区拿到数组和焦点",
+    "1180 · 一次键盘撤销可恢复混合换行的原文",
+    "结构查询与提取 1180 · 无异常及外部请求",
+    "无效 UTF-8 在正文区被拦截，未替换原有记录",
+    "有效文件只装入一次，光标未全选，混合换行与字符完全一致",
+    "正文拖入后一次撤销恢复上个输入",
+    "编辑器内拖入文件 · 无异常及外部请求",
+    "320 · 仅预览筛选后的 47 项，未写入剪贴板或存储，包含跨页行",
+    "320 · 完整预览从首条记录开始，切入窄栏预览时光标不跳到末尾",
+    "320 · 下载仅含已选列，按新行号遮盖首条编号，保留精度与末尾换行",
+    "320 · 返回未脱敏的提取窗口，焦点回到入口",
+    "320 · 整个过程未改动 CRLF 及未选列",
+    "筛选后生成脱敏副本 320 · 无异常及外部请求",
+    "1100 · 仅预览筛选后的 47 项，未写入剪贴板或存储，包含跨页行",
+    "1100 · 完整预览从首条记录开始，切入窄栏预览时光标不跳到末尾",
+    "1100 · 下载仅含已选列，按新行号遮盖首条编号，保留精度与末尾换行",
+    "1100 · 返回未脱敏的提取窗口，焦点回到入口",
+    "1100 · 整个过程未改动 CRLF 及未选列",
+    "筛选后生成脱敏副本 1100 · 无异常及外部请求",
+    "320 · 查找默认仅一行，原文反斜杠和 n 只命中一次",
+    "320 · 正则线程定位前后两处，高亮与替换控件可见",
+    "320 · 关闭查找后返回输入，捕获组替换保留原始混合换行",
+    "320 · 整批替换只需一次撤销",
+    "320 · 只读输出可用 F3 查找，没有替换入口",
+    "编辑器查找 320 · 无异常及外部请求",
+    "1100 · 查找默认仅一行，原文反斜杠和 n 只命中一次",
+    "1100 · 正则线程定位前后两处，高亮与替换控件可见",
+    "1100 · 关闭查找后返回输入，捕获组替换保留原始混合换行",
+    "1100 · 整批替换只需一次撤销",
+    "1100 · 只读输出可用 F3 查找，没有替换入口",
+    "编辑器查找 1100 · 无异常及外部请求",
+    "320 · 对比度模式下示例高亮随键盘移动且选项名称不被背板遮挡",
+    "320 · 系统色显示当前页和切换后的转义方向",
+    "320 · 复选框使用系统外观，编辑器焦点可见，减少动画且无页面横向溢出",
+    "系统对比度 320 · 无异常及外部请求",
+    "1080 · 对比度模式下示例高亮随键盘移动且选项名称不被背板遮挡",
+    "1080 · 系统色显示当前页和切换后的转义方向",
+    "1080 · 复选框使用系统外观，编辑器焦点可见，减少动画且无页面横向溢出",
+    "系统对比度 1080 · 无异常及外部请求",
+    "320 · 读屏可区分输入/输出、编辑与只读、标题和面板",
+    "320 · 组合框的名称与实际选择值分开读出",
+    "320 · 从菜单末项打开子窗口后，Esc 恢复原入口",
+    "320 · 命令窗口隔离后台焦点，Tab 循环，方向键只选择一个可用项",
+    "320 · 空搜索回车不执行，Esc 返回编辑器",
+    "320 · 再次打开命令并执行仅有的匹配项",
+    "320 · 矮窗口最后一个编码选项仍可见，取消后留在组合框",
+    "键盘和焦点 320 · 无异常及外部请求",
+    "1100 · 读屏可区分输入/输出、编辑与只读、标题和面板",
+    "1100 · 组合框的名称与实际选择值分开读出",
+    "1100 · 从菜单末项打开子窗口后，Esc 恢复原入口",
+    "1100 · 命令窗口隔离后台焦点，Tab 循环，方向键只选择一个可用项",
+    "1100 · 空搜索回车不执行，Esc 返回编辑器",
+    "1100 · 再次打开命令并执行仅有的匹配项",
+    "1100 · 矮窗口最后一个编码选项仍可见，取消后留在组合框",
+    "键盘和焦点 1100 · 无异常及外部请求",
+    "嵌套缩进膨胀过大时保留输入并提示重试",
+    "压缩后重试得到所有 12 万个值",
+    "大文档容量保护 · 无异常及外部请求",
+    "panel.html · 测试页面沿用构建清单的安全策略",
+    "panel.html · 浏览器在网络请求发出前拒绝同源连接",
+    "app.html · 测试页面沿用构建清单的安全策略",
+    "app.html · 浏览器在网络请求发出前拒绝同源连接",
+    "真实页面大文本可立即停止，复制、下载及对比均禁用",
+    "停止后手动重试保留重复字段和数值原文",
+    "切换工作区中断旧任务，未覆盖该工作区结果",
+    "实际 Worker 回传的 Map 值仍可按原文覆盖类型",
+    "实际构建产物加载独立的本地处理 Worker",
+    "大文本后台处理 · 无异常及外部请求",
+    "320 · 词表只关闭一层并恢复焦点",
+    "320 · 规则变更立即清空预览，未命中无可导出内容",
+    "320 · 预览遮盖所有指定值和原始编辑器，保留大整数与小数写法",
+    "320 · 预览期间无存储或剪贴板写入",
+    "320 · 主动复制与本地下载只得到已审核的完整副本",
+    "320 · 关闭后回到更多操作，原结果未变且无脱敏规则存储写入",
+    "本地脱敏 320 · 无异常及外部请求",
+    "1110 · 词表只关闭一层并恢复焦点",
+    "1110 · 规则变更立即清空预览，未命中无可导出内容",
+    "1110 · 预览遮盖所有指定值和原始编辑器，保留大整数与小数写法",
+    "1110 · 预览期间无存储或剪贴板写入",
+    "1110 · 主动复制与本地下载只得到已审核的完整副本",
+    "1110 · 关闭后回到更多操作，原结果未变且无脱敏规则存储写入",
+    "本地脱敏 1110 · 无异常及外部请求",
+    "大输入压缩就绪，离页前 sessionStorage 为空且期间未写入",
+    "超额刷新后恢复当前工作区、原文长度和来源锁定，立即消费快照",
+    "切换工作区只更新设置，不再出现等待压缩的间隙",
+    "切换后连续刷新回到转义工作区",
+    "原文下载只列非空工作区，焦点在当前输入",
+    "原文下载保留 format 的全部内容与换行",
+    "原文下载保留 escape 的全部内容与换行",
+    "原文下载保留 convert 的全部内容与换行",
+    "下载窗口关闭后返回更多操作",
+    "多工作区刷新与下载 · 无异常及外部请求",
+    "损坏的快照给出提示且不再重放",
+    "禁用会话存储后仍可正常启动、提示风险、生成与复制",
+    "窄屏可直接从风险提示下载本地输入",
+    "刷新异常与存储禁用 · 无异常及外部请求",
+    "320 · 重复键与冲突均有提示，检查入口无横向溢出",
+    "320 · 检查窗口分组与搜索焦点正确，列表适配当前宽度",
+    "320 · 可筛选键名",
+    "320 · 点击第二处选中原文键并回到编辑器",
+    "320 · Escape 关闭后焦点回到调用按钮",
+    "逐项检查 320 · 无异常及外部请求",
+    "1080 · 重复键与冲突均有提示，检查入口无横向溢出",
+    "1080 · 检查窗口分组与搜索焦点正确，列表适配当前宽度",
+    "1080 · 可筛选键名",
+    "1080 · 点击第二处选中原文键并回到编辑器",
+    "1080 · Escape 关闭后焦点回到调用按钮",
+    "逐项检查 1080 · 无异常及外部请求",
+    "320 × 500 · 类型列表、输入和输出都有操作空间",
+    "320 × 500 · 初次展开后底栏仍然可见",
+    "320 × 500 · 能滚动到当前页末行并直接点选",
+    "320 × 500 · 末行类型菜单在视口内",
+    "320 × 500 · 极限分栏同时显示修正明细和查找时仍能读写",
+    "320 × 500 · 收起后反向调整仍保留输入、输出和类型入口",
+    "低高度工作区 320 × 500 · 无异常及外部请求",
+    "640 × 360 · 类型列表、输入和输出都有操作空间",
+    "640 × 360 · 能滚动到当前页末行并直接点选",
+    "640 × 360 · 末行类型菜单在视口内",
+    "640 × 360 · 极限分栏同时显示修正明细和查找时仍能读写",
+    "640 × 360 · 收起后反向调整仍保留输入、输出和类型入口",
+    "低高度工作区 640 × 360 · 无异常及外部请求",
+    "1140 × 400 · 类型列表、输入和输出都有操作空间",
+    "1140 × 400 · 能滚动到当前页末行并直接点选",
+    "1140 × 400 · 末行类型菜单在视口内",
+    "1140 × 400 · 极限分栏同时显示修正明细和查找时仍能读写",
+    "1140 × 400 · 收起后反向调整仍保留输入、输出和类型入口",
+    "低高度工作区 1140 × 400 · 无异常及外部请求",
+    "320 · 长字符串的查看入口无需先滚动预览",
+    "320 · 本层独立查询、精确数字与来源说明",
+    "320 · Esc 逐层返回并恢复查询和焦点",
+    "320 · 只替换为本层原文，焦点回到输入区",
+    "320 · 一次撤销恢复外层正文",
+    "内层字符串 320 · 无异常及外部请求",
+    "1100 · 长字符串的查看入口无需先滚动预览",
+    "1100 · 本层独立查询、精确数字与来源说明",
+    "1100 · Esc 逐层返回并恢复查询和焦点",
+    "1100 · 只替换为本层原文，焦点回到输入区",
+    "1100 · 一次撤销恢复外层正文",
+    "内层字符串 1100 · 无异常及外部请求",
+    "Java 外壳按解码输入打开",
+    "大字符串本地读取可中止，原查询未丢失",
+    "两层转义后精确选中第二个同名键的原始转义值",
+    "载入大字符串使用实际处理线程",
+    "带外壳的内层字符串 · 无异常及外部请求",
+    "320 · 表格分页、同名键分列与控件布局正确",
+    "横移支持键盘和鼠标，自由滚动同步两端状态，选中值与提取范围保持不变",
+    "表格由窄变宽后自动收起横移按钮，再次变窄后恢复",
+    "320 · 键盘可在缺失项和同名键之间移动，焦点与原文位置一致",
+    "320 · 选列不可为空、隐藏筛选列有提示、切页保留原始索引",
+    "320 · 下载所有匹配页的选中字段，逐字保留 47 个长整数，不含其他字段",
+    "320 · 表格定位精确选中第 82 条原始记录的第一个 id",
+    "表格与投影 320 · 无异常及外部请求",
+    "1140 · 表格分页、同名键分列与控件布局正确",
+    "宽屏列可完整展示时不占用额外导航位置",
+    "1140 · 键盘可在缺失项和同名键之间移动，焦点与原文位置一致",
+    "1140 · 选列不可为空、隐藏筛选列有提示、切页保留原始索引",
+    "1140 · 下载所有匹配页的选中字段，逐字保留 47 个长整数，不含其他字段",
+    "1140 · 表格定位精确选中第 82 条原始记录的第一个 id",
+    "表格与投影 1140 · 无异常及外部请求",
+    "320 · 未完成的指数不展示旧行，不可固定、统计和提取",
+    "320 · 分布仅统计同时满足状态和金额的行，范围保留指数写法",
+    "320 · 键盘按重复值进一步筛选，多条条件和导出按钮均可直接访问，无自动写入",
+    "320 · 三个条件求交，下载行、顺序与数字原文全部相符",
+    "320 · 移除最后一条恢复 43 行，重置后可精确比较超过安全整数的 id",
+    "字段分布 320 · 无异常及外部请求",
+    "1120 · 未完成的指数不展示旧行，不可固定、统计和提取",
+    "1120 · 分布仅统计同时满足状态和金额的行，范围保留指数写法",
+    "1120 · 键盘按重复值进一步筛选，多条条件和导出按钮均可直接访问，无自动写入",
+    "1120 · 三个条件求交，下载行、顺序与数字原文全部相符",
+    "1120 · 移除最后一条恢复 43 行，重置后可精确比较超过安全整数的 id",
+    "字段分布 1120 · 无异常及外部请求",
+    "320 · 分页调整预览显示原始前导零，焦点与布局正确",
+    "320 · 批量调整第二页按文档顺序继续",
+    "320 · 后台重排后焦点回到入口，未写剪贴板或存储",
+    "320 · 修改全部分页命中的 26 个字段，其他同名键不受影响",
+    "320 · 类型行直接选中 Map 中完整的原始数字",
+    "320 · 一次撤销精确恢复全部原始输出",
+    "320 · 单个不兼容字段阻止整批，标出具体路径和值",
+    "320 · 关闭预览未提交任何更改",
+    "批量类型 320 · 无异常及外部请求",
+    "1130 · 分页调整预览显示原始前导零，焦点与布局正确",
+    "1130 · 批量调整第二页按文档顺序继续",
+    "1130 · 后台重排后焦点回到入口，未写剪贴板或存储",
+    "1130 · 修改全部分页命中的 26 个字段，其他同名键不受影响",
+    "1130 · 类型行直接选中 Map 中完整的原始数字",
+    "1130 · 一次撤销精确恢复全部原始输出",
+    "1130 · 单个不兼容字段阻止整批，标出具体路径和值",
+    "1130 · 关闭预览未提交任何更改",
+    "批量类型 1130 · 无异常及外部请求",
+    "一次键入 25,000 行后复制可得完整原始记录",
+    "单值处理正确拒绝多行数据并禁用复制",
+    "继续按行处理 25,000 条全部成功",
+    "整段替换选区保留混合换行、代理对和末行缩进",
+    "单次撤销恢复被替换的 25,000 行",
+    "再撤销一次即回到空文档",
+    "整段键入 · 无异常及外部请求",
+    "超长行键入、一次撤销与重做逐字一致",
+    "选区替换和输入法组合沿用浏览器语义，不重复提交中间文字",
+    "零宽字符标记有中文名称，复制保留原文，统计按码点且仍处于手动处理状态",
+    "输入大括号后保留单个开闭对",
+    "大文档连续输入 · 无异常及外部请求"
+  ],
+  "axeCore": "4.10.3",
+  "axeStates": [
+    {
+      "state": "empty-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "aria-valid-attr-value": 3
+      }
+    },
+    {
+      "state": "examples-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 37
+      }
+    },
+    {
+      "state": "no-example-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 2
+      }
+    },
+    {
+      "state": "source-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "aria-valid-attr-value": 3
+      }
+    },
+    {
+      "state": "characters-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 1
+      }
+    },
+    {
+      "state": "explicit-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 2
+      }
+    },
+    {
+      "state": "convert-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "aria-valid-attr-value": 10,
+        "color-contrast": 4
+      }
+    },
+    {
+      "state": "type-menu-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "aria-valid-attr-value": 10,
+        "color-contrast": 4
+      }
+    },
+    {
+      "state": "search-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "aria-valid-attr-value": 10,
+        "color-contrast": 6
+      }
+    },
+    {
+      "state": "replace-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "aria-valid-attr-value": 10,
+        "color-contrast": 6
+      }
+    },
+    {
+      "state": "types-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {}
+    },
+    {
+      "state": "review-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 1
+      }
+    },
+    {
+      "state": "menu-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "aria-valid-attr-value": 10,
+        "color-contrast": 23
+      }
+    },
+    {
+      "state": "explorer-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 3
+      }
+    },
+    {
+      "state": "redact-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 2
+      }
+    },
+    {
+      "state": "redact-keys-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {}
+    },
+    {
+      "state": "redact-miss-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 2
+      }
+    },
+    {
+      "state": "batch-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {}
+    },
+    {
+      "state": "batch-done-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 1
+      }
+    },
+    {
+      "state": "batch-files-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 1
+      }
+    },
+    {
+      "state": "batch-list-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 1
+      }
+    },
+    {
+      "state": "batch-multi-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {}
+    },
+    {
+      "state": "repair-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 3
+      }
+    },
+    {
+      "state": "batch-query-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {}
+    },
+    {
+      "state": "records-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 2
+      }
+    },
+    {
+      "state": "masked-rows-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 3
+      }
+    },
+    {
+      "state": "compare-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 2
+      }
+    },
+    {
+      "state": "compare-options-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 4
+      }
+    },
+    {
+      "state": "compared-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 3
+      }
+    },
+    {
+      "state": "steps-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 19
+      }
+    },
+    {
+      "state": "steps-done-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 20
+      }
+    },
+    {
+      "state": "error-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "aria-valid-attr-value": 3,
+        "color-contrast": 1
+      }
+    },
+    {
+      "state": "error-details-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {}
+    },
+    {
+      "state": "commands-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 2
+      }
+    },
+    {
+      "state": "no-command-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 2
+      }
+    },
+    {
+      "state": "table-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {}
+    },
+    {
+      "state": "columns-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {}
+    },
+    {
+      "state": "profile-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 1
+      }
+    },
+    {
+      "state": "pinned-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {}
+    },
+    {
+      "state": "invalid-number-320-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {}
+    },
+    {
+      "state": "empty-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "aria-valid-attr-value": 2
+      }
+    },
+    {
+      "state": "examples-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 36
+      }
+    },
+    {
+      "state": "no-example-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 3
+      }
+    },
+    {
+      "state": "source-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "aria-valid-attr-value": 2
+      }
+    },
+    {
+      "state": "characters-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {}
+    },
+    {
+      "state": "explicit-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 2
+      }
+    },
+    {
+      "state": "convert-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "aria-valid-attr-value": 9,
+        "color-contrast": 4
+      }
+    },
+    {
+      "state": "type-menu-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "aria-valid-attr-value": 9,
+        "color-contrast": 4
+      }
+    },
+    {
+      "state": "search-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "aria-valid-attr-value": 9,
+        "color-contrast": 6
+      }
+    },
+    {
+      "state": "replace-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "aria-valid-attr-value": 9,
+        "color-contrast": 6
+      }
+    },
+    {
+      "state": "types-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 1
+      }
+    },
+    {
+      "state": "review-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {}
+    },
+    {
+      "state": "menu-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "aria-valid-attr-value": 9,
+        "color-contrast": 5
+      }
+    },
+    {
+      "state": "explorer-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 8
+      }
+    },
+    {
+      "state": "redact-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 4
+      }
+    },
+    {
+      "state": "redact-keys-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 5
+      }
+    },
+    {
+      "state": "redact-miss-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 4
+      }
+    },
+    {
+      "state": "batch-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {}
+    },
+    {
+      "state": "batch-done-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {}
+    },
+    {
+      "state": "batch-files-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {}
+    },
+    {
+      "state": "batch-list-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {}
+    },
+    {
+      "state": "batch-multi-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {}
+    },
+    {
+      "state": "repair-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 2
+      }
+    },
+    {
+      "state": "batch-query-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {}
+    },
+    {
+      "state": "records-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 1
+      }
+    },
+    {
+      "state": "masked-rows-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 6
+      }
+    },
+    {
+      "state": "compare-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 2
+      }
+    },
+    {
+      "state": "compare-options-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 4
+      }
+    },
+    {
+      "state": "compared-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 3
+      }
+    },
+    {
+      "state": "steps-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 27
+      }
+    },
+    {
+      "state": "steps-done-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 32
+      }
+    },
+    {
+      "state": "error-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "aria-valid-attr-value": 2,
+        "color-contrast": 1
+      }
+    },
+    {
+      "state": "error-details-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 1
+      }
+    },
+    {
+      "state": "commands-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 1
+      }
+    },
+    {
+      "state": "no-command-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 2
+      }
+    },
+    {
+      "state": "table-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {}
+    },
+    {
+      "state": "columns-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {}
+    },
+    {
+      "state": "profile-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {}
+    },
+    {
+      "state": "pinned-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {}
+    },
+    {
+      "state": "invalid-number-1140-light",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {}
+    },
+    {
+      "state": "empty-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "aria-valid-attr-value": 3
+      }
+    },
+    {
+      "state": "examples-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 37
+      }
+    },
+    {
+      "state": "no-example-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 2
+      }
+    },
+    {
+      "state": "source-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "aria-valid-attr-value": 3
+      }
+    },
+    {
+      "state": "characters-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 2
+      }
+    },
+    {
+      "state": "explicit-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 2
+      }
+    },
+    {
+      "state": "convert-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "aria-valid-attr-value": 10,
+        "color-contrast": 4
+      }
+    },
+    {
+      "state": "type-menu-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "aria-valid-attr-value": 10,
+        "color-contrast": 4
+      }
+    },
+    {
+      "state": "search-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "aria-valid-attr-value": 10,
+        "color-contrast": 6
+      }
+    },
+    {
+      "state": "replace-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "aria-valid-attr-value": 10,
+        "color-contrast": 6
+      }
+    },
+    {
+      "state": "types-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 1
+      }
+    },
+    {
+      "state": "review-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 1
+      }
+    },
+    {
+      "state": "menu-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "aria-valid-attr-value": 10,
+        "color-contrast": 25
+      }
+    },
+    {
+      "state": "explorer-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 3
+      }
+    },
+    {
+      "state": "redact-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 2
+      }
+    },
+    {
+      "state": "redact-keys-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {}
+    },
+    {
+      "state": "redact-miss-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 2
+      }
+    },
+    {
+      "state": "batch-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {}
+    },
+    {
+      "state": "batch-done-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {}
+    },
+    {
+      "state": "batch-files-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 1
+      }
+    },
+    {
+      "state": "batch-list-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 1
+      }
+    },
+    {
+      "state": "batch-multi-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {}
+    },
+    {
+      "state": "repair-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 4
+      }
+    },
+    {
+      "state": "batch-query-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {}
+    },
+    {
+      "state": "records-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 2
+      }
+    },
+    {
+      "state": "masked-rows-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 2
+      }
+    },
+    {
+      "state": "compare-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 2
+      }
+    },
+    {
+      "state": "compare-options-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 4
+      }
+    },
+    {
+      "state": "compared-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 3
+      }
+    },
+    {
+      "state": "steps-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 23
+      }
+    },
+    {
+      "state": "steps-done-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 24
+      }
+    },
+    {
+      "state": "error-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "aria-valid-attr-value": 3,
+        "color-contrast": 1
+      }
+    },
+    {
+      "state": "error-details-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 1
+      }
+    },
+    {
+      "state": "commands-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 2
+      }
+    },
+    {
+      "state": "no-command-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 2
+      }
+    },
+    {
+      "state": "table-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {}
+    },
+    {
+      "state": "columns-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {}
+    },
+    {
+      "state": "profile-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 1
+      }
+    },
+    {
+      "state": "pinned-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {}
+    },
+    {
+      "state": "invalid-number-360-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {}
+    },
+    {
+      "state": "empty-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "aria-valid-attr-value": 2
+      }
+    },
+    {
+      "state": "examples-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 34
+      }
+    },
+    {
+      "state": "no-example-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 1
+      }
+    },
+    {
+      "state": "source-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "aria-valid-attr-value": 2
+      }
+    },
+    {
+      "state": "characters-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {}
+    },
+    {
+      "state": "explicit-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 2
+      }
+    },
+    {
+      "state": "convert-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "aria-valid-attr-value": 9,
+        "color-contrast": 4
+      }
+    },
+    {
+      "state": "type-menu-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "aria-valid-attr-value": 9,
+        "color-contrast": 4
+      }
+    },
+    {
+      "state": "search-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "aria-valid-attr-value": 9,
+        "color-contrast": 6
+      }
+    },
+    {
+      "state": "replace-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "aria-valid-attr-value": 9,
+        "color-contrast": 6
+      }
+    },
+    {
+      "state": "types-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 1
+      }
+    },
+    {
+      "state": "review-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {}
+    },
+    {
+      "state": "menu-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "aria-valid-attr-value": 9,
+        "color-contrast": 5
+      }
+    },
+    {
+      "state": "explorer-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 8
+      }
+    },
+    {
+      "state": "redact-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 4
+      }
+    },
+    {
+      "state": "redact-keys-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 5
+      }
+    },
+    {
+      "state": "redact-miss-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 4
+      }
+    },
+    {
+      "state": "batch-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {}
+    },
+    {
+      "state": "batch-done-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {}
+    },
+    {
+      "state": "batch-files-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {}
+    },
+    {
+      "state": "batch-list-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {}
+    },
+    {
+      "state": "batch-multi-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {}
+    },
+    {
+      "state": "repair-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 2
+      }
+    },
+    {
+      "state": "batch-query-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {}
+    },
+    {
+      "state": "records-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 1
+      }
+    },
+    {
+      "state": "masked-rows-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 6
+      }
+    },
+    {
+      "state": "compare-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 2
+      }
+    },
+    {
+      "state": "compare-options-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 4
+      }
+    },
+    {
+      "state": "compared-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 11,
+      "incomplete": {
+        "color-contrast": 3
+      }
+    },
+    {
+      "state": "steps-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 25
+      }
+    },
+    {
+      "state": "steps-done-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 30
+      }
+    },
+    {
+      "state": "error-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "aria-valid-attr-value": 2,
+        "color-contrast": 1
+      }
+    },
+    {
+      "state": "error-details-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 1
+      }
+    },
+    {
+      "state": "commands-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 2
+      }
+    },
+    {
+      "state": "no-command-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {
+        "color-contrast": 2
+      }
+    },
+    {
+      "state": "table-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {}
+    },
+    {
+      "state": "columns-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {}
+    },
+    {
+      "state": "profile-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {}
+    },
+    {
+      "state": "pinned-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {}
+    },
+    {
+      "state": "invalid-number-1140-dark",
+      "violations": 0,
+      "missing": 0,
+      "popupChecks": 5,
+      "incomplete": {}
+    }
+  ]
+}
