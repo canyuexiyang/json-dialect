@@ -142,3 +142,32 @@ export function alignLines(left: string[], right: string[], maxLines = MAX_COMPA
   });
   return { rows: merged, diffCount: diffIndices.length, diffIndices, truncated };
 }
+
+export interface InlineDifference {
+  start: number;
+  leftEnd: number;
+  rightEnd: number;
+}
+
+/** 一段连续差异的边界，去除两侧共同前后缀。边界绝不落在 Unicode 代理对中间。 */
+export function inlineDifference(left: string, right: string): InlineDifference | undefined {
+  if (left === right) return;
+  let start = 0;
+  const limit = Math.min(left.length, right.length);
+  while (start < limit && left[start] === right[start]) start++;
+  if (start && (insidePair(left, start) || insidePair(right, start))) start--;
+  let leftEnd = left.length;
+  let rightEnd = right.length;
+  while (leftEnd > start && rightEnd > start && left[leftEnd - 1] === right[rightEnd - 1]) {
+    leftEnd--;
+    rightEnd--;
+  }
+  if (insidePair(left, leftEnd) || insidePair(right, rightEnd)) { leftEnd++; rightEnd++; }
+  return { start, leftEnd, rightEnd };
+}
+
+function insidePair(text: string, at: number): boolean {
+  const before = text.charCodeAt(at - 1);
+  const after = text.charCodeAt(at);
+  return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
+}

@@ -39,6 +39,7 @@ import {
   showStructureExplorer, type StructureDialog, type StructureSource,
 } from './explorer.js';
 import { downloadText, downloadLabel } from './download.js';
+import { readLocalText } from './localText.js';
 import { loadPrefs, savePrefs, writeSession, discardSession, waitForReceiver, type WorkspaceState } from './sessionState.js';
 import { closeSidePanel } from './sidePanel.js';
 import { createTypePanel, isOverrideType, type OverrideType } from './typeWidgets.js';
@@ -1203,19 +1204,12 @@ export class AppController {
     const id = ++this.fileReadId;
     const version = this.inputVersion;
     const current = () => version === this.inputVersion && id === this.fileReadId;
-    if (file.size > 20 * 1024 * 1024) {
+    const result = await readLocalText(file, current);
+    if (!result || !current()) return;
+    if (result.ok) this.setInput(result.text);
+    else if (result.reason === 'size') {
       this.setStatus('文件超过 20MB，为保住输入流畅度已拒收', 'error');
-      return;
-    }
-    try {
-      const bytes = await file.arrayBuffer();
-      if (!current()) return;
-      const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-      if (text.includes('\0')) throw new TypeError('binary');
-      this.setInput(text);
-    } catch {
-      if (current()) this.setStatus('无法读取文件，请选择 UTF-8 文本文件，原输入已保留', 'error');
-    }
+    } else this.setStatus('无法读取文件，请选择 UTF-8 文本文件，原输入已保留', 'error');
   }
 
   /** v1.9 / X-5：打开完整错误详情浮层（窄栏不再只能悬停 title） */

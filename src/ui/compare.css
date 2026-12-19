@@ -303,3 +303,174 @@
     height: clamp(72px, 13vh, 100px);
   }
 }
+
+.cmp__editor-head,
+.cmp__nav,
+.cmp__value-actions,
+.cmp__scope,
+.cmp__search-mode,
+.cmp__changes-only {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cmp__editor-head .cmp__field-label,
+.cmp__editor-head button {
+  flex: none;
+}
+
+.cmp__editor-head .cmp__source {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-dim);
+  font: 12px/1.4 var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.cmp__read-failure {
+  color: var(--dsw-alias-state-error-text);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.cmp__scope,
+.cmp__changes-only,
+.cmp__search-mode {
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cmp__search-mode,
+.cmp__changes-only {
+  margin-inline-end: 6px;
+}
+
+.cmp__scope {
+  margin-inline-end: auto;
+}
+
+.cmp__dialog input[type="checkbox"] {
+  margin: 0;
+  accent-color: var(--signal);
+}
+
+.cmp__checks {
+  display: grid;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.cmp__key-hint {
+  margin-inline-start: 4px;
+}
+
+.cmp__structure {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cmp__structure .cmp__summary {
+  font-weight: 550;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.cmp__note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+
+.cmp__advanced .cmp__note {
+  margin-block-start: 6px;
+}
+
+.cmp__dialog .cmp__locate-problem {
+  color: var(--signal);
+}
+
+.cmp__kind {
+  width: auto;
+  font-size: 12px;
+}
+
+.cmp__paths option {
+  padding: 3px 6px;
+}
+
+.cmp__paths option:checked {
+  background: var(--signal-soft);
+  color: var(--text);
+}
+
+.cmp__value {
+  min-width: 0;
+}
+
+.cmp__value-text {
+  user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cmp__mark--left,
+.cmp__mark--right {
+  color: inherit;
+  background-color: color-mix(in srgb, var(--mark-color) 22%, transparent);
+  box-shadow: inset 0 -1px var(--mark-color);
+  border-radius: 1px;
+}
+
+.cmp__mark--left { --mark-color: var(--dsw-alias-state-error-primary); }
+.cmp__mark--right { --mark-color: var(--dsw-alias-state-success-primary); }
+
+.cmp__dialog mark:empty {
+  box-shadow: none;
+  border-inline-start: 2px solid var(--mark-color);
+}
+
+.cmp__value-actions {
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-inline-start: auto;
+}
+
+@media (max-width: 720px) {
+  .cmp__form { gap: 8px; }
+  .cmp__editor-head { min-height: 24px; }
+  .cmp__structure { padding-block: 10px 14px; }
+  .cmp__structure .cmp__tools--paths {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 5px;
+    padding: 0;
+  }
+  .cmp__structure .cmp__input { padding-inline: 5px; font-size: 12px; }
+  .cmp__nav { grid-column: 1 / -1; }
+  .cmp__search-mode { margin: 0; gap: 3px; }
+  .cmp__value-head { gap: 3px; }
+  .cmp__value-head .btn { font-size: 11.5px; padding-inline: 4px; }
+}
+
+@media (max-width: 480px) {
+  .cmp__options { grid-template-columns: minmax(0, 1fr); }
+  .cmp__dialog .cmp__foot { padding-inline: 8px; }
+  .cmp__back:not([hidden]) + .cmp__key-hint { display: none; }
+  .cmp__dialog .cmp__tools--export { row-gap: 3px; }
+  .cmp__scope { flex-basis: 100%; }
+  .cmp__mode { gap: 4px; }
+  .cmp__mode .cmp__input { padding-inline: 5px; font-size: 12px; }
+  .cmp__actions { gap: 4px; }
+  .cmp__dialog .cmp__swap { margin-inline-start: auto; }
+}
+
+@media (forced-colors: active) {
+  .cmp__dialog mark { outline: 1px solid Highlight; }
+}

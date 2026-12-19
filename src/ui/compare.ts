@@ -1,7 +1,12 @@
-import { alignLines, COMPARE_OVER_LIMIT, MAX_COMPARE_CHARS, MAX_COMPARE_LINES, type DiffOp } from '../core/diff.js';
-import { compareStructure, type StructuralChange, type StructuralOptions, type StructuralResult, type StructuralValue } from '../core/structuralDiff.js';
+import { COMPARE_OVER_LIMIT, MAX_COMPARE_CHARS } from '../core/diff.js';
+import { compareStructure, type StructuralChange, type StructuralOptions } from '../core/structuralDiff.js';
+import { structuralReport } from '../core/structuralReport.js';
 import { copyText } from './clipboard.js';
-import { downloadText } from './download.js';
+import { downloadFile, timestamp } from './download.js';
+import { createTextCompare, type CompareText } from './textCompare.js';
+import { button, element, splitLines } from './compareView.js';
+import { createCompareInput } from './compareInput.js';
+import { createStructureCompare } from './structureCompare.js';
 import './compare.css';
 
 interface DialogOptions {
@@ -12,28 +17,6 @@ interface DialogOptions {
 
 export interface CompareDialog {
   close(): void;
-}
-
-interface CompareText {
-  text: string;
-  label: string;
-  language: string;
-}
-
-function element<K extends keyof HTMLElementTagNameMap>(
-  tag: K, className = '', text?: string,
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-function button(label: string, className = 'btn btn--ghost btn--xs', accessibleLabel?: string): HTMLButtonElement {
-  const node = element('button', className, label);
-  node.type = 'button';
-  if (accessibleLabel) node.setAttribute('aria-label', accessibleLabel);
-  return node;
 }
 
 function createDialog(title: string, options: DialogOptions) {
@@ -112,168 +95,6 @@ function createDialog(title: string, options: DialogOptions) {
   };
 }
 
-function createNavigation() {
-  const previous = button('↑ 上一差异', undefined, '上一处差异');
-  const next = button('↓ 下一差异', undefined, '下一处差异');
-  const count = element('span', 'cmp__diffcount');
-  count.setAttribute('role', 'status');
-  return { previous, next, count };
-}
-
-function navigate(current: number, direction: -1 | 1, length: number): number {
-  return current < 0 ? (direction === 1 ? 0 : length - 1) : (current + direction + length) % length;
-}
-
-function keepRowVisible(scrollArea: HTMLElement, row: HTMLElement): void {
-  const top = row.offsetTop;
-  const bottom = top + row.offsetHeight;
-  const visibleTop = scrollArea.scrollTop;
-  const visibleBottom = visibleTop + scrollArea.clientHeight;
-  if (top < visibleTop || bottom > visibleBottom) {
-    scrollArea.scrollTop = top - (scrollArea.clientHeight - row.offsetHeight) / 2;
-  }
-}
-
-function createColumn(name: string, unified = false): HTMLElement {
-  const column = element('div', unified ? 'cmp__col cmp__col--unified' : 'cmp__col');
-  column.tabIndex = 0;
-  column.setAttribute('role', 'region');
-  column.setAttribute('aria-label', name);
-  return column;
-}
-
-function createColumnHeading(source: CompareText, lineCount: number): HTMLElement {
-  const head = element('header', 'cmp__colhead');
-  head.append(
-    element('span', 'cmp__coltitle', source.label),
-    element('span', 'cmp__collang', source.language),
-    element('span', 'cmp__colcount', `${lineCount} 行`),
-  );
-  return head;
-}
-
-function splitLines(text: string): string[] {
-  return text === '' ? [] : text.split(/\r\n|\n|\r/);
-}
-
-function createTextCompare(left: CompareText, right: CompareText) {
-  const leftLines = splitLines(left.text);
-  const rightLines = splitLines(right.text);
-  const diff = alignLines(leftLines, rightLines);
-  const body = element('div', 'cmp__body');
-  const tools = element('div', 'cmp__tools');
-  const view = button('统一视图');
-  const { previous, next, count } = createNavigation();
-  tools.append(view, previous, next, count);
-
-  let unified = window.matchMedia?.('(max-width: 600px)').matches ?? window.innerWidth <= 600;
-  let cursor = -1;
-  let activeRows: Array<Array<{ column: HTMLElement; row: HTMLElement }>> = [];
-
-  function rowElement(text: string | null, gutter: string, op: DiffOp, isUnified: boolean): HTMLElement {
-    const className = isUnified ? 'cmp__urow' : 'cmp__row';
-    const row = element('div', `${className} cmp__line--${op}${op === 'equal' ? '' : ' cmp__row--diff'}`);
-    const marker = element('span', isUnified ? 'cmp__usign' : 'cmp__rowno', gutter);
-    if (isUnified && op !== 'equal') {
-      marker.setAttribute('role', 'img');
-      marker.setAttribute('aria-label', op === 'added' ? '新增行' : '删除行');
-    } else {
-      marker.setAttribute('aria-hidden', 'true');
-    }
-    row.append(marker, element('span', 'cmp__rowtext', text ?? ''));
-    return row;
-  }
-
-  function setHighlight(selected: boolean): void {
-    if (cursor < 0) return;
-    for (const { column, row } of activeRows[diff.diffIndices[cursor]]) {
-      row.classList.toggle('cmp__row--cursor', selected);
-      if (selected) keepRowVisible(column, row);
-    }
-  }
-
-  function renderBody(): void {
-    activeRows = diff.rows.map(() => []);
-    if (unified) {
-      const column = createColumn('统一视图差异', true);
-      for (const [index, row] of diff.rows.entries()) {
-        if (row.left !== null) {
-          const op = row.op === 'changed' ? 'removed' : row.op;
-          const before = rowElement(row.left, op === 'removed' ? '−' : ' ', op, true);
-          column.append(before);
-          activeRows[index].push({ column, row: before });
-        }
-        if (row.right !== null && (row.op === 'added' || row.op === 'changed')) {
-          const after = rowElement(row.right, '+', 'added', true);
-          column.append(after);
-          activeRows[index].push({ column, row: after });
-        }
-      }
-      body.replaceChildren(column);
-    } else {
-      const leftColumn = createColumn(`${left.label}内容`);
-      const rightColumn = createColumn(`${right.label}内容`);
-      const leftWrap = element('div', 'cmp__colwrap');
-      const rightWrap = element('div', 'cmp__colwrap');
-      leftWrap.append(createColumnHeading(left, leftLines.length), leftColumn);
-      rightWrap.append(createColumnHeading(right, rightLines.length), rightColumn);
-      for (const [index, row] of diff.rows.entries()) {
-        const before = rowElement(row.left, row.leftNo?.toString() ?? '·', row.op, false);
-        const after = rowElement(row.right, row.rightNo?.toString() ?? '·', row.op, false);
-        leftColumn.append(before);
-        rightColumn.append(after);
-        activeRows[index].push({ column: leftColumn, row: before }, { column: rightColumn, row: after });
-      }
-      linkScroll(leftColumn, rightColumn);
-      body.replaceChildren(leftWrap, rightWrap);
-    }
-    setHighlight(true);
-  }
-
-  function syncTools(): void {
-    view.textContent = unified ? '并排视图' : '统一视图';
-    view.setAttribute('aria-pressed', String(unified));
-    previous.disabled = next.disabled = diff.diffCount === 0;
-    count.textContent = diff.diffCount === 0 ? '无差异' : `${cursor + 1}/${diff.diffCount} 处差异`;
-  }
-
-  function move(direction: -1 | 1): void {
-    if (diff.diffCount === 0) return;
-    setHighlight(false);
-    cursor = navigate(cursor, direction, diff.diffCount);
-    syncTools();
-    setHighlight(true);
-  }
-
-  previous.addEventListener('click', () => move(-1));
-  next.addEventListener('click', () => move(1));
-  view.addEventListener('click', () => {
-    unified = !unified;
-    syncTools();
-    renderBody();
-  });
-  syncTools();
-  renderBody();
-  const limit = diff.truncated ? `（仅对比两侧前 ${MAX_COMPARE_LINES} 行）` : '';
-  const subtitle = `${left.language} ${leftLines.length} 行 → ${right.language} ${rightLines.length} 行 · 对齐 ${diff.rows.length} 行${limit}`;
-  return { body, tools, subtitle, diff };
-}
-
-function linkScroll(left: HTMLElement, right: HTMLElement): void {
-  const expected = new Map<HTMLElement, number>();
-  const sync = (source: HTMLElement, target: HTMLElement): void => {
-    const top = source.scrollTop;
-    const synced = expected.get(source);
-    expected.delete(source);
-    if (top === synced || top === target.scrollTop) return;
-    const previous = target.scrollTop;
-    target.scrollTop = top;
-    if (target.scrollTop !== previous) expected.set(target, target.scrollTop);
-  };
-  left.addEventListener('scroll', () => sync(left, right));
-  right.addEventListener('scroll', () => sync(right, left));
-}
-
 export function openQuickCompare(left: CompareText, right: CompareText, options: DialogOptions): CompareDialog {
   const dialog = createDialog('对比输入与输出', options);
   const result = createTextCompare(left, right);
@@ -283,18 +104,10 @@ export function openQuickCompare(left: CompareText, right: CompareText, options:
   return dialog.mount();
 }
 
-const CHANGE_LABEL: Record<StructuralChange['kind'], string> = {
-  added: '新增', removed: '删除', modified: '修改', typeChanged: '类型变化',
-};
-
-const VALUE_LABEL: Record<StructuralValue['kind'], string> = {
-  object: '对象', array: '数组', string: '字符串', number: '数字', boolean: '布尔', null: 'null',
-};
-
-function inputArea(labelText: string, initial = '', optionsField = false) {
-  const label = element('label', optionsField ? 'cmp__field' : 'cmp__editor');
+function inputArea(labelText: string) {
+  const label = element('label', 'cmp__field');
   const textarea = element('textarea', 'cmp__input');
-  textarea.value = initial;
+  textarea.autocomplete = 'off';
   textarea.spellcheck = false;
   textarea.wrap = 'off';
   label.append(element('span', 'cmp__field-label', labelText), textarea);
@@ -305,113 +118,17 @@ function nonemptyLines(text: string): string[] {
   return splitLines(text).map((line) => line.trim()).filter(Boolean);
 }
 
-function pathLabel(change: StructuralChange): string {
-  const before = change.before?.path;
-  const after = change.after?.path;
-  return before && after && before !== after ? `${before} → ${after}` : (after ?? before ?? '$');
-}
-
-function jumpToValue(field: HTMLTextAreaElement, value: StructuralValue): void {
-  field.focus();
-  field.setSelectionRange(value.start, value.end);
-  const lineHeight = Number.parseFloat(getComputedStyle(field).lineHeight);
-  if (Number.isFinite(lineHeight)) field.scrollTop = lineHeight * (value.line - 1);
-}
-
-function renderValue(label: string, field: HTMLTextAreaElement, value: StructuralValue | null): HTMLElement {
-  const pane = element('div', 'cmp__value');
-  const head = element('div', 'cmp__value-head');
-  head.append(element('span', 'cmp__field-label', value ? `${label} · ${VALUE_LABEL[value.kind]}` : label));
-  if (value) {
-    const jump = button(`定位第 ${value.line} 行`, undefined, `在${label}定位第 ${value.line} 行`);
-    jump.addEventListener('click', () => jumpToValue(field, value));
-    head.append(jump);
-  }
-  const excerpt = value && value.text.length > 2000 ? value.text.slice(0, 2000) + '…' : value?.text;
-  pane.append(head, element('pre', 'cmp__value-text', excerpt ?? '此侧无值'));
-  return pane;
-}
-
-function createStructureCompare(
-  data: Extract<StructuralResult, { ok: true }>,
-  left: HTMLTextAreaElement, right: HTMLTextAreaElement,
-): HTMLElement {
-  const result = element('div', 'cmp__structure');
-  const summary = element('p', 'cmp__summary');
-  summary.textContent = Object.entries(CHANGE_LABEL)
-    .map(([kind, label]) => `${label} ${data.counts[kind as StructuralChange['kind']]}`).join(' · ');
-  result.append(summary);
-  if (data.arrayFallbackCount) {
-    result.append(element('p', 'cmp__warning', `${data.arrayFallbackCount} 处数组无法按唯一字段配对，已按位置比较。首处：${data.firstArrayFallback}`));
-  }
-  if (data.truncated) {
-    result.append(element('p', 'cmp__warning', `差异报告达到上限，列表、复制与导出包含前 ${data.changes.length} 条差异`));
-  }
-  if (!data.changes.length) {
-    if (!data.truncated) result.append(element('p', 'cmp__empty', '无结构差异'));
-    return result;
-  }
-
-  const tools = element('div', 'cmp__tools cmp__tools--paths');
-  const search = element('input', 'cmp__input cmp__path-search');
-  search.type = 'search';
-  search.placeholder = '筛选差异路径';
-  search.setAttribute('aria-label', '筛选差异路径');
-  const { previous, next, count } = createNavigation();
-  tools.append(search, previous, next, count);
-
-  const paths = element('select', 'cmp__input cmp__paths');
-  paths.size = 5;
-  paths.setAttribute('aria-label', '差异路径');
-  const description = element('p', 'cmp__selection');
-  description.setAttribute('aria-live', 'polite');
-  const details = element('div', 'cmp__values');
-  result.append(tools, paths, description, details);
-  let matches = data.changes;
-
-  function selectPath(index: number): void {
-    const change = matches[index];
-    paths.selectedIndex = index;
-    description.textContent = change
-      ? `${change.reason === 'objectOrder' ? '字段顺序' : CHANGE_LABEL[change.kind]} · ${pathLabel(change)}`
-      : '';
-    details.replaceChildren(...(change ? [
-      renderValue('左侧', left, change.before),
-      renderValue('右侧', right, change.after),
-    ] : []));
-    count.textContent = matches.length ? `${index + 1}/${matches.length} 处差异` : '未找到路径';
-    previous.disabled = next.disabled = matches.length === 0;
-  }
-
-  function renderPaths(): void {
-    const searchText = search.value;
-    matches = searchText ? data.changes.filter((change) => pathLabel(change).includes(searchText)) : data.changes;
-    const items = document.createDocumentFragment();
-    for (const change of matches) {
-      const path = pathLabel(change);
-      const label = change.reason === 'objectOrder' ? '字段顺序' : CHANGE_LABEL[change.kind];
-      items.append(element('option', '', `${label} · ${path}`));
-    }
-    paths.replaceChildren(items);
-    selectPath(matches.length ? 0 : -1);
-  }
-
-  search.addEventListener('input', renderPaths);
-  paths.addEventListener('change', () => selectPath(paths.selectedIndex));
-  previous.addEventListener('click', () => selectPath(navigate(paths.selectedIndex, -1, matches.length)));
-  next.addEventListener('click', () => selectPath(navigate(paths.selectedIndex, 1, matches.length)));
-  renderPaths();
-  return result;
-}
 
 export function openIndependentCompare(leftInitial: string, rightInitial: string, options: DialogOptions): CompareDialog {
   const dialog = createDialog('独立对比', options);
+  const hint = element('span', 'cmp__key-hint', 'Ctrl/Cmd + Enter 对比 · 仅本地处理');
   const workspace = element('div', 'cmp__workspace');
   const form = element('form', 'cmp__form');
-  const left = inputArea('左侧输入', leftInitial);
-  const right = inputArea('右侧输入', rightInitial);
+  form.autocomplete = 'off';
+  const left = createCompareInput('左侧', leftInitial, { changed: invalidate, announce });
+  const right = createCompareInput('右侧', rightInitial, { changed: invalidate, announce });
   const inputs = element('div', 'cmp__inputs');
-  inputs.append(left.label, right.label);
+  inputs.append(left.box, right.box);
 
   const actions = element('div', 'cmp__actions');
   const modeLabel = element('label', 'cmp__mode');
@@ -425,128 +142,224 @@ export function openIndependentCompare(leftInitial: string, rightInitial: string
   modeLabel.append(mode);
   const run = button('开始对比', 'btn btn--primary btn--sm');
   run.type = 'submit';
-  actions.append(modeLabel, run);
+  run.title = '开始对比（Ctrl/Cmd + Enter）';
+  const swap = button('交换', 'btn btn--ghost btn--xs cmp__swap', '交换左右输入');
+  swap.title = '交换左右输入';
+  actions.append(modeLabel, run, swap);
 
   const advanced = element('details', 'cmp__advanced');
   advanced.append(element('summary', '', '结构对比选项'));
   const fields = element('div', 'cmp__options');
+  const checks = element('div', 'cmp__checks');
   const orderLabel = element('label', 'cmp__order');
   const ignoreOrder = element('input');
   ignoreOrder.type = 'checkbox';
   orderLabel.append(ignoreOrder, '忽略对象字段顺序');
+  const numberLabel = element('label', 'cmp__order');
+  const number = element('input', 'cmp__number');
+  number.type = 'checkbox';
+  numberLabel.append(number, '区分数字写法（1 与 1.0）');
+  checks.append(orderLabel, numberLabel);
   const keyLabel = element('label', 'cmp__field');
-  const arrayKey = element('input', 'cmp__input');
+  const arrayKey = element('input', 'cmp__input cmp__array-key');
+  arrayKey.spellcheck = false;
   arrayKey.placeholder = '例如 id';
   keyLabel.append(element('span', 'cmp__field-label', '数组唯一字段'), arrayKey);
-  const ignoreFields = inputArea('忽略字段名（每行一个）', '', true);
+  const ignoreFields = inputArea('忽略字段名（每行一个）');
   ignoreFields.textarea.placeholder = 'updatedAt';
-  const ignorePaths = inputArea('忽略差异路径（每行一个）', '', true);
+  const ignorePaths = inputArea('忽略差异路径（每行一个）');
   ignorePaths.textarea.placeholder = '$.meta.generatedAt';
-  fields.append(orderLabel, keyLabel, ignoreFields.label, ignorePaths.label);
-  advanced.append(fields);
+  fields.append(checks, keyLabel, ignoreFields.label, ignorePaths.label);
+  const help = element('p', 'cmp__note',
+    '路径按报告原样匹配任一侧。忽略项只影响比较，新增或删除的容器仍包含原始内容。分享前请检查敏感字段。');
+  advanced.append(fields, help);
   form.append(inputs, actions, advanced);
 
   const status = element('p', 'cmp__status');
   status.id = 'compareStatus';
   status.setAttribute('role', 'status');
-  left.textarea.setAttribute('aria-describedby', status.id);
-  right.textarea.setAttribute('aria-describedby', status.id);
   const reportTools = element('div', 'cmp__tools cmp__tools--export');
+  const back = button('返回输入', 'btn btn--ghost btn--xs cmp__back');
+  back.addEventListener('click', () => { workspace.scrollTop = 0; left.field.focus(); });
+  const scope = element('label', 'cmp__scope');
+  const filtered = element('input');
+  filtered.type = 'checkbox';
+  const scopeLabel = element('span');
+  scope.append(filtered, scopeLabel);
   const copy = button('复制差异');
   const download = button('导出 .json');
-  reportTools.append(copy, download);
+  back.hidden = true;
+  dialog.note.append(back, hint);
+  reportTools.append(scope, copy, download);
   reportTools.hidden = true;
   const result = element('div', 'cmp__results');
-  const manualCopy = inputArea('差异报告（按 Ctrl/Cmd + C 复制）', '', true);
+  const manualCopy = inputArea('按 Ctrl/Cmd + C 手动复制');
   manualCopy.textarea.readOnly = true;
   manualCopy.label.hidden = true;
   workspace.append(form, status, reportTools, result, manualCopy.label);
   dialog.insert(workspace);
-  let report: (() => string) | null = null;
+  let report: ((selection?: StructuralChange[]) => string) | null = null;
+  let matches: StructuralChange[] | undefined;
+  let version = 0;
+  let manualText = '';
 
   function announce(message: string, error = false): void {
     status.textContent = message;
     status.classList.toggle('cmp__status--error', error);
+    if (error) status.scrollIntoView?.({ block: 'nearest' });
   }
 
-  function invalidate(): void {
-    report = null;
-    reportTools.hidden = true;
-    result.replaceChildren();
+  function clearCopy(): void {
+    version++;
+    manualText = '';
     manualCopy.label.hidden = true;
     manualCopy.textarea.value = '';
-    left.textarea.removeAttribute('aria-invalid');
-    right.textarea.removeAttribute('aria-invalid');
     announce('');
   }
 
-  form.addEventListener('input', invalidate);
+  function invalidate(): void {
+    clearCopy();
+    report = null;
+    back.hidden = true;
+    reportTools.hidden = true;
+    matches = undefined;
+    filtered.checked = false;
+    scope.hidden = true;
+    result.replaceChildren();
+    run.disabled = swap.disabled = left.busy() || right.busy();
+    left.field.removeAttribute('aria-invalid');
+    right.field.removeAttribute('aria-invalid');
+  }
+
+  function updateScope(selection?: StructuralChange[]): void {
+    clearCopy();
+    matches = selection;
+    if (!matches) filtered.checked = false;
+    scope.hidden = !matches;
+    const restricted = matches && filtered.checked;
+    copy.disabled = download.disabled = !!restricted && !matches?.length;
+    scopeLabel.textContent = '仅导出筛选的 ' + (matches?.length ?? 0) + ' 条';
+    copy.textContent = restricted ? '复制筛选结果' : matches ? '复制全部' : '复制差异';
+    download.textContent = restricted ? '导出筛选结果' : matches ? '导出全部' : '导出 .json';
+  }
+
+  async function copyValue(text: string, description: string, trigger: HTMLButtonElement): Promise<void> {
+    if (!report || !workspace.isConnected) return;
+    clearCopy();
+    const token = version;
+    const outcome = await copyText(text);
+    if (token !== version || !workspace.isConnected || !trigger.isConnected) return;
+    announce(outcome.ok ? '已复制' + description : outcome.message, !outcome.ok);
+    if (outcome.ok) {
+      if (document.activeElement === document.body) trigger.focus();
+    } else if (outcome.method === 'manual') {
+      manualText = text;
+      manualCopy.label.hidden = false;
+      manualCopy.textarea.value = text;
+      manualCopy.textarea.focus();
+      manualCopy.textarea.select();
+    }
+  }
+
+  manualCopy.textarea.addEventListener('copy', event => {
+    const field = manualCopy.textarea;
+    if (!event.clipboardData || !manualText || field.selectionStart !== 0 || field.selectionEnd !== field.value.length) return;
+    event.clipboardData.setData('text/plain', manualText);
+    event.preventDefault();
+  });
+  filtered.addEventListener('change', () => updateScope(matches));
+  swap.addEventListener('click', () => {
+    const before = left.get();
+    left.set(right.get());
+    right.set(before);
+    invalidate();
+    announce('已交换左右输入，请重新对比');
+  });
+  form.addEventListener('input', event => {
+    if (event.target !== left.field && event.target !== right.field) invalidate();
+  });
   mode.addEventListener('change', () => {
     advanced.hidden = mode.value === 'text';
     invalidate();
   });
-  form.addEventListener('submit', (event) => {
+  form.addEventListener('keydown', event => {
+    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.isComposing) {
+      event.preventDefault();
+      if (!event.repeat && !run.disabled) form.requestSubmit();
+    }
+  });
+  form.addEventListener('submit', event => {
     event.preventDefault();
     invalidate();
-    const leftText = left.textarea.value;
-    const rightText = right.textarea.value;
+    if (run.disabled) return;
+    const leftText = left.get().text;
+    const rightText = right.get().text;
+    if (leftText.length + rightText.length > MAX_COMPARE_CHARS) {
+      announce(COMPARE_OVER_LIMIT, true);
+      return;
+    }
     if (mode.value === 'text') {
-      if (leftText.length + rightText.length > MAX_COMPARE_CHARS) {
-        announce(COMPARE_OVER_LIMIT, true);
-        return;
-      }
       const textResult = createTextCompare(
         { text: leftText, label: '左侧', language: '文本' },
         { text: rightText, label: '右侧', language: '文本' },
       );
       result.append(textResult.tools, textResult.body);
+      updateScope();
       announce(textResult.subtitle);
       report = () => JSON.stringify({
         mode: 'text', truncated: textResult.diff.truncated, count: textResult.diff.diffCount,
-        changes: textResult.diff.diffIndices.map((index) => textResult.diff.rows[index]),
+        changes: textResult.diff.diffIndices.map(index => textResult.diff.rows[index]),
       }, null, 2);
     } else {
+      if (ignoreFields.textarea.value.length + ignorePaths.textarea.value.length + arrayKey.value.length > MAX_COMPARE_CHARS) {
+        announce('对比选项过长，请减少字段或路径。', true);
+        return;
+      }
       const compareOptions: StructuralOptions = {
         ignoreObjectOrder: ignoreOrder.checked,
+        compareNumberText: number.checked,
         arrayKey: arrayKey.value || undefined,
         ignoreFields: nonemptyLines(ignoreFields.textarea.value),
         ignorePaths: nonemptyLines(ignorePaths.textarea.value),
       };
       const structure = compareStructure(leftText, rightText, compareOptions);
       if (!structure.ok) {
-        const field = structure.side === 'left' ? left.textarea : structure.side === 'right' ? right.textarea : null;
-        if (field) {
-          field.setAttribute('aria-invalid', 'true');
-          field.focus();
-        }
+        const target = structure.side === 'left' ? left : structure.side === 'right' ? right : undefined;
+        target?.error(structure.line, structure.col);
         const side = structure.side === 'left' ? '左侧输入 · ' : structure.side === 'right' ? '右侧输入 · ' : '';
         announce(side + structure.message, true);
         return;
       }
-      result.append(createStructureCompare(structure, left.textarea, right.textarea));
-      report = () => JSON.stringify({ mode: 'structure', options: compareOptions, ...structure }, null, 2);
+      report = selection => structuralReport(structure, compareOptions, selection);
+      result.append(createStructureCompare(structure, compareOptions, left, right, { copy: copyValue, filter: updateScope }));
     }
     reportTools.hidden = false;
-  });
-
-  copy.addEventListener('click', async () => {
-    if (!report) return;
-    const currentReport = report;
-    const text = currentReport();
-    const outcome = await copyText(text);
-    if (report !== currentReport || !workspace.isConnected) return;
-    announce(outcome.message, !outcome.ok);
-    if (outcome.ok) {
-      if (document.activeElement === document.body) copy.focus();
-    } else {
-      manualCopy.label.hidden = false;
-      manualCopy.textarea.value = text;
-      manualCopy.textarea.focus();
-      manualCopy.textarea.select();
+    back.hidden = false;
+    if (window.innerWidth <= 600 || advanced.open) {
+      const lead = result.querySelector<HTMLElement>('.cmp__paths, .cmp__tools button') ?? copy;
+      lead.focus({ preventScroll: true });
+      reportTools.scrollIntoView?.({ block: 'start' });
     }
   });
-  download.addEventListener('click', () => {
-    if (report) downloadText(report(), 'json');
+
+  copy.addEventListener('click', () => {
+    if (!report || copy.disabled) return;
+    const selection = filtered.checked ? matches : undefined;
+    void copyValue(report(selection), selection ? selection.length + ' 条筛选差异' : '差异报告', copy);
   });
-  return dialog.mount(left.textarea);
+  download.addEventListener('click', () => {
+    if (!report || download.disabled) return;
+    const selection = filtered.checked ? matches : undefined;
+    try {
+      const name = 'json-dialect-diff-' + (selection ? 'filtered-' : '') + timestamp() + '.json';
+      downloadFile([report(selection)], name, 'application/json');
+      announce('已请求下载' + (selection ? selection.length + ' 条筛选差异' : '差异报告'));
+    } catch {
+      announce('下载失败，请复制当前报告', true);
+    }
+  });
+  const mounted = dialog.mount(left.field);
+  const skipped = [leftInitial.length > MAX_COMPARE_CHARS ? '左侧' : '', rightInitial.length > MAX_COMPARE_CHARS ? '右侧' : ''].filter(Boolean);
+  if (skipped.length) announce(skipped.join('、') + '原文过大，已留空。可分段粘贴，两侧合计最多 200,000 个 UTF-16 码元。', true);
+  return mounted;
 }
