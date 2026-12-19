@@ -10,16 +10,6 @@ import type { Deadline } from './errors.js';
  *  - §7.7   转义对照表
  */
 
-const JSON_SIMPLE: Record<string, string> = {
-  '\"': '\\"',
-  '\\': '\\\\',
-  '\n': '\\n',
-  '\r': '\\r',
-  '\t': '\\t',
-  '\b': '\\b',
-  '\f': '\\f',
-};
-
 const PY_SIMPLE: Record<string, string> = {
   '\\': '\\\\',
   '\n': '\\n',
@@ -38,22 +28,7 @@ function hex(n: number, width: number): string {
 
 /** 标准 JSON 字符串内容编码（不含外层引号） */
 export function encodeJsonContent(s: string, deadline?: Deadline): string {
-  let out = '';
-  for (const ch of s) {
-    deadline?.check();
-    const simple = JSON_SIMPLE[ch];
-    if (simple !== undefined) {
-      out += simple;
-      continue;
-    }
-    const c = ch.codePointAt(0)!;
-    if (c < 0x20 || c === 0x2028 || c === 0x2029 || (c >= 0xd800 && c <= 0xdfff)) {
-      out += '\\u' + hex(c, 4);
-      continue;
-    }
-    out += ch; // FR-A7：中文等 CJK 原样输出
-  }
-  return out;
+  return encodeJsonString(s, deadline).slice(1, -1);
 }
 
 /**
@@ -72,30 +47,18 @@ export function pickPythonQuote(s: string): "\"" | '\'' {
 
 /** Python 字面量字符串内容编码（不含外层引号） */
 export function encodePythonContent(s: string, quote: "\"" | '\'', deadline?: Deadline): string {
-  let out = '';
-  for (const ch of s) {
+  deadline?.check();
+  if (!s.includes(quote) && !/[\\\u0000-\u001f\u2028\u2029\ud800-\udfff]/u.test(s)) return s;
+  // Unicode 模式下代理对作为整体，只有孤立的代理项进入转义。
+  const special = quote === "'" ? /['\\\u0000-\u001f\u2028\u2029\ud800-\udfff]/gu
+    : /["\\\u0000-\u001f\u2028\u2029\ud800-\udfff]/gu;
+  return s.replace(special, ch => {
     deadline?.check();
-    if (ch === quote) {
-      out += '\\' + quote;
-      continue;
-    }
-    const simple = PY_SIMPLE[ch];
-    if (simple !== undefined) {
-      out += simple;
-      continue;
-    }
-    const c = ch.codePointAt(0)!;
-    if (c < 0x20) {
-      out += '\\x' + hex(c, 2);
-      continue;
-    }
-    if (c === 0x2028 || c === 0x2029 || (c >= 0xd800 && c <= 0xdfff)) {
-      out += '\\u' + hex(c, 4);
-      continue;
-    }
-    out += ch;
-  }
-  return out;
+    if (ch === quote) return '\\' + quote;
+    if (PY_SIMPLE[ch] !== undefined) return PY_SIMPLE[ch];
+    const c = ch.charCodeAt(0);
+    return c < 0x20 ? '\\x' + hex(c, 2) : '\\u' + hex(c, 4);
+  });
 }
 
 /** 带引号的完整 Python 字符串字面量 */
@@ -106,7 +69,12 @@ export function encodePythonString(s: string, deadline?: Deadline): string {
 
 /** 带引号的完整 JSON 字符串 */
 export function encodeJsonString(s: string, deadline?: Deadline): string {
-  return "\"" + encodeJsonContent(s, deadline) + "\"";
+  deadline?.check();
+  // 只编码字符串，绝不把 IR 数值交给 JSON 解析器。原生序列化也会转义孤立代理项。
+  const encoded = JSON.stringify(s);
+  return /[\u2028\u2029]/.test(encoded)
+    ? encoded.replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')
+    : encoded;
 }
 
 export class UnrepresentablePythonString extends Error {
@@ -119,6 +87,15 @@ function highSurrogate(point: number): boolean {
   return point >= 0xd800 && point <= 0xdbff;
 }
 
+/** UTF-8、剪贴板或 Blob 会把孤立的 UTF-16 代理项静默改写为 U+FFFD。 */
+export function hasLoneSurrogate(text: string): boolean {
+  return /[\ud800-\udfff]/u.test(text);
+}
+
+const UNESCAPED: Record<string, string> = {
+  n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', '\\': '\\', "'": "'", '"': '"',
+};
+
 /**
  * 反转义字符串 body（不含外层引号）。
  * 宽松策略：无法识别的转义序列保留原字符（容错优先，FR-D 总则）。
@@ -130,6 +107,7 @@ export function decodeStringBody(
   deadline?: Deadline,
   options: { onInvalidEscape?: (before: string, value: string) => void; preservePythonCodePoints?: boolean } = {},
 ): string {
+  if (!body.includes('\\')) return body;
   let out = '';
   const { onInvalidEscape, preservePythonCodePoints } = options;
   const checkSurrogate = (point: number): void => {
@@ -141,8 +119,12 @@ export function decodeStringBody(
     deadline?.check();
     const ch = body[i];
     if (ch !== '\\') {
-      if (preservePythonCodePoints && !highSurrogate(body.charCodeAt(i - 1))) checkSurrogate(ch.charCodeAt(0));
-      out += ch;
+      if (preservePythonCodePoints) checkSurrogate(ch.charCodeAt(0));
+      // 普通片段直接拼接，避免几 MiB 字符串中只有一个反斜杠也逐字符分配。
+      const next = body.indexOf('\\', i);
+      if (next < 0) return out + body.slice(i);
+      out += body.slice(i, next);
+      i = next - 1;
       continue;
     }
     if (i + 1 === body.length) {
@@ -151,10 +133,9 @@ export function decodeStringBody(
       continue;
     }
     const n = body[++i];
-    const simple: Record<string, string> = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', '\\': '\\', "'": "'", '"': '"' };
-    if (simple[n] !== undefined) {
-      out += simple[n];
-      if (style === 'json' && n === "'") onInvalidEscape?.('\\' + n, simple[n]);
+    if (UNESCAPED[n] !== undefined) {
+      out += UNESCAPED[n];
+      if (style === 'json' && n === "'") onInvalidEscape?.('\\' + n, UNESCAPED[n]);
     } else if (style === 'python' && (n === '\n' || n === '\r')) {
       if (n === '\r' && body[i + 1] === '\n') i++;
     } else if (style === 'python' && (n === 'a' || n === 'v')) {

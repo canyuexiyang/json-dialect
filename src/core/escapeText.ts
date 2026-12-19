@@ -14,7 +14,7 @@
  * 方向是**一等操作**，必须由用户显式选择，不得藏进按钮的隐式翻转。
  */
 
-import { decodeStringBody, encodeJsonContent } from './escape.js';
+import { decodeStringBody, encodeJsonContent, hasLoneSurrogate } from './escape.js';
 
 export type EscapeStyle = 'json' | 'java' | 'url' | 'base64';
 export type EscapeDir = 'encode' | 'decode';
@@ -66,12 +66,17 @@ const B64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
  * 优先用浏览器原生 API（TextEncoder + btoa），无 btoa 的环境（Node 测试）退化到手写实现。
  */
 export function base64Encode(text: string): string {
+  if (hasLoneSurrogate(text)) throw new Error('含孤立的 Unicode 代理项，无法无损编码为 UTF-8 Base64');
   const bytes = new TextEncoder().encode(text);
   const g = globalThis as { btoa?: (s: string) => string };
   if (typeof g.btoa === 'function') {
-    let bin = '';
-    for (const b of bytes) bin += String.fromCharCode(b);
-    return g.btoa(bin);
+    // 每块为 3 字节的整倍数，只有末块可能出现补位。限制调用参数数量。
+    const chunk = 3 * 8192;
+    const encoded = [];
+    for (let i = 0; i < bytes.length; i += chunk) {
+      encoded.push(g.btoa(String.fromCharCode(...bytes.subarray(i, i + chunk))));
+    }
+    return encoded.join('');
   }
   return base64EncodeBytes(bytes);
 }
@@ -143,6 +148,7 @@ function javaDecode(s: string): string {
  * encodeURIComponent 不转义 ! ' ( ) * ，这里按 RFC 3986 补齐，保证往返一致。
  */
 function urlEncode(s: string): string {
+  if (hasLoneSurrogate(s)) throw new Error('含孤立的 Unicode 代理项，无法无损编码为 URL');
   return encodeURIComponent(s).replace(
     /[!'()*]/g,
     (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase(),
@@ -292,6 +298,9 @@ export function escapeText(
       }
     } else {
       output = applyEscape(working, style, dir);
+    }
+    if (dir === 'decode' && hasLoneSurrogate(output)) {
+      throw new Error('解码结果含孤立的 Unicode 代理项，无法无损导出为文本。请保留原转义');
     }
     // v1.5 / D3：encode + wrapQuotes → 带外壳的完整字符串常量
     if (dir === 'encode' && opts.wrapQuotes) {

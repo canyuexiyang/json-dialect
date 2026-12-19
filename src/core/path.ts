@@ -433,7 +433,7 @@ export function supportsPath(lang: string): lang is PathLang {
 export function pathIrFor(text: string, lang: PathLang): JVal | null {
   if (!text.trim()) return null;
   try {
-    const tokens = lex(text).tokens;
+    const tokens = lex(text, { decodeStrings: false }).tokens;
     const opts = { strict: true, rawText: text };
     return (lang === 'python' ? parsePython(tokens, opts) : parseJson(tokens, opts)).ir;
   } catch {

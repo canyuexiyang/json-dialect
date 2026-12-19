@@ -263,7 +263,7 @@ function convertWithDeadline(
     return emptyBase(opts.force ?? 'json', !!opts.force);
   }
 
-  const tokens = lex(text, { deadline }).tokens;
+  const tokens = lex(text, { deadline, decodeStrings: false }).tokens;
   if (opts.strippedPrefix && text.startsWith(opts.strippedPrefix)) {
     // 会话里保存的前缀也需要重新校验，以免剥掉现有输入中的第一条记录。
     const candidate = findLogPrefix(text, tokens, deadline);

@@ -33,7 +33,7 @@ export function parseJavaEsc(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): Pa
     const raw = opts.rawText ?? toks.map((t) => t.raw).join('');
     inner = unescapeJavaText(raw, opts.deadline);
   }
-  const innerToks = lex(inner, { deadline: opts.deadline }).tokens;
+  const innerToks = lex(inner, { deadline: opts.deadline, decodeStrings: false }).tokens;
   try {
     return parseJson(innerToks, { ...opts, rawText: inner });
   } catch (error) {

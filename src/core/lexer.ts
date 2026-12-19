@@ -80,6 +80,8 @@ const IDENT_BODY = /[A-Za-z0-9_$@.]/;
 export interface LexOptions {
   /** 是否允许 Python `#` 注释（Python / Map 模式开启） */
   allowComment?: boolean;
+  /** 解析器按实际方言解码时跳过预解码。单独调用 lex 默认仍提供 token.value。 */
+  decodeStrings?: boolean;
   deadline?: Deadline;
 }
 
@@ -278,7 +280,8 @@ export function lex(text: string, opts: LexOptions = {}): LexResult {
           after: '(已容错闭合)',
         });
       }
-      push('string', s, raw, { ...startPos, quote: q, body, closed, value: decodeStringBody(body, 'python', false, opts.deadline), triple: tripleQ }, mk);
+      const value = opts.decodeStrings === false ? undefined : decodeStringBody(body, 'python', false, opts.deadline);
+      push('string', s, raw, { ...startPos, quote: q, body, closed, value, triple: tripleQ }, mk);
       i = j;
       continue;
     }

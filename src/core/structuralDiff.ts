@@ -45,7 +45,7 @@ const MAX_REPORT_CHANGES = 2000;
 const MAX_REPORT_CHARS = 2_000_000;
 
 function readJson(text: string): JVal {
-  const { tokens } = lex(text);
+  const { tokens } = lex(text, { decodeStrings: false });
   // Lexer 会跳过 BOM。保留对文件开头 BOM 的支持，拒绝混入 JSON 中间的 BOM。
   if (text.includes('\uFEFF', 1)) {
     let cursor = text.startsWith('\uFEFF') ? 1 : 0;
