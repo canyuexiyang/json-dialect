@@ -10,10 +10,12 @@
  *  - FR-D10：失败且未锁定格式时，给出一键切换建议
  */
 
-import { convert, computeStats, type ConvertResult } from '../core/index.js';
+import { computeStats, type ConvertResult } from '../core/index.js';
+import { processText, type TextRequest, type TextResult } from '../core/process.js';
+import { startProcessJob } from './processJob.js';
 import { FORMAT_LABEL, type OutputLang, type SourceFormat, type TargetFormat } from '../core/types.js';
 import {
-  escapeText,
+  type EscapeResult,
   ALL_ESCAPE_STYLES,
   ESCAPE_LABEL,
   ESCAPE_DIR_LABEL,
@@ -238,6 +240,7 @@ export class AppController {
   /** v1.11 / FR-Z3：真正最小化 JSON 输出（独立于「压缩」） */
   private minify = false;
   private timer: number | undefined;
+  private cancelJob?: () => void;
   private enlarging = false;
   private suppressInput = false;
   private originalText?: string;
@@ -858,6 +861,12 @@ export class AppController {
     this.dom.btnCompare?.addEventListener('click', () => this.actions.run('compare'));
 
     this.dom.btnConvert.addEventListener('click', () => {
+      if (this.cancelJob) {
+        this.invalidateResult();
+        if (this.oversize) this.renderOversizeHint();
+        this.setStatus('已停止处理，按 Ctrl/Cmd+Enter 重试', 'pending');
+        return;
+      }
       // 转义 tab 下「转换」按钮 = 反向执行一次（FR-I5：与顶部方向控件等价）
       if (this.tab === 'escape') {
         this.setEscapeDir(oppositeDir(this.escapeDir));
@@ -1068,6 +1077,10 @@ export class AppController {
     const fromMenu = moreActions?.getAttribute('aria-expanded') === 'true';
     if (fromMenu) moreActions.click();
     if (this.activePane === 'in' && this.timer !== undefined) this.requestAutoRun();
+    if (this.cancelJob) {
+      this.feedback('正在处理，完成后可查询结构');
+      return;
+    }
     const sources: StructureSource[] = [];
     const path = this.currentPathSelection();
     let preferred = 0;
@@ -1209,6 +1222,12 @@ export class AppController {
     const handle = this.activePane === 'in' ? this.in : this.out;
     if (!handle) return;
     this.updatePath(this.activePane, handle.view.state.selection.main.head);
+  }
+
+  private displayOutput(text: string): void {
+    this.out.setDoc(text);
+    // 编辑器已经替换文档，旧路径缓存不再命中，立即释放旧输出的整棵树。
+    if (this.outPathCache?.doc !== this.out.view.state.doc) this.outPathCache = null;
   }
 
   private pathDocumentFor(pane: PathPane): PathDocument | null {
@@ -1633,7 +1652,10 @@ export class AppController {
     // 转义 tab 用「反向：xxx」替代「转换」—— 文案明确说出会变成哪个方向；
     // 非转义 tab：超大文本时恢复本名「转换」（实时转换已关，它是唯一入口），
     // 其余时候叫「重新转换」（实时转换已给出结果，它只是手动重跑）。D16。
-    if (isEscape) {
+    if (this.cancelJob) {
+      this.dom.btnConvert.textContent = '停止处理';
+      this.dom.btnConvert.title = '停止当前任务，保留原输入';
+    } else if (isEscape) {
       this.dom.btnConvert.textContent = '切换方向';
       this.dom.btnConvert.title = '切换为' + ESCAPE_DIR_LABEL[oppositeDir(this.escapeDir)] + '，继续处理原输入';
     } else {
@@ -1774,7 +1796,16 @@ export class AppController {
     });
   }
 
+  private endJob(): void {
+    if (!this.cancelJob) return;
+    this.cancelJob();
+    this.cancelJob = undefined;
+    this.dom.paneOut?.removeAttribute('aria-busy');
+    this.syncTabControls();
+  }
+
   private invalidateResult(): void {
+    this.endJob();
     this.autoRunSeq++;
     this.escArmedAt = 0;
     if (this.timer) window.clearTimeout(this.timer);
@@ -1782,6 +1813,7 @@ export class AppController {
     this.clearPrefixHint();
     this.clearSuggestion();
     this.clearPath();
+    this.inputPathDocument = null;
     this.state = null;
     this.escapeOutput = '';
     this.dom.typePanel.hidden = true;
@@ -1833,7 +1865,7 @@ export class AppController {
     this.oversize = stats.chars > T2;
     if (this.oversize) {
       this.invalidateResult();
-      this.out.setDoc(this.lastGoodOutput);
+      this.displayOutput(this.lastGoodOutput);
       this.updateStats(text, this.lastGoodOutput, stats);
       if (this.dom.emptyHints) this.dom.emptyHints.hidden = true;
       if (this.dom.emptyOut) this.dom.emptyOut.hidden = true;
@@ -1885,6 +1917,7 @@ export class AppController {
 
   /** 执行一次处理：按当前 tab 分派到对应链路（FR-L1 / FR-L4） */
   run(text: string, stats = computeStats(text)): void {
+    this.endJob();
     this.autoRunSeq++;
     if (this.timer) window.clearTimeout(this.timer);
     this.timer = undefined;
@@ -1915,27 +1948,59 @@ export class AppController {
     // v1.2：大文本时一并关掉装饰性动效（FR-G3/G4 精神：保住输入流畅度）
     this.dom.root?.classList.toggle('is-lite', !highlightOn);
 
-    if (this.tab === 'escape') {
-      this.clearPrefixHint();
-      this.runEscape(text, stats);
-      return;
+    const request: TextRequest = this.tab === 'escape' ? {
+      kind: 'escape', text, style: this.escapeStyle, dir: this.escapeDir,
+      options: { wrapQuotes: this.wrapQuotes, stripQuotes: this.stripQuotes, strictJson: this.strictJson },
+    } : {
+      kind: 'convert', text,
+      options: {
+        force: this.locked,
+        compact: this.compact,
+        minify: this.minify,
+        overrides: this.panel.overrides(),
+        mapOverridesOnly: this.tab === 'format',
+        timeoutMs: 3000,
+        target: this.tab === 'format' ? 'same' : this.target,
+        strictOnly: this.tab === 'format' && this.strict,
+        strippedPrefix: this.strippedPrefix || undefined,
+      },
+    };
+    const render = (message: TextResult) => {
+      if (message.kind === 'escape') {
+        this.clearPrefixHint();
+        this.renderEscape(text, stats, message.result);
+      } else {
+        this.renderConversion(text, message.result);
+      }
+    };
+    if (chars > T1) {
+      this.invalidateResult();
+      const seq = this.autoRunSeq;
+      this.cancelJob = startProcessJob(request, message => {
+        if (seq !== this.autoRunSeq) return;
+        this.endJob();
+        render(message);
+      }, reason => {
+        if (seq !== this.autoRunSeq) return;
+        this.endJob();
+        if (this.oversize) this.renderOversizeHint();
+        this.setStatus(reason, 'error');
+      });
+      if (this.cancelJob) {
+        // 切换工作区等待结果时，也只能展示当前工作区自己的上次输出。
+        this.out.setLang(this.tab === 'escape' ? 'java' : this.lastGoodLang);
+        this.displayOutput(this.lastGoodOutput);
+        this.updateStats(text, this.lastGoodOutput, stats);
+        this.dom.paneOut?.setAttribute('aria-busy', 'true');
+        this.syncTabControls();
+        this.setStatus('正在后台处理…', 'processing');
+        return;
+      }
     }
+    render(processText(request));
+  }
 
-    // 格式化 tab：目标 = 来源（FR-A19 同语言规范化）+ 严格档（FR-K1）
-    // 转换 tab：目标由选择器决定 + 宽松档
-    const target: TargetFormat | 'auto' | 'same' = this.tab === 'format' ? 'same' : this.target;
-    const result = convert(text, {
-      force: this.locked,
-      compact: this.compact,
-      minify: this.minify,
-      overrides: this.panel.overrides(),
-      mapOverridesOnly: this.tab === 'format',
-      timeoutMs: 3000,
-      target,
-      strictOnly: this.tab === 'format' && this.strict,
-      strippedPrefix: this.strippedPrefix || undefined,
-    });
-
+  private renderConversion(text: string, result: ConvertResult): void {
     this.state = result;
     if (this.tab === 'format' && result.source !== 'map' && result.ir) this.panel.clear();
     this.in.setLang(result.source === 'map' ? 'java' : result.source);
@@ -1956,7 +2021,7 @@ export class AppController {
       this.dom.typePanel.hidden = true;
       this.syncSameTargetLabel(); // v1.5 / D1：失败态不显示回退标签
       if (result.ir) this.renderTypePanel(result);
-      this.out.setDoc(this.lastGoodOutput);
+      this.displayOutput(this.lastGoodOutput);
       this.dom.staleBadge.hidden = !this.lastGoodOutput;
       this.dom.editorOut.classList.add('is-stale');
       this.setButtons(false);
@@ -1974,7 +2039,7 @@ export class AppController {
 
     if (result.status === 'timeout') {
       this.out.setLang(this.lastGoodLang);
-      this.out.setDoc(this.lastGoodOutput);
+      this.displayOutput(this.lastGoodOutput);
       this.dom.staleBadge.hidden = !this.lastGoodOutput;
       this.dom.editorOut.classList.toggle('is-stale', !!this.lastGoodOutput);
       this.dom.typePanel.hidden = true;
@@ -1992,7 +2057,7 @@ export class AppController {
     this.lastGoodOutput = result.output;
     this.lastGoodLang = result.outputLang;
     this.out.setLang(result.outputLang);
-    this.out.setDoc(result.output);
+    this.displayOutput(result.output);
     this.dom.staleBadge.hidden = true;
     this.dom.editorOut.classList.remove('is-stale');
     this.in.clearHighlight();
@@ -2028,16 +2093,13 @@ export class AppController {
    * 【与转换链路的本质区别】这是**纯字符串**通道（文本 → 文本），
    * 不经过 IR —— 绝不尝试解析输入结构。
    */
-  private runEscape(text: string, stats: ConvertResult['stats']): void {
-    const res = escapeText(text, this.escapeStyle, this.escapeDir, {
-      wrapQuotes: this.wrapQuotes, stripQuotes: this.stripQuotes, strictJson: this.strictJson,
-    });
+  private renderEscape(text: string, stats: ConvertResult['stats'], res: EscapeResult): void {
     this.escapeOutput = res.output;
 
     if (!res.ok) {
       // FR-I3：失败不返回部分结果，保留旧输出置灰 + 禁用复制/下载
       this.dom.typePanel.hidden = true;
-      this.out.setDoc(this.lastGoodOutput);
+      this.displayOutput(this.lastGoodOutput);
       this.dom.staleBadge.hidden = !this.lastGoodOutput;
       this.dom.editorOut.classList.add('is-stale');
       this.setButtons(false);
@@ -2050,7 +2112,7 @@ export class AppController {
     }
 
     this.lastGoodOutput = res.output;
-    this.out.setDoc(res.output);
+    this.displayOutput(res.output);
     this.dom.staleBadge.hidden = true;
     this.dom.editorOut.classList.remove('is-stale');
     this.in.clearHighlight();
@@ -2309,7 +2371,8 @@ export class AppController {
   }
 
   private renderEmpty(): void {
-    this.out.setDoc('');
+    this.inputPathDocument = null;
+    this.displayOutput('');
     this.in.clearHighlight();
     this.dom.staleBadge.hidden = true;
     this.dom.editorOut.classList.remove('is-stale');

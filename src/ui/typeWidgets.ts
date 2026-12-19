@@ -51,7 +51,7 @@ export function createTypePanel(): TypePanelHandle {
   let page = 0;
   let query = '';
   let expanded = false;
-  let result: ConvertResult;
+  let result: ConvertResult | undefined;
   let rerun: () => void;
   let host: HTMLElement;
   let rows: HTMLElement;
@@ -86,7 +86,7 @@ export function createTypePanel(): TypePanelHandle {
   function displayPath(slot: ValueSlot): string {
     const cached = paths.get(slot.path);
     if (cached) return cached;
-    let node = result.ir;
+    let node = result?.ir;
     const segments: PathSegment[] = [];
     const ordinals: number[] = [];
     const tokens = slot.path.split('/').slice(1);
@@ -174,7 +174,7 @@ export function createTypePanel(): TypePanelHandle {
   }
 
   function updateHeading(): void {
-    const count = result.values.length;
+    const count = result?.values.length ?? 0;
     heading.textContent = (expanded ? '▾ ' : '▸ ') + '类型调整 · ' + count + ' 个值'
       + (map.size ? ' · 已覆盖 ' + map.size : '') + (count > PANEL_THRESHOLD ? ' · 已降级为分页' : '');
     heading.setAttribute('aria-expanded', String(expanded));
@@ -183,7 +183,7 @@ export function createTypePanel(): TypePanelHandle {
   }
 
   function updateRows(): void {
-    const slots = result.values;
+    const slots = result?.values ?? [];
     const large = slots.length > PANEL_THRESHOLD;
     const filtered = query ? slots.filter(slot => slot.path.toLowerCase().includes(query)
       || (query.startsWith('$') && displayPath(slot).toLowerCase().includes(query))) : slots;
@@ -257,6 +257,15 @@ export function createTypePanel(): TypePanelHandle {
       query = '';
       page = 0;
       if (search) search.value = '';
+      // 离开转换页/清空文档后，隐藏的控件不应继续持有上一份 IR 和值索引。
+      if (result) {
+        result = undefined;
+        paths.clear();
+        visible = [];
+        for (const sel of Array.from(rows.querySelectorAll<HTMLSelectElement>('select.typedrop'))) releaseSelect(sel);
+        rows.replaceChildren();
+        host.hidden = true;
+      }
     },
     retain(paths) {
       for (const path of map.keys()) if (!paths.has(path)) map.delete(path);
