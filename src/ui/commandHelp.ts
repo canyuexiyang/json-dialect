@@ -10,6 +10,7 @@ const ALIASES: Record<string, string> = {
   copy: 'copy result output', download: 'download output 保存 导出', selectAll: 'select all output',
   clear: 'clear 清除', openFile: 'open file 导入 读取', saveInput: 'save input 保存 导出',
   snippet: 'snippet 暂存', examples: 'example demo sample 演示 教程 入门',
+  characters: 'unicode utf8 utf-8 utf16 utf-16 bom crlf tab bidi 不可见 控制符 方向 零宽 特殊 空白 字节 码点 转义副本',
   review: 'review repair duplicate 重名 修复 键名',
   explore: 'query tree path pointer jsonpath jsonpointer table extract 树 表格 筛选 提取 导出列 内层 字符串 指针',
   redact: 'redact mask privacy secret token 敏感字段 遮盖 隐私 掩码',

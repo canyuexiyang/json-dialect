@@ -1,6 +1,6 @@
 /** 窄屏将次要操作移入菜单，宽屏保留常用格式控制。始终复用原按钮节点。 */
 const MOVE_IDS = ['btnFormat', 'btnCompact', 'btnMinify', 'btnSnippet', 'btnCompare',
-  'btnExplorer', 'btnSteps', 'btnBatch', 'btnRedact', 'btnIndependent', 'btnExamples', 'btnSaveInput'] as const;
+  'btnExplorer', 'btnSteps', 'btnBatch', 'btnRedact', 'btnIndependent', 'btnCharacters', 'btnExamples', 'btnSaveInput'] as const;
 
 const menuOpeners = new WeakMap<HTMLElement, HTMLButtonElement>();
 
@@ -36,7 +36,7 @@ export function setupMoreMenu(): void {
     const narrow = app.classList.contains('app--panel') || window.innerWidth < 900;
     app.classList.toggle('is-narrow', narrow && !app.classList.contains('app--panel'));
     items.forEach((item, i) => {
-      const inMenu = narrow || ['btnSnippet', 'btnRedact', 'btnIndependent', 'btnExamples', 'btnSaveInput'].includes(item.id);
+      const inMenu = narrow || ['btnSnippet', 'btnRedact', 'btnIndependent', 'btnCharacters', 'btnExamples', 'btnSaveInput'].includes(item.id);
       item.classList.toggle('menu-item', inMenu);
       if (inMenu) {
         item.setAttribute('role', 'menuitem');

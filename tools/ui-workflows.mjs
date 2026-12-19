@@ -1312,3 +1312,68 @@ export async function verifyExamples(ctx) {
     }, { panel, dark: !panel, height: panel ? 640 : 780 });
   }
 }
+
+export async function verifyCharacters(ctx) {
+  const { check } = ctx;
+  for (const [width, height, dark] of [[320, 640, false], [380, 482, true], [1080, 765, false]]) {
+    await workflow(ctx, '字符检查 ' + width, width, async page => {
+      const source = '{\r\n\t"file\u202Ename": "ok\u202E",\r  "b":"\\u200B\u200b\u00a0","c":"\u2068示例\u2069👨‍👩‍👧",\n' +
+        '  "n":90071992547409931, "n":-0.00e+7\n}';
+      const expected = source.replace(/[\u202E\u200b\u00a0\u2068\u2069\u200d]/g, x =>
+        '\\u' + x.charCodeAt(0).toString(16).padStart(4, '0').toUpperCase());
+      const key = name => page.keyboard.press(name);
+      await pasteIntoEmpty(page, source);
+      await page.waitForSelector('#btnCopy:enabled');
+      await watchWrites(page);
+      await page.click('#moreActions');
+      await page.click('#btnCharacters');
+      await page.waitForSelector('.chars__context mark');
+      const result = await page.$eval('.chars', el => {
+        const hit = selector => {
+          const button = el.querySelector(selector);
+          const box = button.getBoundingClientRect();
+          return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+        };
+        return {
+          visible: ['.chars__list [aria-selected=true]', '.chars__filter input', '.chars__prev', '.chars__next',
+            '.chars__context mark', '.chars__locate', '.chars__copy', '.chars__export'].every(hit),
+          width: el.scrollWidth - el.clientWidth, size: el.querySelector('.chars__summary').textContent,
+          groups: el.querySelector('.chars__counts').textContent, start: el.querySelector('.chars__coordinates').textContent,
+        };
+      });
+      check(width + ' · 文本计数与混合换行正确，检索、前后跳转、底栏同时可见',
+        result.size.includes('UTF-8 ' + Buffer.byteLength(source) + ' 字节') &&
+        result.size.includes('混合换行 · CRLF 1 · LF 2 · CR 1 · Tab 1') && result.groups.includes('实际 8 处 · 转义 1 处') &&
+        result.start.includes('偏移 ' + source.indexOf('\u202E')) && result.width <= 1 && result.visible, result);
+      await screenshot(page, 'characters-' + width);
+      await page.click('.chars__next');
+      const second = await page.$eval('.chars__coordinates', el => el.textContent);
+      await page.click('.chars__export');
+      await page.waitForSelector('.char-export__copy:enabled');
+      const writes = await page.evaluate(() => window.__writeCounts);
+      check(width + ' · 逐处核对与预览均不写入存储或剪贴板',
+        second.endsWith('偏移 ' + source.lastIndexOf('\u202E')) && Object.values(writes).every(n => n === 0), { second, writes });
+      await screenshot(page, 'explicit-' + width);
+      await page.$eval('.char-export textarea', el => { el.value = 'partial'; });
+      const file = await downloaded(page, '.char-export__download');
+      await page.click('.char-export__copy');
+      const copy = await page.evaluate(() => navigator.clipboard.readText());
+      check(width + ' · 下载与复制保留 CRLF、CR、重复键和数字，原有转义不变',
+        file.file.endsWith('.json') && file.text === expected && copy === expected, { file, copy, expected });
+      await key('Escape');
+      await page.select('.chars__filter select', 'escaped');
+      await page.focus('.chars__filter input');
+      await page.keyboard.type('u+200b');
+      await key('ArrowDown');
+      await key('Enter');
+      const selected = await page.evaluate(() => getSelection()?.toString());
+      check(width + ' · Enter 回到第三行并选中原始的六个转义字符', selected === '\\u200B', selected);
+      await page.click('#btnClear');
+      await pasteIntoEmpty(page, '{\r\n"note":"表情🍏\\q"}');
+      await page.keyboard.down('Alt');
+      try { await key('e'); } finally { await page.keyboard.up('Alt'); }
+      const error = await page.evaluate(() => getSelection()?.toString());
+      check(width + ' · 严格 JSON 下 Alt+E 选中 emoji 后的无效转义', error === '\\q', error);
+    }, { panel: width < 500, height, dark });
+  }
+}

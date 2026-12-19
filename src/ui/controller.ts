@@ -43,6 +43,7 @@ import {
 import { decodedSource } from './stringExplorer.js';
 import { downloadText, downloadLabel } from './download.js';
 import { readLocalText } from './localText.js';
+import { showCharacterCheck, type CharacterSource } from './characterCheck.js';
 import { openInputFiles } from './inputFiles.js';
 import type { RefreshSnapshot } from './stateValidation.js';
 import { loadPrefs, savePrefs, writeSession, discardSession, waitForReceiver, type WorkspaceState } from './sessionState.js';
@@ -543,6 +544,7 @@ export class AppController {
     }, undefined, 'input');
     register('snippet', '存为会话片段', '', () => this.snippets.save(this.input, this.tab), hasInput, 'input');
     register('examples', '打开示例库', '', () => this.showExamples(), undefined, 'input');
+    register('characters', '字符检查与换行统计', '', () => this.openCharacterCheck());
     register('review', '逐项检查修正、重复键与转换冲突', '', () => this.openReview(),
       () => !!this.state && !!(this.state.fixes.length || this.state.duplicates) && !this.dom.fixbar.hidden, 'input');
     register('explore', '结构浏览与 JSONPath / JSON Pointer 查询', 'Alt+J', () => this.openStructureExplorer(), () => this.tab !== 'escape');
@@ -1068,6 +1070,31 @@ export class AppController {
     });
 
     bindFixbar(this.dom.fixbar, () => this.actions.run('review'));
+  }
+
+  private openCharacterCheck(): void {
+    const version = this.inputVersion;
+    const result = this.state;
+    const sources: CharacterSource[] = [];
+    const add = (pane: PathPane, text: string, json: boolean) => {
+      const handle = pane === 'in' ? this.in : this.out;
+      const doc = handle.view.state.doc;
+      const current = () => version === this.inputVersion && handle.view.state.doc === doc &&
+        (pane === 'in' || this.output === text && this.state === result);
+      sources.push({
+        label: pane === 'in' ? '输入原文' : '当前输出', text, json, current,
+        reveal: where => {
+          if (!current() || where.line > doc.lines) return;
+          // 目标片段从不跨换行。按行取起点可直接适配 CRLF，不需要给大文本建立第二份位置索引。
+          const at = doc.line(where.line).from + where.col;
+          this.activePane = pane;
+          handle.selectRange(at, at + where.end - where.start);
+        },
+      });
+    };
+    add('in', this.input, this.tab !== 'escape' && version === this.resultVersion && !!result?.strictJsonInput);
+    if (this.output) add('out', this.output, this.tab !== 'escape' && result?.outputLang === 'json');
+    showCharacterCheck(sources, this.activePane === 'out' && sources.length > 1 ? 1 : 0, activeMenuTrigger(this.dom.root));
   }
 
   private openReview(): void {

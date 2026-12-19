@@ -82,7 +82,13 @@ async function exercise(browser, base, { width, height, dark = false }) {
   await audit('source', '.sel__menu:not([hidden])');
   await esc();
   await page.click('#tabConvert');
-  await paste('{"id":9007199254740993,"id":10,"clients":[{"name":"Amy","phone":"123","token":"example"}],"ok":true}');
+  await paste('{"id":9007199254740993,"id":10,"clients":[{"name":"Amy","phone":"123","token":"exam\u202Eple"}],"ok":true}');
+  await open('#btnCharacters', true);
+  await audit('characters', '.chars__list');
+  await page.click('.chars__export');
+  await audit('explicit', '.char-export');
+  await esc();
+  await esc();
   await page.click('.typepanel__head');
   await audit('convert', '.typepanel__row');
   await page.click('.typepanel__row .sel__trigger');

@@ -220,6 +220,7 @@ __WIDTH_HINT__
     <button id="btnBatch" class="btn btn--ghost" data-action="batch" type="button">批量处理</button>
     <button id="btnRedact" class="btn btn--ghost" data-action="redact" type="button">脱敏预览</button>
     <button id="btnIndependent" class="btn btn--ghost" data-action="independent" type="button">双文本对比</button>
+    <button id="btnCharacters" class="btn btn--ghost" data-action="characters" type="button">字符检查</button>
     <button id="btnExamples" class="btn btn--ghost" data-action="examples" type="button">示例库</button>
     <button id="btnSaveInput" class="btn btn--ghost" data-action="saveInput" type="button">下载输入原文</button>
     <button id="btnCompare" class="btn btn--ghost" title="并排对比输入与输出">对比</button>
