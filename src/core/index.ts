@@ -23,7 +23,7 @@ import { marksToFixes, dedupeFixes, type FixEntry, type DuplicateInfo } from './
 import { Deadline, ParseError, TimeoutError } from './errors.js';
 import { findLogPrefix } from './logPrefix.js';
 import { ProcessingLimitError } from './limits.js';
-import { applyOverrides } from './overrides.js';
+import { originalPosition, renderDocument, withRendering } from './render.js';
 import type { JVal } from './ir.js';
 import { collectKeyDiagnostics } from './keyDiagnostics.js';
 import {
@@ -197,11 +197,7 @@ function convertWithDeadline(
       const result = convertWithDeadline(candidate.body, { ...opts, strippedPrefix: undefined, noPrefixHint: true }, deadline, stats, {
         type: 'prefix_stripped', line: 1, col: 0, before: candidate.prefix, after: '',
       });
-      const offsetLine = computeStats(candidate.prefix).lines - 1;
-      const offsetCol = candidate.start - Math.max(candidate.prefix.lastIndexOf('\r'), candidate.prefix.lastIndexOf('\n')) - 1;
-      const original = <T extends { line: number; col: number }>(item: T): T => ({
-        ...item, line: item.line + offsetLine, col: item.col + (item.line === 1 ? offsetCol : 0),
-      });
+      const original = originalPosition(candidate.prefix);
       const error = result.error && original(result.error);
       if (error) {
         error.message = error.message.replace(/^第 \d+ 行第 \d+ 列/, '第 ' + error.line + ' 行第 ' + error.col + ' 列');
@@ -337,35 +333,12 @@ function buildResult(
   const fixes = dedupeFixes(marksToFixes([...lexMarks, ...marks].filter(
     (mark) => mark.type !== 'optional_comma' || !(opts.strictOnly || outLang === 'python'),
   )));
-  const overrides = !opts.mapOverridesOnly || fmt === 'map' ? opts.overrides : undefined;
-  if (valueIndexOmitted && overrides?.size) {
-    return {
-      status: 'error', source: fmt, locked, output: '', outputLang: outLang, fixes, stats,
-      ir, values, valueIndexOmitted,
-      error: { kind: 'value_index_limit', line: 1, col: 0, message: '字段路径总长超限，无法应用类型调整。请拆分文档或清除覆盖后重试' },
-    };
-  }
-  let output: string;
-  try {
-    const outputMarks: Mark[] = [];
-    output = serialize(applyOverrides(ir, values, overrides, deadline, outLang), outLang, fmt, opts, deadline, outputMarks);
-    if (outputMarks.length) fixes.push(...marksToFixes(outputMarks));
-  } catch (e) {
-    if (!(e instanceof ParseError || e instanceof ProcessingLimitError)) throw e;
-    return {
-      status: 'error', source: fmt, locked, output: '', outputLang: outLang,
-      ir, values, fixes, stats,
-      error: { kind: e.kind, line: e.line, col: e.col, message: e.message },
-    };
-  }
-  // 修正记录可能来自 lexer 层（如注释剥离），故以 fixes 是否为空为准，而非「走了第几层」
-  const status: ConvertStatus = fallbackFrom ? 'fallback' : fixes.length > 0 ? 'fixed' : 'ok';
-  return {
-    status,
+  const base: ConvertResult = {
+    status: 'ok',
     source: fmt,
     locked,
     fallbackFrom,
-    output,
+    output: '',
     outputLang: outLang,
     resolvedTarget: resolved,
     sameTargetFallback: sameFallback || undefined,
@@ -377,25 +350,7 @@ function buildResult(
     keyConflict: conflict && { line: conflict.line, col: conflict.col, key: conflict.before },
     stats,
   };
-}
-
-/** 按目标语言选择序列化器（FR-A13 修订 / FR-A17 / FR-A18 / FR-A19） */
-function serialize(ir: JVal, lang: OutputLang, source: SourceFormat, opts: ConvertOptions, deadline: Deadline, marks: Mark[]): string {
-  switch (lang) {
-    case 'json':
-      return toJson(ir, { compact: opts.compact, minify: opts.minify, deadline });
-    case 'java':
-      return toJavaEsc(ir, { compact: opts.compact, deadline });
-    case 'python':
-      return toPython(ir, {
-        compact: opts.compact, deadline, preserveTypes: source === 'python',
-        onLongInteger(node, written) {
-          marks.push({
-            type: 'python_long_integer', line: node.span.line, col: node.span.col, before: node.raw, after: written,
-          });
-        },
-      });
-  }
+  return withRendering(base, renderDocument(base, opts, deadline));
 }
 
 export { lex, detect, toJson, toPython, toJavaEsc, ParseError, TimeoutError };

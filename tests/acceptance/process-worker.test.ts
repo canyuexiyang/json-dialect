@@ -2,27 +2,25 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import '../setup/cm6-jsdom.js';
 import '../setup/dialog-jsdom.js';
-import { processText, type TextRequest } from '../../src/core/process.js';
 import { AppController } from '../../src/ui/controller.js';
 import { mountShell } from '../../src/ui/shell.js';
 import { startProcessJob } from '../../src/ui/processJob.js';
-import { packConversion } from '../../src/ui/processTransfer.js';
+import { processWorker, type WorkerRequest } from '../../src/ui/processTransfer.js';
 import type { EditorHandle } from '../../src/ui/editor.js';
 
 const workers: DeferredWorker[] = [];
 class DeferredWorker extends EventTarget {
-  request!: TextRequest;
+  request!: WorkerRequest;
   terminate = vi.fn();
   constructor() {
     super();
     workers.push(this);
   }
-  postMessage(request: TextRequest) {
+  postMessage(request: WorkerRequest) {
     this.request = structuredClone(request);
   }
   finish() {
-    const message = processText(this.request);
-    const data = message.kind === 'convert' && message.result.ir ? packConversion(message.result) : message;
+    const data = processWorker(this.request);
     this.dispatchEvent(new MessageEvent('message', { data }));
   }
 }
@@ -211,4 +209,84 @@ it('路径预算耗尽时完整转换并提示，保留的覆盖须由用户主�
   expect(dom.fixbar.textContent).toContain('本次不提供类型调整');
   expect(dom.typePanel.hidden).toBe(true);
   expect(dom.btnCopy.disabled).toBe(false);
+});
+
+it('后台重排不传原输入和旧输出，密集调整的最新一次生效且不重建类型行', () => {
+  app.switchTab('convert');
+  app.setTarget('json');
+  app.setInput(large);
+  workers[0].finish();
+  dom.typePanel.querySelector<HTMLButtonElement>('.typepanel__head')!.click();
+  const select = dom.typePanel.querySelector<HTMLSelectElement>('select.typedrop')!;
+  select.value = 'string';
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+  expect(workers[1].request).toMatchObject({ kind: 'render', document: { result: { output: '' } } });
+  expect(workers[1].request).not.toHaveProperty('text');
+  expect(dom.typePanel.hidden).toBe(false);
+  expect(dom.btnCopy.disabled).toBe(true);
+  app.toggleMinify();
+  expect(workers[1].terminate).toHaveBeenCalledOnce();
+  expect(workers[2].request).toMatchObject({ kind: 'render', options: { minify: true } });
+  workers[2].finish();
+  workers[1].finish();
+  expect(app.output).toBe('{"amount":"9007199254740993","paid":true}');
+  expect(dom.typePanel.querySelector('select.typedrop')).toBe(select);
+  app.toggleCompact();
+  expect(workers[3].request.kind).toBe('render');
+  app.setInput('{"new":true}');
+  expect(workers[3].terminate).toHaveBeenCalledOnce();
+  workers[3].finish();
+  expect(app.output).toContain('"new"');
+  expect(dom.typePanel.textContent).not.toContain('amount');
+});
+
+it('手动处理超大输入后可直接重排。切换来源必须重新确认处理', () => {
+  vi.useFakeTimers();
+  app.setInput(large + ' '.repeat(1000000));
+  document.querySelector<HTMLButtonElement>('#oversizeBox button')!.click();
+  vi.advanceTimersByTime(35);
+  workers[0].finish();
+  app.toggleMinify();
+  expect(workers[1].request.kind).toBe('render');
+  workers[1].finish();
+  expect(app.output).toBe(large.trim());
+  app.toggleStrict();
+  expect(document.querySelector('#oversizeBox button')).toBeTruthy();
+  expect(workers).toHaveLength(2);
+  expect(app.output).toBe('');
+});
+
+it('错误重排响应不恢复复制或继续使用已过期的面板', () => {
+  app.switchTab('convert');
+  app.setInput(large);
+  workers[0].finish();
+  app.toggleCompact();
+  workers[1].dispatchEvent(new MessageEvent('message', { data: { kind: 'rendered', result: { output: '旧' } } }));
+  expect(dom.statusMsg.textContent).toContain('结果不完整');
+  expect(dom.typePanel.hidden).toBe(true);
+  expect(dom.btnCopy.disabled).toBe(true);
+  expect(app.output).toBe('');
+  app.toggleCompact();
+  expect(workers[2].request.kind).toBe('convert');
+});
+
+it('字段类型错误不会劝用户换格式，改回推断可恢复。输入改变时仍按新文本解析', () => {
+  app.switchTab('convert');
+  app.setTarget('json');
+  app.setInput('{"id":"alpha"}');
+  const select = dom.typePanel.querySelector<HTMLSelectElement>('select.typedrop')!;
+  const choose = (value: string) => {
+    select.value = value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  choose('number');
+  expect(app.output).toBe('');
+  expect(dom.btnCopy.disabled).toBe(true);
+  expect(document.querySelector('#suggestBox')?.textContent ?? '').not.toContain('切换来源');
+  expect(dom.typePanel.hidden).toBe(false);
+  choose('infer');
+  expect(app.output).toBe('{"id": "alpha"}');
+  editors.in.setDoc('{"id":"beta"}');
+  app.toggleMinify();
+  expect(app.output).toBe('{"id":"beta"}');
 });

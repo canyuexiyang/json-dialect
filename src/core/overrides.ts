@@ -59,14 +59,31 @@ export function applyOverrides(
         replacement = { k: 'null', span };
         break;
     }
-    replacements.set(slot.node, replacement);
+    if (replacement !== slot.node) replacements.set(slot.node, replacement);
   }
+  if (!replacements.size) return ir;
+  // 只复制通向实际改动值的容器；同级未变子树保持节点身份。
   function walk(node: JVal): JVal {
     deadline?.check();
     const replacement = replacements.get(node);
     if (replacement) return replacement;
-    if (node.k === 'obj') return { ...node, entries: node.entries.map((entry) => ({ ...entry, val: walk(entry.val) })) };
-    if (node.k === 'arr') return { ...node, items: node.items.map(walk) };
+    if (node.k === 'obj') {
+      let entries: typeof node.entries | undefined;
+      for (let i = 0; i < node.entries.length; i++) {
+        const entry = node.entries[i];
+        const val = walk(entry.val);
+        if (val !== entry.val) (entries ??= node.entries.slice())[i] = { key: entry.key, val };
+      }
+      return entries ? { ...node, entries } : node;
+    }
+    if (node.k === 'arr') {
+      let items: JVal[] | undefined;
+      for (let i = 0; i < node.items.length; i++) {
+        const item = walk(node.items[i]);
+        if (item !== node.items[i]) (items ??= node.items.slice())[i] = item;
+      }
+      return items ? { ...node, items } : node;
+    }
     return node;
   }
   return walk(ir);

@@ -1,5 +1,6 @@
-import { unpackConversion, type PackedConversion } from './processTransfer.js';
+import { prepareWorker, unpackConversion, type WorkerResponse } from './processTransfer.js';
 import { processText, type TextRequest, type TextResult } from '../core/process.js';
+import { withRendering } from '../core/render.js';
 
 // 内核另有 3 秒转换预算。额外时间用于加载脚本、消息传输及异常挂起保护。
 const WORKER_TIMEOUT_MS = 8_000;
@@ -29,10 +30,16 @@ export function startProcessJob(
     cancel();
     onFailure('后台处理超时，已停止。请拆分文本后重试');
   }, WORKER_TIMEOUT_MS);
-  worker.addEventListener('message', ({ data }: MessageEvent<TextResult | PackedConversion | { kind: 'failed' }>) => {
+  worker.addEventListener('message', ({ data }: MessageEvent<WorkerResponse>) => {
     if (!active) return;
     cancel();
-    if (data.kind === 'packed' && request.kind === 'convert') {
+    if (data?.kind === 'rendered' && request.kind === 'render') {
+      if (typeof data.result?.output !== 'string' || !Array.isArray(data.result.fixes)) {
+        onFailure('后台处理结果不完整，请重试');
+        return;
+      }
+      onResult({ kind: 'convert', result: withRendering(request.document, data.result, request.prefix) });
+    } else if (data?.kind === 'packed' && request.kind === 'convert') {
       let result;
       try {
         result = unpackConversion(data);
@@ -41,7 +48,7 @@ export function startProcessJob(
         return;
       }
       onResult({ kind: 'convert', result });
-    } else if (data.kind === 'failed' || data.kind !== request.kind) {
+    } else if (!data || data.kind === 'failed' || data.kind !== request.kind) {
       onFailure('后台处理失败，请检查输入或拆分文本后重试');
     } else {
       onResult(data);
@@ -60,7 +67,9 @@ export function startProcessJob(
     onResult(processText(request));
   });
   try {
-    worker.postMessage(request);
+    const wire = prepareWorker(request);
+    if (wire.kind === 'render') worker.postMessage(wire, [wire.document.records.buffer]);
+    else worker.postMessage(wire);
   } catch {
     cancel();
     return;

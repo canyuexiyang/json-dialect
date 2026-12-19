@@ -1,12 +1,10 @@
-import { processText, type TextRequest } from '../core/process.js';
-import { packConversion } from './processTransfer.js';
+import { processWorker, type WorkerRequest } from './processTransfer.js';
 
-self.addEventListener('message', ({ data }: MessageEvent<TextRequest>) => {
+self.addEventListener('message', ({ data }: MessageEvent<WorkerRequest>) => {
   try {
-    const response = processText(data);
-    if (response.kind === 'convert' && response.result.ir) {
-      const packed = packConversion(response.result);
-      self.postMessage(packed, { transfer: [packed.records.buffer] });
+    const response = processWorker(data);
+    if (response.kind === 'packed') {
+      self.postMessage(response, { transfer: [response.records.buffer] });
     } else {
       self.postMessage(response);
     }

@@ -233,7 +233,7 @@ export function createTypePanel(): TypePanelHandle {
       host = container;
       initialize();
     }
-    if (result !== r) paths = new Map();
+    if (result?.values !== r.values) paths = new Map();
     result = r;
     rerun = onChange;
     host.hidden = !r.values.length;

@@ -237,6 +237,9 @@ export class AppController {
   private in!: EditorHandle;
   private out!: EditorHandle;
   private state: ConvertResult | null = null;
+  private resultVersion = -1;
+  /** 仅重排期间仍可继续选择类型，下一次操作复用同一份原始结构。 */
+  private renderingDocument?: ConvertResult;
   private locked: SourceFormat | null = null;
   private compact = false;
   /** v1.11 / FR-Z3：真正最小化 JSON 输出（独立于「压缩」） */
@@ -898,7 +901,7 @@ export class AppController {
       }
       this.compact = false;
       void this.persist();
-      this.requestAutoRun();
+      this.refreshOutput();
     });
 
     this.dom.btnCompact.addEventListener('click', () => {
@@ -1890,7 +1893,7 @@ export class AppController {
     } else this.compact = !this.compact;
     this.syncTabControls();
     void this.persist();
-    this.requestAutoRun();
+    this.refreshOutput();
   }
 
   /** v1.11 / FR-Z3：真正最小化输出开关（独立于「压缩」，仅 JSON 目标生效） */
@@ -1899,7 +1902,7 @@ export class AppController {
     this.minify = !this.minify;
     this.syncTabControls();
     void this.persist();
-    this.requestAutoRun();
+    this.refreshOutput();
   }
 
   /** 统一维护「手动锁定」状态与判定条标记（FR-B5/B7/B10）
@@ -1940,6 +1943,7 @@ export class AppController {
   }
 
   private endJob(): void {
+    this.renderingDocument = undefined;
     if (!this.cancelJob) return;
     this.cancelJob();
     this.cancelJob = undefined;
@@ -1947,7 +1951,7 @@ export class AppController {
     this.syncTabControls();
   }
 
-  private invalidateResult(): void {
+  private invalidateResult(keepPanel = false): void {
     this.endJob();
     this.autoRunSeq++;
     this.escArmedAt = 0;
@@ -1959,7 +1963,7 @@ export class AppController {
     this.inputPathDocument = null;
     this.state = null;
     this.escapeOutput = '';
-    this.dom.typePanel.hidden = true;
+    if (!keepPanel) this.dom.typePanel.hidden = true;
     this.dom.fixbar.hidden = true;
     this.syncTargetHint();
     this.setButtons(false);
@@ -2110,6 +2114,29 @@ export class AppController {
         strippedPrefix: this.strippedPrefix || undefined,
       },
     };
+    this.dispatchRequest(text, stats, request);
+  }
+
+  /** FR-C7：仅改排版或字段类型时不再判定来源、分词或解析输入。 */
+  private refreshOutput(): void {
+    const document = this.renderingDocument ?? this.state;
+    if (this.tab === 'escape' || !document?.ir || this.resultVersion !== this.inputVersion || this.timer !== undefined) {
+      this.requestAutoRun();
+      return;
+    }
+    this.endJob();
+    this.autoRunSeq++;
+    this.escArmedAt = 0;
+    this.dispatchRequest(this.input, document.stats, {
+      kind: 'render', document, prefix: this.strippedPrefix,
+      options: {
+        compact: this.compact, minify: this.minify, overrides: this.panel.overrides(),
+        mapOverridesOnly: this.tab === 'format', timeoutMs: 3000,
+      },
+    });
+  }
+
+  private dispatchRequest(text: string, stats: ConvertResult['stats'], request: TextRequest): void {
     const render = (message: TextResult) => {
       if (message.kind === 'escape') {
         this.clearPrefixHint();
@@ -2118,8 +2145,8 @@ export class AppController {
         this.renderConversion(text, message.result);
       }
     };
-    if (chars > T1) {
-      this.invalidateResult();
+    if (stats.chars > T1) {
+      this.invalidateResult(request.kind === 'render');
       const seq = this.autoRunSeq;
       this.cancelJob = startProcessJob(request, message => {
         if (seq !== this.autoRunSeq) return;
@@ -2128,10 +2155,12 @@ export class AppController {
       }, reason => {
         if (seq !== this.autoRunSeq) return;
         this.endJob();
+        this.dom.typePanel.hidden = true;
         if (this.oversize) this.renderOversizeHint();
         this.setStatus(reason, 'error');
       });
       if (this.cancelJob) {
+        if (request.kind === 'render') this.renderingDocument = request.document;
         // 切换工作区等待结果时，也只能展示当前工作区自己的上次输出。
         this.out.setLang(this.tab === 'escape' ? 'java' : this.lastGoodLang);
         this.displayOutput(this.lastGoodOutput);
@@ -2147,6 +2176,7 @@ export class AppController {
 
   private renderConversion(text: string, result: ConvertResult): void {
     this.state = result;
+    this.resultVersion = text === this.input ? this.inputVersion : -1;
     if (this.tab === 'format' && result.source !== 'map' && result.ir) this.panel.clear();
     this.in.setLang(result.source === 'map' ? 'java' : result.source);
     this.syncTabControls();
@@ -2163,7 +2193,7 @@ export class AppController {
     if (result.status === 'error') {
       this.out.setLang(this.lastGoodLang);
       // FR-D6/D7：高亮出错行 + 保留上一次成功结果置灰 + 禁用复制/下载
-      this.dom.typePanel.hidden = true;
+      if (!result.ir) this.dom.typePanel.hidden = true;
       this.syncSameTargetLabel(); // v1.5 / D1：失败态不显示回退标签
       if (result.ir) this.renderTypePanel(result);
       this.displayOutput(this.lastGoodOutput);
@@ -2284,9 +2314,7 @@ export class AppController {
       this.dom.typePanel.hidden = true;
       return;
     }
-    this.panel.render(this.dom.typePanel, r, () => {
-      this.requestAutoRun();
-    });
+    this.panel.render(this.dom.typePanel, r, () => this.refreshOutput());
   }
 
   /**
@@ -2330,7 +2358,7 @@ export class AppController {
         if (outputLimit) this.toggleCompact();
         else {
           this.panel.clear();
-          this.requestAutoRun();
+          this.refreshOutput();
         }
       });
       box.appendChild(retry);
@@ -2338,6 +2366,8 @@ export class AppController {
       return;
     }
 
+    // 类型覆盖或序列化失败时来源已经解析成功；切换来源会掩盖实际问题。
+    if (r.ir) return;
     if (this.tab === 'format' && this.strict) {
       const tip = document.createElement('span');
       tip.className = 'suggest__tip';

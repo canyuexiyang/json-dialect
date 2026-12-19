@@ -5,6 +5,8 @@
  */
 import type { ConvertResult, JVal, ValueSlot } from '../core/index.js';
 import { inferredType } from '../core/parse/valueIndex.js';
+import { processText, type TextRequest, type TextResult } from '../core/process.js';
+import { renderDocument, type RenderOptions, type Rendered } from '../core/render.js';
 
 const enum Tag { Object, Array, Tuple, String, Number, True, False, Null }
 const WIDTH = 6; // 节点类型、起止偏移、行、列、子项数
@@ -15,6 +17,33 @@ export interface PackedConversion {
   result: Omit<ConvertResult, 'ir' | 'values'>;
   records: Uint32Array;
   text: string[];
+}
+
+export type WorkerRequest = Exclude<TextRequest, { kind: 'render' }>
+  | { kind: 'render'; document: PackedConversion; options: RenderOptions };
+export type WorkerResponse = TextResult | PackedConversion | { kind: 'failed' } | { kind: 'rendered'; result: Rendered };
+
+/** 复用结构时只给线程发送 IR、类型和输出参数，不传输入原文、日志前缀和上次输出。 */
+export function prepareWorker(request: TextRequest): WorkerRequest {
+  if (request.kind !== 'render') return request;
+  const { source, outputLang, values, ir, valueIndexOmitted, stats, locked } = request.document;
+  // 调整少量字段时不必在主线程展开所有共享的父路径。保留节点顺序以匹配先序传输。
+  const overrides = request.options.overrides;
+  const selected = overrides?.size ? values.filter(slot => overrides.has(slot.path)) : [];
+  const document = packConversion({
+    source, outputLang, values: selected, ir, valueIndexOmitted, stats, locked, output: '', fixes: [], status: 'ok',
+  });
+  return { kind: 'render', document, options: request.options };
+}
+
+export function processWorker(request: WorkerRequest): WorkerResponse {
+  if (request.kind === 'render') {
+    const source = unpackConversion(request.document);
+    return { kind: 'rendered', result: renderDocument(source, request.options) };
+  }
+  const response = processText(request);
+  if (response.kind === 'convert' && response.result.ir) return packConversion(response.result);
+  return response;
 }
 
 function nodeCount(node: JVal): number {
