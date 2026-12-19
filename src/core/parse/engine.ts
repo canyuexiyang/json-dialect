@@ -17,6 +17,7 @@ import { ParseError, TimeoutError, errAt, type Deadline } from '../errors.js';
 import { lineBreakWidth } from '../lines.js';
 import { MAX_DOCUMENT_DEPTH } from '../limits.js';
 import { ValueIndex, type ValueSlot } from './valueIndex.js';
+import { stringPrefix } from './pythonSyntax.js';
 export type { ValueSlot } from './valueIndex.js';
 
 export interface ParseOptions {
@@ -154,7 +155,8 @@ export function parseValue(
     }
   }
 
-  function stringValue(t: Token): string {
+  function stringValue(t: Token, raw = false): string {
+    if (raw && !t.closed) return die('unclosed_quote', t, 'Python 原始字符串引号未闭合');
     if (strict && (t.closed === false || t.marks.some((m) => m.type === 'quote_fixed'))) {
       return die('unclosed_quote', t);
     }
@@ -170,17 +172,66 @@ export function parseValue(
       const body = t.body ?? t.raw.slice(t.triple ? 3 : 1, t.closed === false ? undefined : t.triple ? -3 : -1);
       // Python 在词法阶段统一源码换行；字面量中的反斜杠 r 仍需解码成 CR。
       const content = isPy ? body.replace(/\r\n?/g, '\n') : body;
+      if (raw) return content;
       return decodeStringBody(content, isPy ? 'python' : 'json', strict, opts.deadline, {
         preservePythonCodePoints: isPy,
-        onInvalidEscape: isPy ? undefined : (before, value) => {
+        onInvalidEscape: (before, value) => {
           marks.push(mk('escape_normalized', t, before, encodeJsonContent(value, opts.deadline)));
         },
       });
     } catch (e) {
       if (e instanceof TimeoutError) throw e;
-      if (e instanceof UnrepresentablePythonString) return die('unsupported_value', t, e.message);
-      return die('bad_value', t, e instanceof Error && e.message.includes('Unicode 名称') ? e.message : '字符串转义无效');
+      if (e instanceof UnrepresentablePythonString || (e instanceof Error && e.message.includes('Unicode 名称'))) {
+        return die('unsupported_value', t, e.message);
+      }
+      return die('bad_value', t, '字符串转义无效');
     }
+  }
+
+  function startsString(): boolean {
+    return c.peek()?.type === 'string' || (isPy && !!stringPrefix(c.peek(), c.peek(1)));
+  }
+
+  function readString(depth: number, key = false): JVal {
+    const start = c.peek()!;
+    if (!isPy) {
+      c.next();
+      return { k: 'str', value: stringValue(start), span: spanFrom(start, start) };
+    }
+    let last: Token;
+    let value = '';
+    let joined = false;
+    let high = false;
+    do {
+      opts.deadline?.check();
+      const prefix = stringPrefix(c.peek(), c.peek(1));
+      if (prefix && prefix !== 'r' && prefix !== 'u') {
+        return die('unsupported_value', c.peek(), prefix.includes('f')
+          ? '不执行 Python 字符串插值，请提供已求值的纯文本'
+          : 'Python 字节串没有对应的 JSON 字符串类型，请先按已知编码解码');
+      }
+      const head = c.peek()!;
+      if (prefix) c.next();
+      last = c.next()!;
+      const part = stringValue(last, prefix === 'r');
+      if (prefix) marks.push(mk('string_prefix', head, head.raw + last.raw, JSON.stringify(part)));
+      // Python 可以把两个代理字符分别放在相邻字面量里。拼接后不可误合为一个码点。
+      if (high && /^[\udc00-\udfff]/.test(part)) {
+        return die('unsupported_value', head, '相邻的 Python Unicode 代理字符无法无损表示');
+      }
+      if (part) high = /[\ud800-\udbff]$/.test(part);
+      value += part;
+      if (!startsString()) break;
+      const next = c.peek()!;
+      // 只有容器内可以跨物理行连接。根级多条 JSON/Python 记录不得丢失分界。
+      if (depth === 0 && (opts.rawText === undefined ? next.line !== last.line
+        : /[\r\n]/.test(opts.rawText.slice(last.end, next.start)))) break;
+      // 宽松档的缺逗号对象仍可保留后一个键。
+      if (!strict && !key && c.peek(stringPrefix(next, c.peek(1)) ? 2 : 1)?.raw === ':') break;
+      joined = true;
+    } while (true);
+    if (joined) marks.push(mk('string_joined', start, opts.rawText?.slice(start.start, last.end) ?? start.raw, JSON.stringify(value)));
+    return { k: 'str', value, span: spanFrom(start, last) };
   }
 
   function numberValue(t: Token): string {
@@ -241,13 +292,8 @@ export function parseValue(
         // 键
         const keyTok = c.peek()!;
         let key: JVal;
-        if (keyTok.type === 'string') {
-          c.next();
-          key = {
-            k: 'str',
-            value: stringValue(keyTok),
-            span: spanFrom(keyTok, keyTok),
-          };
+        if (startsString()) {
+          key = readString(depth + 1, true);
         } else if (keyTok.type === 'ident' || keyTok.type === 'number') {
           // 裸键名（FR-D3：键名补引号）
           if (keyTok.type === 'number') {
@@ -407,10 +453,7 @@ export function parseValue(
     }
 
     // ---- 字符串 ----
-    if (t.type === 'string') {
-      c.next();
-      return { k: 'str', value: stringValue(t), span: spanFrom(t, t) };
-    }
+    if (startsString()) return readString(depth);
 
     // ---- 数字 ----
     if (t.type === 'number') {

@@ -15,6 +15,7 @@ import type { SourceFormat } from './types.js';
 import type { Token } from './lexer.js';
 import { significant } from './lexer.js';
 import type { Deadline } from './errors.js';
+import { pythonSyntax } from './parse/pythonSyntax.js';
 
 const CAP = 2; // 每类信号最多计 2 次
 
@@ -30,6 +31,8 @@ interface Score {
 
 export interface DetectResult {
   format: SourceFormat;
+  /** 自动识别的 JSON 候选可能实际使用了 Python 字面量。 */
+  checkPython?: boolean;
   scores: Score;
   /** 命中的信号说明（调试与测试用） */
   reasons: string[];
@@ -45,10 +48,12 @@ export function detect(tokens: Token[], rawText: string, deadline?: Deadline): D
   let depth = 0;
   let rootSeparator: ':' | '=' | undefined;
   let objectLevel = 0;
+  let checkPython = false;
 
   for (let idx = 0; idx < toks.length; idx++) {
     deadline?.check();
     const t = toks[idx];
+    checkPython ||= pythonSyntax(t, toks[idx + 1], depth);
 
     if (t.type === 'punct') {
       // 根数组也可能是 List<Map<...>>。仅考察实际对象键后的第一个分隔符。
@@ -197,7 +202,9 @@ export function detect(tokens: Token[], rawText: string, deadline?: Deadline): D
     }
   }
 
-  return { format, scores, reasons };
+  return format === 'json' && (checkPython || counts.pyTrue)
+    ? { format, scores, reasons, checkPython: true }
+    : { format, scores, reasons };
 }
 
 /** FR-B11 回退顺序：除当前格式外依次尝试其余三种 */

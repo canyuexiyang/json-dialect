@@ -162,8 +162,10 @@ export function decodeStringBody(
     } else if (style !== 'python' && n === '/') {
       out += '/';
     } else {
-      if (strict && style === 'python' && n === 'N') throw new Error('暂不支持 Python Unicode 名称转义');
-      onInvalidEscape?.('\\' + n, '\\' + n);
+      if (style === 'python' && n === 'N' && (strict || options.preservePythonCodePoints)) {
+        throw new Error('暂不支持 Python Unicode 名称转义');
+      }
+      if (style !== 'python') onInvalidEscape?.('\\' + n, '\\' + n);
       out += '\\' + n;
     }
   }

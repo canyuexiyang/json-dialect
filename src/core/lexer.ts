@@ -25,6 +25,8 @@ export type TokenType =
 export type MarkType =
   | 'number_normalized'
   | 'quote_normalized'
+  | 'string_joined'
+  | 'string_prefix'
   | 'literal_normalized'
   | 'separator_fixed'
   | 'quote_fixed' // 单/双引号互转补齐或引号未闭合

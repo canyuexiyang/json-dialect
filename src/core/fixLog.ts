@@ -23,6 +23,8 @@ export interface FixEntry {
 const ACTION_TEXT: Record<Mark['type'], string> = {
   number_normalized: '数字字面量规范化',
   quote_normalized: '字符串引号规范化',
+  string_joined: '按 Python 语法合并相邻字符串',
+  string_prefix: '展开 Python 字符串前缀',
   literal_normalized: '字面量规范化',
   separator_fixed: '键值分隔符规范化',
   quote_fixed: '引号未闭合，已容错闭合',

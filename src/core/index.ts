@@ -233,9 +233,22 @@ function convertWithDeadline(
   }
 
   const detection = opts.force ? undefined : detect(tokens, text, deadline);
-  const primary = opts.force ?? detection?.format ?? 'json';
+  let primary = opts.force ?? detection?.format ?? 'json';
   const formatScores = detection?.scores;
   const locked = !!opts.force;
+  const collectValues = (fmt: SourceFormat) => (!opts.mapOverridesOnly || fmt === 'map')
+    && (opts.collectValues !== false || !!opts.overrides?.size);
+  let python: ParseOut | undefined;
+  if (detection?.checkPython) {
+    try {
+      python = parsePython(tokens, { strict: true, deadline, rawText: text, collectValues: collectValues('python') });
+      primary = 'python';
+    } catch (e) {
+      if (!(e instanceof ParseError)) throw e;
+      // 字节或插值等没有对应值的语法不可落入 Map 的裸字符串分支。
+      if (e.kind === 'unsupported_value') primary = 'python';
+    }
+  }
   // Map 的裸值允许井号。其他解析器会把同一行后文当作 Python 注释，
   // 不能在 Map 本身存在错误时靠丢掉一段原文恢复成功。
   const mapWithHash = primary === 'map' && tokens.some(t => t.type === 'comment');
@@ -253,9 +266,8 @@ function convertWithDeadline(
   parseFormats: for (const fmt of order) {
     for (const strict of strictModes) {
       try {
-        const collectValues = (!opts.mapOverridesOnly || fmt === 'map')
-          && (opts.collectValues !== false || !!opts.overrides?.size);
-        const r = PARSERS[fmt](tokens, { strict, deadline, rawText: text, collectValues });
+        const r = python && fmt === 'python' && strict ? python
+          : PARSERS[fmt](tokens, { strict, deadline, rawText: text, collectValues: collectValues(fmt) });
         const result = buildResult(
           r, fmt, locked, opts, stats,
           fmt !== primary ? primary : undefined,
