@@ -7,6 +7,7 @@ import type { ParseOptions, ParseOut } from './engine.js';
 import { ValueIndex } from './valueIndex.js';
 import { ParseError } from '../errors.js';
 import { lineBreakWidth } from '../lines.js';
+import { MAX_DOCUMENT_DEPTH } from '../limits.js';
 
 export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseOut {
   opts.deadline?.check(true);
@@ -85,7 +86,7 @@ export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseO
       if (canQuote && (ch === '"' || ch === "'")) q = ch;
       else if ('{[('.includes(ch)) {
         stack.push(ch);
-        if (stack.length > (opts.maxDepth ?? 200)) fail(i, 'unexpected_token', '嵌套过深');
+        if (stack.length > (opts.maxDepth ?? MAX_DOCUMENT_DEPTH)) fail(i, 'unexpected_token', '嵌套过深');
       } else if ('}])'.includes(ch)) {
         if (stack.pop() !== closes[ch]) fail(i, 'unexpected_token', '括号不匹配或存在尾部内容');
       } else if (ch === sep && stack.length === 0) found.push(i);
@@ -101,7 +102,7 @@ export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseO
   function node(start: number, end: number, path: string, depth: number): JVal {
     opts.deadline?.check();
     [start, end] = trim(start, end);
-    if (depth > (opts.maxDepth ?? 200)) fail(start, 'unexpected_token', '嵌套过深');
+    if (depth > (opts.maxDepth ?? MAX_DOCUMENT_DEPTH)) fail(start, 'unexpected_token', '嵌套过深');
     const raw = text.slice(start, end);
     const location = span(start, end);
     if (raw.startsWith('{') || raw.startsWith('[')) {

@@ -2,6 +2,7 @@
  * 文件大小、解析成本和格式化后输出的大小互不等价。
  * 同一个 20 MiB 文本，可能是一段字符串，也可能含千万个独立词元。
  */
+export const MAX_DOCUMENT_DEPTH = 200;
 export const MAX_DOCUMENT_TOKENS = 1_000_000;
 export const MAX_OUTPUT_UNITS = 32 * 1024 * 1024;
 

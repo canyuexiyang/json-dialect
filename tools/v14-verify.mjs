@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { withBrowser, preparePage, selectAll } from './ui-harness.mjs';
-import { verifyProcessing, verifyLimits, verifyReview, verifyClipboard } from './ui-workflows.mjs';
+import { verifyProcessing, verifyLimits, verifyReview, verifyClipboard, verifyExtraction } from './ui-workflows.mjs';
 
 const OUT = process.env.JSON_DIALECT_UI_SHOTS ?? '.tmp/verify-ui';
 fs.mkdirSync(OUT, { recursive: true });
@@ -1039,6 +1039,7 @@ await withBrowser(async (browser, base) => {
   await verifyLimits({ browser, base, check });
   await verifyReview({ browser, base, check });
   await verifyClipboard({ browser, base, check });
+  await verifyExtraction({ browser, base, check });
 });
 
 const okCount = report.filter((r) => r.ok).length;

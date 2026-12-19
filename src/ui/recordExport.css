@@ -1,0 +1,113 @@
+.records {
+  inline-size: min(45rem, calc(100% - 16px));
+  block-size: min(35rem, calc(100dvh - 24px));
+}
+
+.records__controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px var(--tool-pad) 4px;
+  justify-content: space-between;
+}
+
+.records__controls [role="group"] {
+  display: inline-flex;
+  background: var(--bg-inset);
+  padding: 2px;
+  border-radius: var(--dsw-radius-sm);
+}
+
+.records__controls .btn[aria-pressed="true"] {
+  color: var(--text);
+  background: var(--bg);
+  border-color: var(--dsw-alias-border-l1);
+  box-shadow: var(--dsw-shadow-lv1);
+}
+
+.records__count {
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.records :is(.records__source, .records__notice, .records__note, .records__hint) {
+  margin: 0;
+  padding: 4px var(--tool-pad);
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.records .records__source {
+  font-family: var(--mono);
+  max-block-size: 4rem;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.records .records__notice {
+  color: var(--warn);
+  max-block-size: 5rem;
+  overflow: auto;
+}
+
+.records .records__note.is-error {
+  color: var(--danger);
+}
+
+.records .records__hint {
+  padding-block: 0 10px;
+}
+
+.records__preview {
+  flex: 1;
+  min-block-size: 4rem;
+  padding: 6px var(--tool-pad);
+}
+
+.records__preview textarea {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  background: var(--bg-recess);
+  padding: 10px;
+  font: 12px/1.65 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  resize: none;
+}
+
+.records .records__reuse {
+  margin-inline-end: auto;
+}
+
+@media (max-width: 460px) {
+  .records :is(.tool-dialog__foot, .records__controls) .btn {
+    padding-inline: 7px;
+    font-size: 11.5px;
+  }
+
+  .structure-explorer .structure-explorer__extract {
+    font-size: 11px;
+    padding-inline: 7px;
+  }
+
+  .structure-explorer .structure-explorer__header select {
+    max-inline-size: 46%;
+    flex-shrink: 1;
+    min-inline-size: 4rem;
+  }
+
+  .structure-explorer .structure-explorer__header h2 {
+    flex-shrink: 0;
+  }
+}
+
+@media (max-height: 440px) {
+  .records[open] {
+    overflow: auto;
+  }
+}

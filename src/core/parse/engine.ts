@@ -15,6 +15,7 @@ import type { Mark, Token } from '../lexer.js';
 import type { SourceFormat } from '../types.js';
 import { ParseError, TimeoutError, errAt, type Deadline } from '../errors.js';
 import { lineBreakWidth } from '../lines.js';
+import { MAX_DOCUMENT_DEPTH } from '../limits.js';
 import { ValueIndex, type ValueSlot } from './valueIndex.js';
 export type { ValueSlot } from './valueIndex.js';
 
@@ -43,8 +44,6 @@ export interface ParseOut {
   values: ValueSlot[];
   valueIndexOmitted?: boolean;
 }
-
-const MAX_DEPTH_DEFAULT = 200;
 
 class Cursor {
   i = 0;
@@ -107,7 +106,7 @@ export function parseValue(
   const c = new Cursor(toks.filter((t) => t.type !== 'ws' && t.type !== 'comment'));
   const marks: Mark[] = [];
   const index = new ValueIndex(opts.collectValues);
-  const maxDepth = opts.maxDepth ?? MAX_DEPTH_DEFAULT;
+  const maxDepth = opts.maxDepth ?? MAX_DOCUMENT_DEPTH;
   const strict = opts.strict;
   const isPy = opts.fmt === 'python';
 

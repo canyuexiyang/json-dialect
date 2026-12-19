@@ -1,6 +1,7 @@
 /** 新增工作流的浏览器级验收。真实渲染、键盘和 Worker，扩展接口由 ui-harness 提供。 */
 import fs from 'node:fs';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { preparePage, selectAll } from './ui-harness.mjs';
 
 async function workflow({ browser, base, check }, name, width, run, options = {}) {
@@ -178,4 +179,90 @@ export async function verifyClipboard(ctx) {
     check('权限被拒后在活动弹窗内复制完整选区并恢复焦点',
       result.payload?.[0] && result.payload?.[1] === source && result.focused && result.clean, result);
   });
+}
+
+/** 读取测试浏览器下载的文件。只写本次验证的空目录，避免命中旧文件或系统下载目录。 */
+async function downloaded(page, button) {
+  const parent = path.resolve('.tmp', 'downloads');
+  fs.mkdirSync(parent, { recursive: true });
+  const downloadPath = fs.mkdtempSync(path.join(parent, 'case-'));
+  const session = await page.createCDPSession();
+  try {
+    await session.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath });
+    await page.click(button);
+    for (let i = 0; i < 100; i++) {
+      const file = fs.readdirSync(downloadPath).find(name => name.startsWith('json-dialect-') && !name.endsWith('.crdownload'));
+      if (file) return { file, text: fs.readFileSync(path.join(downloadPath, file), 'utf8') };
+      await delay(40);
+    }
+    throw new Error('下载超时');
+  } finally {
+    await session.detach();
+  }
+}
+
+async function editorClipboardEvent(page) {
+  await selectAll(page);
+  return page.evaluate(() => {
+    const data = new DataTransfer();
+    document.activeElement.dispatchEvent(new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true }));
+    return data.getData('text/plain');
+  });
+}
+
+async function enterExplorer(page, panel) {
+  if (panel) await page.click('#moreActions');
+  await page.click('#btnExplorer');
+  await page.waitForSelector('.structure-explorer[open]');
+}
+
+export async function verifyExtraction(ctx) {
+  const { check } = ctx;
+  for (const width of [320, 1180]) {
+    const panel = width === 320;
+    await workflow(ctx, '结构查询与提取 ' + width, width, async page => {
+      const rows = ['{"id":9007199254740993,"status":"待确认"}', '{"id":9007199254740994,"status":"完成"}', '{"id":9007199254740995,"status":"a\\nb"}'];
+      const source = '{\r\n  "items": [\n' + rows.join(',\r\n') + '\r] }';
+      await pasteIntoEmpty(page, source);
+      await enterExplorer(page, panel);
+      await page.type('#structure-query', '$.items[*]');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.structure-explorer__extract:enabled');
+      await screenshot(page, 'matches-' + width);
+      await page.click('.structure-explorer__extract');
+      await page.waitForSelector('.records__copy:enabled');
+      const preview = await page.$eval('.records', dialog => ({
+        text: dialog.querySelector('textarea').value,
+        fits: dialog.scrollWidth <= dialog.clientWidth && dialog.scrollHeight <= dialog.clientHeight + 1,
+        focus: document.activeElement.getAttribute('aria-pressed'),
+      }));
+      const json = '[\n  ' + rows.join(',\n  ') + '\n]\n';
+      check(width + ' · 查询结果含完整整数，提取窗口尺寸和键盘焦点正确',
+        preview.text === json && preview.fits && preview.focus === 'true', preview);
+      await screenshot(page, 'extract-' + width);
+      await page.click('.records__copy');
+      check(width + ' · 完整数组复制保持精度和转义', await page.evaluate(() => navigator.clipboard.readText()) === json);
+      await page.click('.records [role=group] button:last-child');
+      const file = await downloaded(page, '.records__download');
+      check(width + ' · 下载 NDJSON 逐字验证通过，文件名不含用户字段',
+        /^json-dialect-matches-\d{8}-\d{6}-\d{3}\.ndjson$/.test(file.file) && file.text === rows.join('\n') + '\n', file);
+      await page.click('.records__reuse');
+      await page.click('.batch-dialog [data-start]');
+      await page.waitForSelector('.batch-dialog [data-copy]:enabled');
+      await page.click('.batch-dialog [data-copy]');
+      const batch = await page.evaluate(() => navigator.clipboard.readText());
+      check(width + ' · 批处理读取全部提取行', batch.replace(/\s/g, '') === json.replace(/\s/g, ''), batch);
+      await page.keyboard.press('Escape');
+      await page.click('.structure-explorer__extract');
+      await page.click('.records__reuse');
+      await page.waitForSelector('.structure-explorer', { hidden: true });
+      check(width + ' · 替换后输入区拿到数组和焦点', await editorClipboardEvent(page) === json);
+      const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
+      await page.keyboard.down(modifier);
+      try { await page.keyboard.press('z'); }
+      finally { await page.keyboard.up(modifier); }
+      const restored = await editorClipboardEvent(page);
+      check(width + ' · 一次键盘撤销可恢复混合换行的原文', restored === source, JSON.stringify(restored));
+    }, { panel, dark: panel });
+  }
 }

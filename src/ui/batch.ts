@@ -9,8 +9,8 @@ import {
   type BatchRow,
 } from '../core/batch.js';
 import { copyText } from './clipboard.js';
-import { timestamp } from './download.js';
-import { openStructureCopy } from './explorer.js';
+import { downloadFile, timestamp } from './download.js';
+import { openStructureCopy } from './copyDialog.js';
 import './batch.css';
 
 const ROWS_PER_PAGE = 40;
@@ -231,15 +231,7 @@ export function openBatch(input: string, reveal?: (from: number, to: number) => 
     if (!result) return;
     const parts = batchOutputParts(result, 'ndjson', partial.checked);
     if (!parts) return;
-    const blob = new Blob(parts, { type: 'application/x-ndjson' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'json-dialect-batch-' + timestamp() + '.ndjson';
-    dialog.append(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadFile(parts, 'json-dialect-batch-' + timestamp() + '.ndjson', 'application/x-ndjson', dialog);
     status.textContent = '已导出 ' + result.stats.success + ' 条成功记录';
   });
 

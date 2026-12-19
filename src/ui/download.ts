@@ -46,14 +46,20 @@ export function downloadLabel(lang: OutputLang): string {
 }
 
 export function downloadText(text: string, lang: OutputLang): void {
-  const blob = new Blob([text], { type: MIME[lang] });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileNameFor(lang);
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  // 立即回收，避免内存泄漏
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadFile([text], fileNameFor(lang), MIME[lang]);
+}
+
+/** 扩展页和各模态窗口共用同一条本机下载路径，关闭时也回收临时 URL。 */
+export function downloadFile(parts: BlobPart[], fileName: string, mime: string, host: HTMLElement = document.body): void {
+  const url = URL.createObjectURL(new Blob(parts, { type: mime }));
+  const link = document.createElement('a');
+  try {
+    link.href = url;
+    link.download = fileName;
+    host.appendChild(link);
+    link.click();
+  } finally {
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 }

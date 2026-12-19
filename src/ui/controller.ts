@@ -34,8 +34,9 @@ import { COMPARE_OVER_LIMIT, MAX_COMPARE_CHARS } from '../core/diff.js';
 import { openIndependentCompare, openQuickCompare, type CompareDialog } from './compare.js';
 import { createEditor, type EditorHandle } from './editor.js';
 import { copyText } from './clipboard.js';
+import { copyStructureValue, openStructureCopy } from './copyDialog.js';
 import {
-  copyStructureValue, openStructureCopy, showStructureExplorer, type StructureDialog, type StructureSource,
+  showStructureExplorer, type StructureDialog, type StructureSource,
 } from './explorer.js';
 import { downloadText, downloadLabel } from './download.js';
 import { loadPrefs, savePrefs, writeSession, discardSession, waitForReceiver, type WorkspaceState } from './sessionState.js';
@@ -1114,7 +1115,20 @@ export class AppController {
         label: pane === 'in' ? '输入' : this.isPreviousOutput(pane) ? '输出（上次结果）' : '输出',
         ir,
         previous: this.isPreviousOutput(pane),
+        notice: pane === 'in' && this.panel.overrides().size
+          ? '当前选取输入中的解析值，类型调整仅体现在输出区。'
+          : pane === 'in' && this.state?.fixes.length ? '基于输入的解析结果，包含已提示的修正。' : undefined,
         current: () => this.autoRunSeq === seq && this.pathDocumentFor(pane) === document,
+        replace: text => {
+          if (seq !== this.autoRunSeq || this.pathDocumentFor(pane) !== document) return;
+          this.panel.clear();
+          this.setLocked(null);
+          this.activePane = 'in';
+          this.strippedPrefix = '';
+          this.setInput(text);
+          this.in.view.focus();
+          this.feedback('已替换为 JSON 数组，可撤销恢复原文');
+        },
         initialPath,
         selection: source.slice(coordinates.toSource(from), coordinates.toSource(to)),
         nodeText: (node, limit = Infinity) => text.slice(node.span.start, Math.min(node.span.end, node.span.start + limit)),

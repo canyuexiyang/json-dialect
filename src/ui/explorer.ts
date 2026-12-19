@@ -6,50 +6,21 @@ import {
 import { queryDocument } from '../core/query.js';
 import { pointerFor } from '../core/pointer.js';
 import { queryExamples, recursiveQuery } from '../core/queryExamples.js';
-import { copyText, type CopyResult } from './clipboard.js';
+import { copyStructureValue, openStructureCopy } from './copyDialog.js';
 import { createDialog, makeButton, type ToolDialog } from './dialogs.js';
+import { showRecordExport } from './recordExport.js';
+import { openBatch } from './batch.js';
 import './explorer.css';
 
 export type StructureDialog = ToolDialog;
-
-export function openStructureCopy(text: string, label: string, trigger?: HTMLElement): void {
-  const dialog = createDialog('structure-copy', label, trigger);
-  const title = document.createElement('h2');
-  title.textContent = label;
-  const help = document.createElement('p');
-  help.textContent = '自动复制失败，请按 Ctrl/Cmd + C。';
-  const area = document.createElement('textarea');
-  area.setAttribute('aria-label', label);
-  area.readOnly = true;
-  area.value = text;
-  area.addEventListener('copy', (event) => {
-    if (!event.clipboardData || area.selectionStart !== 0 || area.selectionEnd !== area.value.length) return;
-    event.clipboardData.setData('text/plain', text);
-    event.preventDefault();
-  });
-  const close = makeButton('关闭', 'btn btn--ghost structure-copy__close');
-  close.addEventListener('click', dialog.close);
-  dialog.el.append(title, help, area, close);
-  dialog.show(area);
-  area.select();
-}
-
-/** 空字符串也是可以复制的节点值。 */
-export async function copyStructureValue(text: string): Promise<CopyResult> {
-  if (text) return copyText(text);
-  try {
-    await navigator.clipboard.writeText('');
-    return { ok: true, method: 'clipboard-api', message: '已复制' };
-  } catch {
-    return { ok: false, method: 'manual', message: '自动复制失败，当前值为空字符串' };
-  }
-}
 
 export interface StructureSource {
   label: string;
   ir: JVal;
   previous: boolean;
+  notice?: string;
   current(): boolean;
+  replace(text: string): void;
   initialPath?: readonly PathSegment[];
   selection: string;
   nodeText(node: JVal, limit?: number): string;
@@ -122,7 +93,10 @@ export function showStructureExplorer(
   sourceSelect.value = String(initialSource);
   const close = makeButton('关闭', 'btn btn--ghost structure-explorer__close');
   close.addEventListener('click', dialog.close);
-  header.append(heading, sourceSelect, close);
+  const extract = makeButton('提取结果', 'btn structure-explorer__extract');
+  extract.title = '预览、复制和下载全部匹配项';
+  extract.hidden = true;
+  header.append(heading, sourceSelect, extract, close);
 
   const form = element('form', 'structure-explorer__query');
   const queryLabel = element('label', 'structure-explorer__label', '路径');
@@ -319,6 +293,11 @@ export function showStructureExplorer(
   }
 
   function renderSelection(scroll: boolean, reveal: boolean): void {
+    extract.hidden = results === null;
+    extract.disabled = !results?.length || source.previous || !source.current();
+    extract.title = source.previous
+      ? '上次结果仅供查看，请先处理当前输入'
+      : '预览、复制和下载全部匹配项';
     treeTools.hidden = results !== null;
     resultTools.hidden = results === null;
     viewport.setAttribute('role', results ? 'listbox' : 'tree');
@@ -398,6 +377,7 @@ export function showStructureExplorer(
     try {
       results = queryDocument(source.ir, input.value);
       if (!results.length) status.textContent = '没有匹配项，请检查键名或下标';
+      else if (source.previous) status.textContent = '上次结果仅供查看，请先处理当前输入再提取';
     } catch (error) {
       if (!(error instanceof SyntaxError)) throw error;
       input.setAttribute('aria-invalid', 'true');
@@ -467,6 +447,7 @@ export function showStructureExplorer(
     status.textContent = '';
     if (!input.value) { applyQuery(); return; }
     // 防抖期间旧命中不可继续操作，包括复制、定位与批量提取。
+    extract.disabled = true;
     grid.inert = true;
     grid.setAttribute('aria-busy', 'true');
     queryTimer = window.setTimeout(applyQuery, 180);
@@ -494,6 +475,27 @@ export function showStructureExplorer(
       help.focus();
     }
   }, true);
+  extract.addEventListener('click', () => {
+    if (queryTimer !== undefined || source.previous || !results?.length) return;
+    const token = revision;
+    const records = results;
+    const current = () => dialog.el.open && revision === token && results === records && source.current();
+    if (!current()) { status.textContent = '文档已变更，请重新打开结构浏览'; return; }
+    showRecordExport({
+      title: '提取匹配项',
+      label: source.label + ' · ' + previewText(input.value),
+      notice: source.notice,
+      fileStem: 'matches',
+      records,
+      current,
+      replace: text => {
+        if (!current()) return;
+        dialog.close();
+        source.replace(text);
+      },
+      batch: text => { if (current()) openBatch(text); },
+    }, extract);
+  });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     applyQuery();
