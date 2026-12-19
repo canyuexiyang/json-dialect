@@ -28,6 +28,7 @@
     "verify:all": "npm run typecheck && npm run check:notices && npm run test:tools && npm run test && npm run verify:python && npm run build && npm run check:privacy && npm run check:package",
     "verify:ui": "node tools/v14-verify.mjs",
     "verify:orders": "node tools/verify-orders.mjs",
+    "verify:layout": "node tools/verify-layout.mjs",
     "verify:a11y": "node tools/verify-accessibility.mjs"
   },
   "keywords": [

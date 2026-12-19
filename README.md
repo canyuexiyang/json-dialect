@@ -51,10 +51,11 @@ export JSON_DIALECT_PUPPETEER_MODULE="$PWD/.tmp/browser/node_modules/puppeteer-c
 export JSON_DIALECT_AXE_SCRIPT="$PWD/.tmp/browser/node_modules/axe-core/axe.min.js"
 npm run verify:ui
 npm run verify:orders
+npm run verify:layout
 npm run verify:a11y
 ```
 
-`npm run verify:orders` 用浏览器自动化接口选取上述两份本地练习文件，分别在窄栏和独立页逐字核对修订、筛选和脱敏后的下载内容。
+`npm run verify:orders` 用浏览器自动化接口选取上述两份本地练习文件，分别在窄栏和独立页逐字核对修订、筛选和脱敏后的下载内容。`npm run verify:layout` 在 23 种窗口尺寸中检查页面溢出、容器裁切和意外压扁的控件，结果与异常截图写到 `.tmp/verify-layout/`。
 
 找不到浏览器时把 `JSON_DIALECT_CHROME` 指向可执行文件。`npm run verify:ui -- --list` 列出分组，`npm run verify:ui -- --only verifyTyping verifyPolicy` 可单独复验。性能实测见[对照结果与复现方法](docs/06-迭代/v1.16.0-迭代验收.md)。
 
