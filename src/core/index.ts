@@ -130,8 +130,11 @@ const PARSERS: Record<SourceFormat, (t: Token[], o: Omit<ParseOptions, 'fmt'>) =
  */
 export function computeStats(text: string): { lines: number; chars: number } {
   let lines = 1;
-  let chars = 0;
-  for (let i = 0; i < text.length; i++) {
+  // 遇到换行或高代理项前，UTF-16 长度即码点数。用原生搜索跳过长字符串的普通前缀。
+  const first = text.length >= 4096 ? text.search(/[\r\n\ud800-\udbff]/) : 0;
+  if (first < 0) return { lines, chars: text.length };
+  let chars = first;
+  for (let i = first; i < text.length; i++) {
     chars++;
     const unit = text.charCodeAt(i);
     if (unit === 10 || (unit === 13 && text.charCodeAt(i + 1) !== 10)) lines++;

@@ -212,10 +212,12 @@ function singleLongLine(text: string): boolean {
 }
 
 function langExt(lang: EditorLang, plain = false): Extension[] {
-  if (plain && lang !== 'java') return foldExtensions();
-  if (lang === 'json') return [json(), ...foldExtensions()];
-  if (lang === 'python') return [python(), ...foldExtensions()];
-  return []; // 无高亮档：无折叠点（FR-T1）
+  // CM 在每个文本片段之间检查括号扫描上限。一整行可构成一个片段，
+  // 超长单行即使停用语言解析也会扫描至行尾。保留独立的自动补括号行为。
+  if (plain) return lang === 'java' ? [] : foldExtensions();
+  if (lang === 'json') return [bracketMatching(), json(), ...foldExtensions()];
+  if (lang === 'python') return [bracketMatching(), python(), ...foldExtensions()];
+  return [bracketMatching()]; // 无高亮档：无折叠点（FR-T1）
 }
 
 /** 错误行装饰：由 StateField 管理，绝不直接操作 DOM（CM6 会重排行元素） */
@@ -409,7 +411,6 @@ export function createEditor(
     EditorState.allowMultipleSelections.of(true),
     indentOnInput(),
     highlightCompartment.of(syntaxHighlighting(dshHighlight)),
-    bracketMatching(),
     closeBrackets(),
     highlightActiveLine(),
     // v1.6 / E4：编辑器内查找（Ctrl/Cmd+F）。两个编辑器都能用，
@@ -438,9 +439,8 @@ export function createEditor(
     errorLineField,
     errorLineDeco,
     errorGutter,
-    languageCompartment.of(langExt(lang, singleLongLine(opts.doc ?? ''))),
     EditorState.transactionExtender.of(tr => {
-      if (!tr.docChanged || currentLang === 'java' || skipParser(tr.startState.doc) === skipParser(tr.newDoc)) return null;
+      if (!tr.docChanged || skipParser(tr.startState.doc) === skipParser(tr.newDoc)) return null;
       return { effects: languageCompartment.reconfigure(langExt(currentLang, skipParser(tr.newDoc))) };
     }),
     editableCompartment.of([EditorView.editable.of(!readOnly), EditorState.readOnly.of(readOnly)]),
@@ -480,8 +480,11 @@ export function createEditor(
     }),
   ];
 
+  const extensionsFor = (doc: string) => [
+    extensions, languageCompartment.of(langExt(lang, singleLongLine(doc))),
+  ];
   const view = new EditorView({
-    state: EditorState.create({ doc: opts.doc ?? '', extensions }),
+    state: EditorState.create({ doc: opts.doc ?? '', extensions: extensionsFor(opts.doc ?? '') }),
     parent,
   });
   view.dom.classList.toggle('cm-dark', dark);
@@ -491,7 +494,7 @@ export function createEditor(
     activate(doc, state) {
       // 恢复整个 EditorState，避免把切页记录进另一个工作区的撤销栈。
       view.setState(state ?? EditorState.create({
-        doc, extensions: [extensions, endings.init(() => lineEndings(doc)), raw.init(() => snapshot(doc, readOnly))],
+        doc, extensions: [extensionsFor(doc), endings.init(() => lineEndings(doc)), raw.init(() => snapshot(doc, readOnly))],
       }));
       currentLang = lang;
       highlightOn = true;

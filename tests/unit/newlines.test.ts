@@ -5,6 +5,16 @@ import { sourceCoordinates } from '../../src/core/path.js';
 import { escapeText } from '../../src/core/escapeText.js';
 
 describe('源文档换行与编辑器坐标', () => {
+  it('长文本前缀直接计数，尾部的换行、代理对及孤立代理项仍精确', () => {
+    for (const n of [4095, 4096, 4097, 2097152]) {
+      const prefix = 'x'.repeat(n);
+      expect(computeStats(prefix)).toEqual({ lines: 1, chars: n });
+      expect(computeStats(prefix + '中\udfff')).toEqual({ lines: 1, chars: n + 2 });
+      expect(computeStats(prefix + '\r\n🍇\r\n\ud800')).toEqual({ lines: 3, chars: n + 6 });
+      expect(computeStats(prefix + '🍇\ud800\r')).toEqual({ lines: 2, chars: n + 3 });
+    }
+  });
+
   it('行数按 LF、CRLF 和 CR 统计，字符数仍按原文码点计', () => {
     expect(computeStats('😀a\r\nb\rc\nd\r')).toEqual({ lines: 5, chars: 10 });
     expect(computeStats('\r\r\n')).toEqual({ lines: 3, chars: 3 });

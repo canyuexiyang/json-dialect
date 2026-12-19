@@ -787,7 +787,7 @@
 |---|---|
 | FR-AG1 | 沿用 FR-G 的三档码点门槛。大于 10 万字符时优先采用可终止的本地 Worker。内核单份转换预算 3 秒，后台任务另有 8 秒保护，含加载与传输。停止、编辑、换页及设置变化后过期回包不能重新启用复制或下载。工作线程不可用时保留普通文本处理途径。 |
 | FR-AG2 | 单份文档最多嵌套 200 层、100 万个词元、10 万处修正。受限的结果生成最多 33,554,432 个 UTF-16 码元。超限须告诉用户拆分或重试，禁止发送半份结果。类型路径合计超 16,777,216 个码元时停建值索引并说明限制。已有覆盖无法安全应用时需先明确清除。 |
-| FR-AG3 | 大文本编辑增量更新原文和码点统计。整段输入的快速路径限于可信、非组合、选区一致的普通文本插入，其他输入保留浏览器编辑语义。文件拖到编辑器正文和外层容器均只读取一次，一次撤销回到原文。 |
+| FR-AG3 | 大文本编辑增量更新原文和码点统计。单行超过 20 万个 UTF-16 码元时暂停语法分析与匹配括号标记，保留自动补括号。恢复短文本或多行时恢复对应语言能力。整段输入的快速路径限于可信、非组合、选区一致的普通文本插入，其他输入保留浏览器编辑语义。文件拖到编辑器正文和外层容器均只读取一次，一次撤销回到原文。 |
 
 ### FR-AH｜v1.16.0 从路径到记录
 
@@ -1456,7 +1456,7 @@
 | AC-231 | FR-AF3 | Map 的井号和后续字段保留。逐项检查能定位两个同名键和键转换碰撞 | `map-integrity.test.ts`、`review.test.ts`、`verifyReview` |
 | AC-232 | FR-AG1 | 停止、迟到、解包失败和工作区切换不会发布无效输出 | `process-worker.test.ts`、`process-transfer.test.ts`、`verifyProcessing` |
 | AC-233 | FR-AG2 | 验证词元、深度、输出与路径预算的上下边界，超限可重试且不能下载残缺结果 | `document-limits.test.ts`、`value-index.test.ts`、`verifyLimits` |
-| AC-234 | FR-AG3 | 25,000 行整段插入只需一次撤销。正文与外层拖放都只读一次。非匹配选区和组合输入无双写 | `editor-source.test.ts`、`clipboard-origin.test.ts`、`verifyTyping`、`verifyFileDrop` |
+| AC-234 | FR-AG3 | 25,000 行整段插入只需一次撤销。正文与外层拖放都只读一次。非匹配选区和组合输入无双写。超长单行缩短或撤销后恢复括号标记 | `editor-source.test.ts`、`clipboard-origin.test.ts`、`verifyTyping`、`verifyFileDrop` |
 | AC-235 | FR-AH1 | 指针可回查空键、斜杠、波浪号、控制字符。重复祖先报歧义。递归查询保持文档顺序 | `pointer.test.ts`、`structure-query.test.ts`、`query-examples.test.ts` |
 | AC-236 | FR-AH2 | 多层查询可逐层退出，按转义字符定位。无法验证时只选择外层，取消后不能覆盖原文 | `string-source.test.ts`、`string-explorer.test.ts`、`verifyStringExplorer` |
 | AC-237 | FR-AH3 | 查询提取保留重复项、顺序、大整数和小数写法。下载完整命中集合，超出传递上限有提示 | `records.test.ts`、`record-export.test.ts`、`verifyExtraction` |

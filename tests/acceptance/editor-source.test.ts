@@ -90,6 +90,28 @@ describe('大文档局部编辑', () => {
     check(original);
   });
 
+  it.each(['json', 'python', 'java'] as const)('超长单行不做全文括号扫描，缩短、切页或撤销会恢复 %s', lang => {
+    const small = '{"n":2}';
+    // 右括号落在编辑器的虚拟视区外，仅检查左括号处的标记。
+    const long = '{"v":"' + 'x'.repeat(200001) + '"}';
+    const view = open(small, lang);
+    const marks = () => view.dom.querySelectorAll('.cm-matchingBracket,.cm-nonmatchingBracket').length;
+    expect(marks()).toBeGreaterThan(0);
+    editor.setDoc(long);
+    expect(marks()).toBe(0);
+    const saved = view.state;
+    editor.activate(small);
+    expect(marks()).toBeGreaterThan(0);
+    editor.activate(long, saved);
+    expect(marks()).toBe(0);
+    expect(undo(view)).toBe(true);
+    expect(marks()).toBeGreaterThan(0);
+    editor.activate(long);
+    expect(marks()).toBe(0);
+    editor.setDoc(small);
+    expect(marks()).toBeGreaterThan(0);
+  });
+
   it.each(['json', 'python'] as const)('超长单行停止语言解析，加换行、缩短或撤销时即时恢复 %s', lang => {
     const text = '{"key":"' + 'a'.repeat(200001) + '"}';
     const view = open(text, lang);
