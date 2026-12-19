@@ -267,7 +267,9 @@ function convertWithDeadline(
     for (const strict of strictModes) {
       try {
         const r = python && fmt === 'python' && strict ? python
-          : PARSERS[fmt](tokens, { strict, deadline, rawText: text, collectValues: collectValues(fmt) });
+          : PARSERS[fmt](tokens, {
+            strict, deadline, rawText: text, collectValues: collectValues(fmt), allowRootTuple: opts.force === 'python',
+          });
         const result = buildResult(
           r, fmt, locked, opts, stats,
           fmt !== primary ? primary : undefined,
@@ -345,7 +347,9 @@ function buildResult(
   }
   let output: string;
   try {
-    output = serialize(applyOverrides(ir, values, overrides, deadline, outLang), outLang, fmt, opts, deadline);
+    const outputMarks: Mark[] = [];
+    output = serialize(applyOverrides(ir, values, overrides, deadline, outLang), outLang, fmt, opts, deadline, outputMarks);
+    if (outputMarks.length) fixes.push(...marksToFixes(outputMarks));
   } catch (e) {
     if (!(e instanceof ParseError || e instanceof ProcessingLimitError)) throw e;
     return {
@@ -376,14 +380,21 @@ function buildResult(
 }
 
 /** 按目标语言选择序列化器（FR-A13 修订 / FR-A17 / FR-A18 / FR-A19） */
-function serialize(ir: JVal, lang: OutputLang, source: SourceFormat, opts: ConvertOptions, deadline: Deadline): string {
+function serialize(ir: JVal, lang: OutputLang, source: SourceFormat, opts: ConvertOptions, deadline: Deadline, marks: Mark[]): string {
   switch (lang) {
     case 'json':
       return toJson(ir, { compact: opts.compact, minify: opts.minify, deadline });
     case 'java':
       return toJavaEsc(ir, { compact: opts.compact, deadline });
     case 'python':
-      return toPython(ir, { compact: opts.compact, deadline, preserveTypes: source === 'python' });
+      return toPython(ir, {
+        compact: opts.compact, deadline, preserveTypes: source === 'python',
+        onLongInteger(node, written) {
+          marks.push({
+            type: 'python_long_integer', line: node.span.line, col: node.span.col, before: node.raw, after: written,
+          });
+        },
+      });
   }
 }
 

@@ -1,4 +1,5 @@
 import type { Token } from '../lexer.js';
+import { isRadixInteger } from '../pythonInteger.js';
 
 /** 只识别紧邻字面量的前缀。字节串与插值串也要识别，以便明确拒绝执行或猜测类型。 */
 export function stringPrefix(token: Token | undefined, next: Token | undefined): string | undefined {
@@ -22,7 +23,8 @@ export function pythonSyntax(t: Token, next: Token | undefined, depth: number): 
   if (t.type === 'string') {
     return t.quote === "'" || !!t.triple || (depth > 0 && next?.type === 'string') || pythonEscape(t.raw);
   }
-  if (t.type === 'number') return t.raw.includes('_') || next?.raw === ':';
+  if (t.type === 'number') return t.raw.includes('_') || next?.raw === ':' || isRadixInteger(t.raw);
+  if (t.type === 'invalid' && (t.raw === '+' || t.raw === '-') && next?.type === 'number') return true;
   if (t.type === 'ident') return !!stringPrefix(t, next);
   return t.raw === '(';
 }

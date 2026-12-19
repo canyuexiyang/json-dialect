@@ -22,6 +22,7 @@ export interface FixEntry {
 
 const ACTION_TEXT: Record<Mark['type'], string> = {
   number_normalized: '数字字面量规范化',
+  python_long_integer: '超出 Python 默认 4300 位限制，改用等值十六进制整数',
   quote_normalized: '字符串引号规范化',
   string_joined: '按 Python 语法合并相邻字符串',
   string_prefix: '展开 Python 字符串前缀',

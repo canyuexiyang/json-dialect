@@ -39,6 +39,7 @@ export function applyOverrides(
         break;
       }
       case 'number':
+        if (slot.node.k === 'num') { replacement = slot.node; break; }
         try {
           replacement = { k: 'num', raw: slot.node.k === 'bool' ? slot.node.value ? '1' : '0' : normalizeNumber(slot.raw.trim()), span };
         } catch {

@@ -1,6 +1,7 @@
 /** 定位完整日志主体。只考虑顶层结构，剥离后必须重新验证整段后缀。 */
 import { lex, type Token } from './lexer.js';
 import type { Deadline } from './errors.js';
+import { isRadixInteger } from './pythonInteger.js';
 
 export interface LogPrefix {
   prefix: string;
@@ -49,7 +50,7 @@ export function findLogPrefix(
   });
   const first = significant[0];
   if (!first ||
-      (first.type === 'number' && SCALAR_NUMBER.test(first.raw)) ||
+      (first.type === 'number' && (SCALAR_NUMBER.test(first.raw) || isRadixInteger(first.raw))) ||
       (first.type === 'ident' && SCALAR_WORDS.test(first.raw))) {
     return null;
   }

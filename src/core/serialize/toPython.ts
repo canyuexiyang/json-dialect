@@ -1,4 +1,5 @@
-import type { Deadline } from '../errors.js';
+import { ParseError, type Deadline } from '../errors.js';
+import { pythonNumber } from '../pythonInteger.js';
 import { OutputBuilder } from '../limits.js';
 
 /**
@@ -15,6 +16,7 @@ export interface SerializeOptions {
   compact?: boolean;
   deadline?: Deadline;
   preserveTypes?: boolean;
+  onLongInteger?(node: Extract<JVal, { k: 'num' }>, written: string): void;
   indent?: number;
 }
 
@@ -34,6 +36,9 @@ export function toPython(
   function walk(node: JVal, depth: number): void {
     const n = node;
     opts.deadline?.check();
+    if ((n.k === 'obj' || n.k === 'arr') && depth >= 200) {
+      throw new ParseError('unsupported_value', n.span.line, n.span.col, 'Python 字面量的容器嵌套不能超过 200 层', n.span);
+    }
     switch (n.k) {
       case 'obj': {
         if (n.entries.length === 0) {
@@ -87,9 +92,12 @@ export function toPython(
       case 'str':
         out.push(encodePythonString(n.value, opts.deadline));
         return;
-      case 'num':
-        out.push(n.raw); // FR-A11
+      case 'num': {
+        const written = pythonNumber(n.raw, n.span, opts.deadline);
+        if (written !== n.raw) opts.onLongInteger?.(n, written);
+        out.push(written);
         return;
+      }
       case 'bool':
         out.push(n.value ? 'True' : 'False');
         return;

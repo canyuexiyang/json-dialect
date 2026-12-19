@@ -24,6 +24,7 @@ export type TokenType =
 /** 该 token 生成时触发的「容忍修复」（评审 D-1） */
 export type MarkType =
   | 'number_normalized'
+  | 'python_long_integer'
   | 'quote_normalized'
   | 'string_joined'
   | 'string_prefix'
@@ -209,6 +210,15 @@ export function lex(text: string, opts: LexOptions = {}): LexResult {
       (ch === '.' && /[0-9]/.test(text[i + 1] ?? ''))
     ) {
       const s = i;
+      const digits = ch === '-' || ch === '+' ? i + 1 : i;
+      if (text[digits] === '0' && /[xXoObB]/.test(text[digits + 1] ?? '')) {
+        // 无效的后缀也留给同一个词元报错，绝不把 0x… 拆成多个并列值。
+        i = digits + 2;
+        while (i < text.length && /[A-Za-z0-9_]/.test(text[i])) { opts.deadline?.check(); i++; }
+        const raw = text.slice(s, i);
+        push('number', s, raw, { numRaw: raw });
+        continue;
+      }
       i++;
       while (i < text.length && NUM_BODY.test(text[i])) {
         opts.deadline?.check();

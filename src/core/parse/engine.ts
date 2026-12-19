@@ -18,6 +18,7 @@ import { lineBreakWidth } from '../lines.js';
 import { MAX_DOCUMENT_DEPTH } from '../limits.js';
 import { ValueIndex, type ValueSlot } from './valueIndex.js';
 import { stringPrefix } from './pythonSyntax.js';
+import { decimalInteger, isRadixInteger } from '../pythonInteger.js';
 export type { ValueSlot } from './valueIndex.js';
 
 export interface ParseOptions {
@@ -26,6 +27,8 @@ export interface ParseOptions {
   deadline?: Deadline;
   /** 最大嵌套深度（防栈溢出） */
   maxDepth?: number;
+  /** 只有用户手动选择 Python 才允许顶层省略元组括号，避免自动合并多条记录。 */
+  allowRootTuple?: boolean;
   /** 仅需要 IR（路径、对比、批量）时跳过值路径索引。 */
   collectValues?: boolean;
   /**
@@ -79,6 +82,18 @@ function hashableKey(node: JVal): boolean {
   return node.k !== 'arr' || (node.tuple === true && node.items.every(hashableKey));
 }
 
+function hasRootComma(tokens: Token[], deadline?: Deadline): boolean {
+  let depth = 0;
+  for (const t of tokens) {
+    deadline?.check();
+    if (t.type !== 'punct') continue;
+    if ('[{('.includes(t.raw)) depth++;
+    else if (']})'.includes(t.raw)) depth--;
+    else if (t.raw === ',' && depth === 0) return true;
+  }
+  return false;
+}
+
 function mk(
   type: Mark['type'],
   t: Token | undefined,
@@ -107,9 +122,15 @@ export function parseValue(
   const c = new Cursor(toks.filter((t) => t.type !== 'ws' && t.type !== 'comment'));
   const marks: Mark[] = [];
   const index = new ValueIndex(opts.collectValues);
-  const maxDepth = opts.maxDepth ?? MAX_DOCUMENT_DEPTH;
   const strict = opts.strict;
   const isPy = opts.fmt === 'python';
+  const bareTuple = isPy && opts.allowRootTuple && hasRootComma(c.toks, opts.deadline);
+  const maxDepth = (opts.maxDepth ?? MAX_DOCUMENT_DEPTH) - (bareTuple ? 1 : 0);
+
+  function sameLine(left: Token, right: Token): boolean {
+    if (left.line === right.line) return true;
+    return opts.rawText !== undefined && !/[\r\n]/.test(opts.rawText.slice(left.end, right.start));
+  }
 
   const die = (kind: ParseError['kind'], t?: Token, detail?: string): never => {
     if (t) throw errAt(kind, t, detail);
@@ -151,7 +172,8 @@ export function parseValue(
         collect(node.items[i], makePath(path, i));
       }
     } else {
-      index.add(node, path);
+      const spelling = isPy && node.k === 'num' ? opts.rawText?.slice(node.span.start, node.span.end) : undefined;
+      index.add(node, path, spelling);
     }
   }
 
@@ -224,8 +246,7 @@ export function parseValue(
       if (!startsString()) break;
       const next = c.peek()!;
       // 只有容器内可以跨物理行连接。根级多条 JSON/Python 记录不得丢失分界。
-      if (depth === 0 && (opts.rawText === undefined ? next.line !== last.line
-        : /[\r\n]/.test(opts.rawText.slice(last.end, next.start)))) break;
+      if (depth === 0 && !sameLine(last, next)) break;
       // 宽松档的缺逗号对象仍可保留后一个键。
       if (!strict && !key && c.peek(stringPrefix(next, c.peek(1)) ? 2 : 1)?.raw === ':') break;
       joined = true;
@@ -236,6 +257,11 @@ export function parseValue(
 
   function numberValue(t: Token): string {
     const raw = t.numRaw ?? t.raw;
+    if (isPy && isRadixInteger(raw)) {
+      const normalized = decimalInteger(raw, spanFrom(t, t), opts.deadline);
+      marks.push(mk('number_normalized', t, t.raw, normalized));
+      return normalized;
+    }
     if (strict && !isPy && !JSON_NUMBER.test(raw)) {
       return die('bad_value', t, 'JSON 数字格式无效');
     }
@@ -248,11 +274,29 @@ export function parseValue(
       const normalized = normalizeNumber(digits);
       // v1.6 / N10：严格档也必须「修正可见」——原先只在 !strict 记 mark，
       // 导致 Python 严格档把 .5 静默改成 0.5 却报告 status=ok / fixes=0。
-      if (normalized !== raw) marks.push(mk('number_normalized', t, raw, normalized));
+      if (normalized !== t.raw) marks.push(mk('number_normalized', t, t.raw, normalized));
       return normalized;
     } catch {
       return die('bad_value', t, '数字格式无效');
     }
+  }
+
+  function startsNumber(depth: number): boolean {
+    const token = c.peek();
+    if (token?.type === 'number') return true;
+    if (!isPy || !token || (token.raw !== '-' && token.raw !== '+')) return false;
+    const next = c.peek(1);
+    return next?.type === 'number' && !/^[+-]/.test(next.raw) && (depth > 0 || next.line === token.line);
+  }
+
+  function readNumber(): JVal {
+    const first = c.next()!;
+    if (first.type === 'number') return { k: 'num', raw: numberValue(first), span: spanFrom(first, first) };
+    const digits = c.next()!;
+    const numRaw = first.raw + digits.raw;
+    const raw = opts.rawText?.slice(first.start, digits.end) ?? numRaw;
+    const token: Token = { ...first, type: 'number', end: digits.end, raw, numRaw };
+    return { k: 'num', raw: numberValue(token), span: spanFrom(first, digits) };
   }
 
   function parseNode(depth: number): JVal {
@@ -294,12 +338,11 @@ export function parseValue(
         let key: JVal;
         if (startsString()) {
           key = readString(depth + 1, true);
-        } else if (keyTok.type === 'ident' || keyTok.type === 'number') {
+        } else if (keyTok.type === 'ident' || startsNumber(depth + 1)) {
           // 裸键名（FR-D3：键名补引号）
-          if (keyTok.type === 'number') {
-            c.next();
+          if (keyTok.type !== 'ident') {
             if (strict && !isPy) die('bad_value', keyTok, 'JSON 键必须是字符串');
-            key = { k: 'num', raw: numberValue(keyTok), span: spanFrom(keyTok, keyTok) };
+            key = readNumber();
           } else {
             const w = keyTok.raw;
             // True/False/None 是合法 Python 键，字符串化由实际目标决定。
@@ -456,10 +499,7 @@ export function parseValue(
     if (startsString()) return readString(depth);
 
     // ---- 数字 ----
-    if (t.type === 'number') {
-      c.next();
-      return { k: 'num', raw: numberValue(t), span: spanFrom(t, t) };
-    }
+    if (startsNumber(depth)) return readNumber();
 
     // ---- 标识符 ----
     if (t.type === 'ident') {
@@ -495,7 +535,18 @@ export function parseValue(
     return die('unexpected_char', t, `无法识别的字符 ${t.raw}`);
   }
 
-  const root = parseNode(0);
+  let root = parseNode(0);
+  if (bareTuple && c.peek()?.raw === ',') {
+    const items = [root];
+    while (c.peek()?.raw === ',') {
+      const comma = c.next()!;
+      if (!sameLine(c.peek(-2)!, comma)) die('unexpected_token', comma, '顶层元组跨行需要括号');
+      if (c.eof()) break;
+      if (!sameLine(comma, c.peek()!)) die('multiple_values', c.peek(), '顶层元组跨行需要括号');
+      items.push(parseNode(0));
+    }
+    root = { k: 'arr', items, tuple: true, span: spanFrom(c.toks[0], c.peek(-1)) };
+  }
 
   // 尾部残留（FR-D11）：主干结构解析完成后仍有未消费 token → 一律报错，绝不静默丢弃。
   //
