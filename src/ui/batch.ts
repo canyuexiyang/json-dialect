@@ -1,8 +1,6 @@
 import {
   batchOutputParts,
-  createBatchJob,
   type BatchCandidate,
-  type BatchMessage,
   type BatchMode,
   type BatchRequest,
   type BatchResult,
@@ -11,6 +9,7 @@ import {
 import { copyText } from './clipboard.js';
 import { downloadFile, timestamp } from './download.js';
 import { openStructureCopy } from './copyDialog.js';
+import { runBatchJob } from './batchJob.js';
 import './batch.css';
 
 const ROWS_PER_PAGE = 40;
@@ -156,9 +155,9 @@ export function openBatch(input: string, reveal?: (from: number, to: number) => 
       updateResults(Boolean(request.candidates));
       if (!request.candidates) start.focus();
       else if (confirm.hidden || confirm.disabled) filter.focus();
-    }, () => {
+    }, (message) => {
       active = undefined;
-      status.textContent = '处理失败，请重试。';
+      status.textContent = message;
       updateControls();
       start.focus();
     });
@@ -304,63 +303,4 @@ function renderRow(
 
 function preview(text: string, start: number, end: number, limit: number): string {
   return text.slice(start, Math.min(end, start + limit)) + (end - start > limit ? '…' : '');
-}
-
-function runBatchJob(
-  request: BatchRequest,
-  onProgress: (processed: number) => void,
-  onResult: (result: BatchResult) => void,
-  onError: () => void,
-): () => void {
-  let worker: Worker | undefined;
-  let timer: number | undefined;
-
-  function runLocally(): void {
-    worker?.terminate();
-    worker = undefined;
-    const job = createBatchJob(request);
-    let progressAt = performance.now() + 100;
-    function advance(): void {
-      try {
-        const done = job.step(500, performance.now() + 12);
-        if (done) {
-          onResult(job.result);
-          return;
-        }
-        if (performance.now() >= progressAt) {
-          onProgress(job.result.rows.length);
-          progressAt = performance.now() + 100;
-        }
-        timer = window.setTimeout(advance, 0);
-      } catch {
-        onError();
-      }
-    }
-    timer = window.setTimeout(advance, 0);
-  }
-
-  try {
-    worker = new Worker(new URL('./batch.worker.ts', import.meta.url), { type: 'module' });
-    worker.addEventListener('message', ({ data }: MessageEvent<BatchMessage>) => {
-      if (!worker) return;
-      if (data.type === 'progress') onProgress(data.processed);
-      else {
-        worker.terminate();
-        worker = undefined;
-        onResult(data.result);
-      }
-    });
-    worker.addEventListener('error', (event) => {
-      event.preventDefault();
-      if (worker) runLocally();
-    });
-    worker.postMessage(request);
-  } catch {
-    runLocally();
-  }
-  return () => {
-    worker?.terminate();
-    worker = undefined;
-    window.clearTimeout(timer);
-  };
 }

@@ -8,7 +8,7 @@ const scope = self as unknown as {
 scope.addEventListener('message', ({ data }) => {
   const job = createBatchJob(data);
   let progressAt = performance.now() + 100;
-  while (!job.step(500)) {
+  while (!job.step(500, performance.now() + 100)) {
     if (performance.now() < progressAt) continue;
     scope.postMessage({ type: 'progress', processed: job.result.rows.length });
     progressAt = performance.now() + 100;

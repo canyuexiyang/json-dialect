@@ -1,6 +1,7 @@
 import { convert, type ConvertResult } from './index.js';
 import { startsLogHeader } from './logPrefix.js';
 import { clipSnippet } from './fixLog.js';
+import { MAX_DOCUMENT_DEPTH, MAX_OUTPUT_UNITS } from './limits.js';
 
 export type BatchMode = 'ndjson' | 'logs';
 
@@ -26,6 +27,8 @@ export type BatchRow = BatchCandidate | (LineRange & (
 ));
 
 export interface BatchResult {
+  /** 只有所有记录均处理完成后才允许导出。 */
+  complete: boolean;
   rows: BatchRow[];
   stats: Record<BatchRow['status'], number>;
   error?: string;
@@ -36,6 +39,8 @@ export interface BatchRequest {
   mode: BatchMode;
   /** 仅重算用户确认过前缀的行。 */
   candidates?: BatchCandidate[];
+  /** 手工修订一条记录。按一份严格 JSON 解读，支持分行排版。 */
+  single?: boolean;
 }
 
 export type BatchMessage =
@@ -68,17 +73,25 @@ interface LogRange extends LineRange {
 /** 保留跨行容器，避免内部标量被视为独立记录。由转换器检验容器语法。 */
 function* logRanges(text: string): Generator<LogRange> {
   const stack: string[] = [];
+  // 超过解析器上限后只计深度，不按输入字符数无限堆叠括号。
+  let overflow = 0;
   let quote = '';
   let first: LineRange | undefined;
   let previous: LineRange | undefined;
   let problem: LogRange['problem'];
 
   function unfinished(begin: LineRange, end: LineRange): LogRange {
+    const string = quote.length === 3;
     return {
       ...begin,
       endLine: end.line,
       end: end.end,
-      problem: problem ?? { kind: 'missing_bracket', line: end.line, col: end.end - end.start, message: '日志容器未闭合' },
+      problem: problem ?? {
+        kind: string ? 'unclosed_quote' : 'missing_bracket',
+        line: end.line,
+        col: end.end - end.start,
+        message: string ? '日志多行字符串未闭合' : '日志容器未闭合',
+      },
     };
   }
 
@@ -90,6 +103,7 @@ function* logRanges(text: string): Generator<LogRange> {
         first = undefined;
         problem = undefined;
         stack.length = 0;
+        overflow = 0;
       }
     }
 
@@ -113,9 +127,16 @@ function* logRanges(text: string): Generator<LogRange> {
         continue;
       }
       const closing = CLOSE.get(ch);
-      if (closing) stack.push(closing);
+      if (closing && stack.length >= MAX_DOCUMENT_DEPTH) {
+        overflow++;
+        problem ??= {
+          kind: 'unexpected_token', line: line.line, col: i - line.start,
+          message: '日志容器嵌套超过 ' + MAX_DOCUMENT_DEPTH + ' 层，已保留整条记录',
+        };
+      } else if (closing) stack.push(closing);
       else if (ch === '}' || ch === ']' || ch === ')') {
-        if (stack.at(-1) === ch) stack.pop();
+        if (overflow) overflow--;
+        else if (stack.at(-1) === ch) stack.pop();
         else {
           problem ??= { kind: 'unexpected_token', line: line.line, col: i - line.start, message: '日志容器括号不匹配' };
           if (stack[0] === ch) stack.length = 0;
@@ -123,7 +144,7 @@ function* logRanges(text: string): Generator<LogRange> {
       }
     }
     if (quote.length === 1) quote = '';
-    if (stack.length) {
+    if (stack.length || quote.length === 3) {
       first ??= line;
       previous = line;
       continue;
@@ -184,23 +205,44 @@ function convertLine(input: string, range: LogRange, ndjson: boolean, prefixLeng
   return { ...location, status: 'error', error: { ...error, line: errorLine, message } };
 }
 
+/** 数组起止和末尾 LF 共四个字符，最后一项没有逗号。 */
+export function batchArrayUnits(rows: readonly BatchRow[]): number {
+  let units = 3;
+  for (const row of rows) if (row.status === 'success') units += row.json.length + 2;
+  return units;
+}
+
+export const BATCH_OUTPUT_LIMIT = '整批结果过大，已停止生成。请拆分输入后重试。';
+
 /** Worker 与主线程分段模式共享相同处理流程，结果只保留原文位置与导出所需的文本。 */
-export function createBatchJob({ input, mode, candidates }: BatchRequest) {
-  const ndjson = mode === 'ndjson';
-  const ranges: Iterator<LogRange & { prefixLength?: number }> = candidates
-    ? candidates.values()
-    : ndjson ? lineRanges(input) : logRanges(input);
-  const result: BatchResult = { rows: [], stats: { success: 0, error: 0, skipped: 0, candidate: 0 } };
-  if (!candidates && exceedsLineLimit(input)) {
+export function createBatchJob({ input, mode, candidates, single }: BatchRequest) {
+  const ndjson = !!single || mode === 'ndjson';
+  const ranges: Iterator<LogRange & { prefixLength?: number }> = single
+    ? [{ line: 1, start: 0, end: input.length }].values()
+    : candidates ? candidates.values()
+      : ndjson ? lineRanges(input) : logRanges(input);
+  const emptyStats = () => ({ success: 0, error: 0, skipped: 0, candidate: 0 });
+  const result: BatchResult = { complete: false, rows: [], stats: emptyStats() };
+  let outputUnits = 3;
+  if ((!candidates || single) && exceedsLineLimit(input)) {
     result.error = '单批最多处理 100,000 行。请将输入拆分后再试。';
   }
 
   function step(maxRows = Infinity, stopAt = Infinity): boolean {
-    if (result.error) return true;
+    if (result.error || result.complete) return true;
     for (let count = 0; count < maxRows; count++) {
       const range = ranges.next();
-      if (range.done) return true;
+      if (range.done) { result.complete = true; return true; }
       const row = convertLine(input, range.value, ndjson, range.value.prefixLength);
+      if (row.status === 'success') {
+        outputUnits += row.json.length + 2;
+        if (outputUnits > MAX_OUTPUT_UNITS) {
+          result.error = BATCH_OUTPUT_LIMIT;
+          result.rows.length = 0;
+          result.stats = emptyStats();
+          return true;
+        }
+      }
       result.rows.push(row);
       result.stats[row.status]++;
       if (performance.now() >= stopAt) break;
@@ -213,7 +255,9 @@ export function createBatchJob({ input, mode, candidates }: BatchRequest) {
 
 /** 直接使用转换器生成的 JSON 文本，避免经过 JS Number 导致大整数精度丢失。 */
 export function batchOutputParts(result: BatchResult, format: 'json' | 'ndjson', allowPartial = false): string[] | null {
-  if (!result.stats.success || (!allowPartial && (result.stats.error || result.stats.candidate))) return null;
+  if (!result.complete || result.error || !result.stats.success) return null;
+  if (!allowPartial && (result.stats.error || result.stats.candidate)) return null;
+  if (batchArrayUnits(result.rows) > MAX_OUTPUT_UNITS) return null;
   const parts: string[] = format === 'json' ? ['[\n'] : [];
   let remaining = result.stats.success;
   for (const row of result.rows) {
