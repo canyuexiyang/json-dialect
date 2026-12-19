@@ -9,7 +9,7 @@ export type SuccessfulRow = Extract<BatchRow, { status: 'success' }>;
 const STALE = '批次或原文位置已变更，请重新检查记录。';
 
 function sameRange(a: BatchRow, b: BatchRow): boolean {
-  return a.line === b.line && a.endLine === b.endLine && a.start === b.start && a.end === b.end;
+  return a.fileNo === b.fileNo && a.line === b.line && a.endLine === b.endLine && a.start === b.start && a.end === b.end;
 }
 
 /** 更新时核对原始行身份、来源范围与输出额度，成功后整体替换，不在旧批次上逐条写入。 */
@@ -57,6 +57,7 @@ export function repairBatchRow(batch: BatchResult, row: BatchRow, validated: Suc
   if (!error) return { ok: false, message: '仅支持修订失败或已修订的记录。' };
   const { json, fixes, duplicates } = validated;
   const replacement: SuccessfulRow = {
+    ...(row.fileNo === undefined ? {} : { fileNo: row.fileNo }),
     line: row.line, start: row.start, end: row.end, endLine: row.endLine,
     status: 'success', json, fixes, duplicates, repairedFrom: error,
   };
@@ -66,6 +67,7 @@ export function repairBatchRow(batch: BatchResult, row: BatchRow, validated: Suc
 export function undoBatchRepair(batch: BatchResult, row: BatchRow): BatchChange {
   if (row.status !== 'success' || !row.repairedFrom) return { ok: false, message: '该条记录没有修订。' };
   const before: BatchRow = {
+    ...(row.fileNo === undefined ? {} : { fileNo: row.fileNo }),
     line: row.line, start: row.start, end: row.end, endLine: row.endLine,
     status: 'error', error: row.repairedFrom,
   };
@@ -87,13 +89,14 @@ export function* searchBatch(
   batch: BatchResult,
   filter: BatchFilter,
   query: string,
+  fileNo?: number,
 ): Generator<number, readonly BatchRow[]> {
-  if (!query && filter === 'all') return batch.rows;
+  if (!fileNo && !query && filter === 'all') return batch.rows;
   const needle = query.toLowerCase();
   const rows: BatchRow[] = [];
   for (let i = 0; i < batch.rows.length; i++) {
     const row = batch.rows[i];
-    if (matches(row, filter)) {
+    if ((!fileNo || fileNo === row.fileNo) && matches(row, filter)) {
       const output = row.status === 'success' ? row.json : row.status === 'error' ? row.error.message : '';
       if (!needle || output.toLowerCase().includes(needle) || input.slice(row.start, row.end).toLowerCase().includes(needle)) {
         rows.push(row);
@@ -132,7 +135,9 @@ export function batchArrayProblem(text: string): string | undefined {
 }
 
 /** 仅显式请求排错文件时携带原始行。JSON 转义 CR、LF 等控制字符，每条问题记录占一个物理行。 */
-export function* batchIssues(input: string, batch: BatchResult): Generator<number, IssueReport> {
+export function* batchIssues(
+  input: string, batch: BatchResult, filenames?: readonly string[],
+): Generator<number, IssueReport> {
   if (!batch.complete || batch.error) return { ok: false, message: '批次尚未完整处理。' };
   const output = new OutputBuilder();
   let count = 0;
@@ -143,7 +148,10 @@ export function* batchIssues(input: string, batch: BatchResult): Generator<numbe
         const detail = row.status === 'candidate'
           ? { prefixLength: row.prefixLength }
           : { error: row.error };
-        const metadata = JSON.stringify({ line: row.line, endLine: row.endLine ?? row.line, status: row.status, ...detail });
+        const metadata = JSON.stringify({
+          fileNo: row.fileNo, fileName: row.fileNo ? filenames?.[row.fileNo - 1] : undefined,
+          line: row.line, endLine: row.endLine ?? row.line, status: row.status, ...detail,
+        });
         output.push(metadata.slice(0, -1) + ',"source":"');
         // 控制字符转义后可能膨胀六倍。先分块核算，避免一次创建超大临时字符串。
         for (let start = row.start; start < row.end;) {

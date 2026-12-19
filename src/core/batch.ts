@@ -3,11 +3,14 @@ import { startsLogHeader } from './logPrefix.js';
 import { clipSnippet } from './fixLog.js';
 import { MAX_BATCH_LINES, MAX_DOCUMENT_DEPTH, MAX_OUTPUT_UNITS } from './limits.js';
 
-export type BatchMode = 'ndjson' | 'logs';
+export type BatchMode = 'ndjson' | 'logs' | 'documents';
+export const MAX_BATCH_FILES = 100;
 
 const CLOSE = new Map([['{', '}'], ['[', ']'], ['(', ')']]);
 
 interface LineRange {
+  /** 多文件批次内的文件编号，从 1 开始。行号相对该文件，偏移仍相对整批。 */
+  fileNo?: number;
   line: number;
   endLine?: number;
   start: number;
@@ -40,6 +43,8 @@ export interface BatchResult {
 export interface BatchRequest {
   input: string;
   mode: BatchMode;
+  /** 按选择顺序直接拼接的文本，每个文件独立的结束偏移（半开）。文件名无需传入 Worker。 */
+  fileEnds?: readonly number[];
   /** 仅重算用户确认过前缀的行。 */
   candidates?: BatchCandidate[];
   /** 手工修订一条记录。按一份严格 JSON 解读，支持分行排版。 */
@@ -61,12 +66,24 @@ function* lineRanges(text: string): Generator<LineRange> {
   }
 }
 
-function exceedsLineLimit(text: string): boolean {
+function physicalLines(text: string, limit = MAX_BATCH_LINES): number {
   const breaks = /\r\n?|\n/g;
-  for (let i = 0; i < MAX_BATCH_LINES; i++) {
-    if (!breaks.test(text)) return false;
+  let lines = text.length && !/[\r\n]$/.test(text) ? 1 : 0;
+  while (lines <= limit && breaks.test(text)) lines++;
+  return lines;
+}
+
+/** 每份文件分别计数，前一份的 CR 与后一份的 LF 绝不合并。超限时不处理前半批。 */
+export function batchInputProblem(input: string, ends: readonly number[] = [input.length]): string | undefined {
+  const invalid = '文件边界无效，请重新载入。';
+  if (!ends.length || ends.length > MAX_BATCH_FILES || ends.at(-1) !== input.length) return invalid;
+  let from = 0, remaining = MAX_BATCH_LINES;
+  for (const end of ends) {
+    if (!Number.isInteger(end) || end < from || end > input.length) return invalid;
+    remaining -= physicalLines(input.slice(from, end), remaining);
+    if (remaining < 0) return '单批最多处理 100,000 行。请将输入拆分后再试。';
+    from = end;
   }
-  return breaks.lastIndex < text.length;
 }
 
 interface LogRange extends LineRange {
@@ -164,14 +181,39 @@ function* logRanges(text: string): Generator<LogRange> {
   if (first && previous) yield unfinished(first, previous);
 }
 
-function convertLine(input: string, range: LogRange, ndjson: boolean, prefixLength = 0): BatchRow {
+/** 不能用换行简单拼接。每个文件从空的引号和括号栈开始，原始行号从 1 重新计算。 */
+function* documentRanges(input: string, mode: BatchMode, fileEnds?: readonly number[]): Generator<LogRange> {
+  const ends = fileEnds ?? [input.length];
+  let start = 0;
+  for (const [index, end] of ends.entries()) {
+    const text = input.slice(start, end);
+    const fileNo = fileEnds ? index + 1 : undefined;
+    if (mode === 'documents') {
+      yield { fileNo, start, end, line: 1, endLine: physicalLines(text) || 1 };
+    } else {
+      const ranges = mode === 'ndjson' ? lineRanges(text) : logRanges(text);
+      if (fileNo === undefined) yield* ranges;
+      else for (const row of ranges) yield { ...row, fileNo, start: start + row.start, end: start + row.end };
+    }
+    start = end;
+  }
+}
+
+function convertLine(input: string, range: LogRange, mode: BatchMode, prefixLength = 0): BatchRow {
   const { problem, line, start, end, endLine } = range;
-  const location = endLine && endLine !== line ? { line, start, end, endLine } : { line, start, end };
+  const location: LineRange = endLine && endLine !== line ? { line, start, end, endLine } : { line, start, end };
+  if (range.fileNo !== undefined) location.fileNo = range.fileNo;
   if (problem) return { ...location, status: 'error', error: problem };
   const text = input.slice(start, end);
-  if (!text.trim()) return { ...location, status: 'skipped' };
+  if (!text.trim()) {
+    if (mode === 'documents') return {
+      ...location, status: 'error',
+      error: { kind: 'empty_input', line: 1, col: 0, message: '文件中没有 JSON 值' },
+    };
+    return { ...location, status: 'skipped' };
+  }
   const result = convert(text, {
-    ...(ndjson ? { force: 'json', strictOnly: true, noPrefixHint: true } : {}),
+    ...(mode !== 'logs' ? { force: 'json', strictOnly: true, noPrefixHint: true } : {}),
     target: 'json',
     minify: true,
     collectValues: false,
@@ -218,17 +260,17 @@ export function batchArrayUnits(rows: readonly BatchRow[]): number {
 export const BATCH_OUTPUT_LIMIT = '整批结果过大，已停止生成。请拆分输入后重试。';
 
 /** Worker 与主线程分段模式共享相同处理流程，结果只保留原文位置与导出所需的文本。 */
-export function createBatchJob({ input, mode, candidates, single }: BatchRequest) {
-  const ndjson = !!single || mode === 'ndjson';
+export function createBatchJob({ input, mode, candidates, single, fileEnds }: BatchRequest) {
   const ranges: Iterator<LogRange & { prefixLength?: number }> = single
     ? [{ line: 1, start: 0, end: input.length }].values()
     : candidates ? candidates.values()
-      : ndjson ? lineRanges(input) : logRanges(input);
+      : documentRanges(input, mode, fileEnds);
   const emptyStats = () => ({ success: 0, error: 0, skipped: 0, candidate: 0 });
   const result: BatchResult = { complete: false, rows: [], stats: emptyStats() };
   let outputUnits = 3;
-  if ((!candidates || single) && exceedsLineLimit(input)) {
-    result.error = '单批最多处理 100,000 行。请将输入拆分后再试。';
+  if (!candidates || single) {
+    const problem = batchInputProblem(input, fileEnds);
+    if (problem) result.error = problem;
   }
 
   function step(maxRows = Infinity, stopAt = Infinity): boolean {
@@ -236,7 +278,7 @@ export function createBatchJob({ input, mode, candidates, single }: BatchRequest
     for (let count = 0; count < maxRows; count++) {
       const range = ranges.next();
       if (range.done) { result.complete = true; return true; }
-      const row = convertLine(input, range.value, ndjson, range.value.prefixLength);
+      const row = convertLine(input, range.value, single ? 'ndjson' : mode, range.value.prefixLength);
       if (row.status === 'success') {
         outputUnits += row.json.length + 2;
         if (outputUnits > MAX_OUTPUT_UNITS) {
