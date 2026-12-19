@@ -79,17 +79,18 @@ export function decorateSelect(
 
   // 标签文案优先取参数，其次取原生 aria-label，最后留空
   const tagText = tag ?? native.getAttribute('aria-label') ?? '';
+  const label = ariaLabel || native.getAttribute('aria-label') || tagText || '选项';
 
   const trigger = document.createElement('button');
   trigger.type = 'button';
   trigger.className = 'sel__trigger';
+  // 焦点始终留在触发器上。用只选组合框把当前值和待选项分别交给读屏软件。
+  trigger.setAttribute('role', 'combobox');
   trigger.setAttribute('aria-haspopup', 'listbox');
   trigger.setAttribute('aria-expanded', 'false');
-  if (ariaLabel ?? native.getAttribute('aria-label')) {
-    trigger.setAttribute('aria-label', ariaLabel ?? native.getAttribute('aria-label')!);
-  }
+  trigger.setAttribute('aria-label', label);
   trigger.innerHTML =
-    (tagText ? `<span class="sel__tag">${escapeHtml(tagText)}</span>` : '') +
+    (tagText ? `<span class="sel__tag" aria-hidden="true">${escapeHtml(tagText)}</span>` : '') +
     '<span class="sel__value"></span>' +
     CARET;
 
@@ -99,7 +100,15 @@ export function decorateSelect(
   trigger.setAttribute('aria-controls', menu.id);
   menu.className = 'sel__menu';
   menu.setAttribute('role', 'listbox');
+  menu.setAttribute('aria-label', label);
   menu.hidden = true;
+  // 首屏动画的 transform 会改变 fixed 的包含块，类型面板还会裁剪溢出的菜单。
+  // Chromium 114 起可直接进顶层，保留父子关系与键盘焦点。
+  const topLayer = typeof menu.showPopover === 'function';
+  if (topLayer) menu.popover = 'manual';
+  menu.addEventListener('mousedown', event => {
+    if ((event.target as HTMLElement).closest('.sel__opt')) event.preventDefault();
+  });
 
   // 真实 select 移入容器内并视觉隐藏（保留给测试与无障碍）
   native.classList.add('sel__native');
@@ -110,6 +119,8 @@ export function decorateSelect(
 
   /** 渲染菜单项（值变化后需重绘以更新选中态） */
   let active = 0;
+  let openedWidth = 0;
+  let openedHeight = 0;
 
   function renderOptions(): void {
     menu.innerHTML = '';
@@ -146,10 +157,14 @@ export function decorateSelect(
   }
 
   function open(): void {
+    if (!native.options.length) return;
     if (openInstance && openInstance !== handle) openInstance.close();
     renderOptions();
     active = Math.max(0, native.selectedIndex);
     menu.hidden = false;
+    openedWidth = window.innerWidth;
+    openedHeight = window.innerHeight;
+    if (topLayer && menu.isConnected) menu.showPopover();
     // v1.5 / D10：菜单用 fixed 定位锚到视口，脱离了 .typepanel 等祖先的
     // overflow:auto / max-height 裁剪。祖先若无 transform，fixed 不受其影响。
     // jsdom / 布局未就绪时 rect 全 0 —— 保持 CSS 默认定位，功能不受影响。
@@ -159,16 +174,19 @@ export function decorateSelect(
         menu.style.position = 'fixed';
         menu.style.top = `${Math.round(r.bottom + 4)}px`;
         menu.style.minWidth = `${Math.round(r.width)}px`;
-        // 向下放不下（类型面板靠近视口底部）就向上翻
+        // 优先向下，放不下时取较大一侧并限制实际高度。矮窗口仍可滚到末项。
         const vh = window.innerHeight || 0;
         const vw = window.innerWidth || 0;
-        const mh = menu.offsetHeight || 0;
+        const below = vh - r.bottom - 8;
+        const above = r.top - 8;
+        const up = menu.offsetHeight > below && above > below;
+        menu.style.maxHeight = `${Math.max(0, Math.min(280, Math.floor(up ? above : below)))}px`;
         // v1.6 / N14：320px 侧边栏里靠右的触发器会把菜单推出视口右边界
         const mw = menu.offsetWidth || Math.round(r.width);
         const maxLeft = Math.max(0, vw - mw - 4);
         menu.style.left = `${Math.min(Math.max(0, Math.round(r.left)), maxLeft)}px`;
-        if (vh > 0 && mh > 0 && r.bottom + 4 + mh > vh && r.top - 4 - mh >= 0) {
-          menu.style.top = `${Math.round(r.top - mh - 4)}px`;
+        if (up) {
+          menu.style.top = `${Math.round(r.top - menu.offsetHeight - 4)}px`;
         }
       }
     } catch {
@@ -182,22 +200,31 @@ export function decorateSelect(
     // fixed 定位不随滚动 —— 视口一滚就与触发器错位，干脆收起（捕获阶段，
     // 捕获任何祖先容器滚动，typepanel 内部滚动同样触发）
     document.addEventListener('scroll', onScrollClose, true);
+    window.addEventListener('resize', resize);
+  }
+
+  function resize(): void {
+    // 已按新视口测量时，忽略延迟到来的同尺寸 resize 事件。
+    if (window.innerWidth !== openedWidth || window.innerHeight !== openedHeight) close();
   }
 
   function close(): void {
     if (menu.hidden) return;
+    if (topLayer && menu.isConnected) menu.hidePopover();
     menu.hidden = true;
     // 清掉 open() 写的视口定位内联样式，回到 CSS 默认（absolute）
     menu.style.removeProperty('position');
     menu.style.removeProperty('left');
     menu.style.removeProperty('top');
     menu.style.removeProperty('min-width');
+    menu.style.removeProperty('max-height');
     wrap.classList.remove('sel--on');
     trigger.setAttribute('aria-expanded', 'false');
     trigger.removeAttribute('aria-activedescendant');
     if (openInstance === handle) openInstance = null;
     document.removeEventListener('pointerdown', onDocDown, true);
     document.removeEventListener('scroll', onScrollClose, true);
+    window.removeEventListener('resize', resize);
   }
 
   /** 点击别处 / 按 Esc / 滚动时收起 */
@@ -205,9 +232,11 @@ export function decorateSelect(
     if (!wrap.contains(e.target as Node)) close();
   }
 
-  function onScrollClose(): void {
-    close();
+  function onScrollClose(event: Event): void {
+    if (event.target instanceof Node && event.target.contains(wrap)) close();
   }
+
+  trigger.addEventListener('blur', close);
 
   trigger.addEventListener('click', (e) => {
     e.preventDefault();
@@ -219,10 +248,16 @@ export function decorateSelect(
     const options = Array.from(menu.children) as HTMLElement[];
     options.forEach((option, index) => option.classList.toggle('sel__opt--active', index === active));
     const option = options[active];
-    if (option) trigger.setAttribute('aria-activedescendant', option.id);
+    if (!option) return;
+    trigger.setAttribute('aria-activedescendant', option.id);
+    const top = option.offsetTop;
+    const bottom = top + option.offsetHeight;
+    if (top < menu.scrollTop) menu.scrollTop = top;
+    else if (bottom > menu.scrollTop + menu.clientHeight) menu.scrollTop = bottom - menu.clientHeight;
   }
 
   trigger.addEventListener('keydown', (e) => {
+    if (e.isComposing || !native.options.length) return;
     if (e.key === 'Escape' || e.key === 'Tab') {
       if (menu.hidden) return;
       close();
@@ -263,8 +298,8 @@ export function decorateSelect(
     trigger,
     native,
     destroy() {
-      document.removeEventListener('pointerdown', onDocDown, true);
-      document.removeEventListener('scroll', onScrollClose, true);
+      releaseSelect(native);
+      native.removeEventListener('change', syncLabel);
       native.classList.remove('sel__native');
       native.removeAttribute('aria-hidden');
       native.removeAttribute('tabindex');

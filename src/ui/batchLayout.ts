@@ -25,7 +25,7 @@ export function createBatchLayout(trigger?: HTMLElement) {
       '<div class="batch-controls batch-candidates" hidden>' +
         '<button type="button" class="btn btn--ghost" data-select-all>全选待确认</button>' +
         '<button type="button" class="btn" data-confirm>确认并剥离所选前缀</button></div>' +
-      '<div class="batch-records" tabindex="0" aria-label="批量处理明细">' +
+      '<div class="batch-records" role="region" tabindex="0" aria-label="批量处理明细">' +
         '<table><thead><tr><th scope="col">行号</th><th scope="col">状态</th><th scope="col">数据与原文</th></tr></thead><tbody></tbody></table>' +
         '<p data-empty hidden>没有匹配的记录</p></div>' +
       '<nav class="batch-controls batch-pager" aria-label="记录分页">' +

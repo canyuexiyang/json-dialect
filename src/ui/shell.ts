@@ -47,10 +47,10 @@ const TEMPLATE = `
 <div class="topbar">
   <div class="brand">
     <span class="brand__badge" aria-hidden="true">${ico('braces')}</span>
-    <span class="brand__text">
-      <span class="brand__mark">JSON Dialect</span>
+    <div class="brand__text">
+      <h1 class="brand__mark" id="appTitle">JSON Dialect</h1>
       <span class="brand__sub">JSON · PYTHON · JAVA · MAP</span>
-    </span>
+    </div>
   </div>
 
   <nav class="tabbar" role="tablist" aria-label="功能">
@@ -155,7 +155,7 @@ __WIDTH_HINT__
 <!-- ② 输入区（可编辑） -->
 <section class="pane pane--in" id="paneIn" role="tabpanel" aria-label="输入">
   <div class="pane__head">
-    <span class="pane__title">输入</span>
+    <span class="pane__title" id="inputTitle">输入</span>
     <span class="pane__kicker">EDIT</span>
     <span class="stats" id="statsIn">行 1 · 字符 0</span>
     <button id="btnOpenFile" class="btn btn--ghost btn--xs pane__open" type="button" title="打开本地文件（纯本地读取）" aria-label="打开本地文件">打开文件</button>
@@ -185,7 +185,7 @@ __WIDTH_HINT__
 <!-- ④ 输出区（只读） -->
 <section class="pane pane--out" id="paneOut" role="tabpanel" aria-label="输出">
   <div class="pane__head">
-    <span class="pane__title">输出</span>
+    <span class="pane__title" id="outputTitle">输出</span>
     <span class="pane__kicker">READ ONLY</span>
     <span class="stats" id="statsOut">行 1 · 字符 0</span>
     <span class="badge badge--stale" id="staleBadge" hidden>已过期</span>

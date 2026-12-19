@@ -80,7 +80,7 @@ const dshHighlight = HighlightStyle.define([
   { tag: [tags.bool, tags.null, tags.keyword], color: 'var(--j-code-keyword)' },
   { tag: tags.comment, color: 'var(--j-code-comment)', fontStyle: 'italic' },
   { tag: [tags.punctuation, tags.bracket, tags.separator], color: 'var(--j-code-punct)' },
-  { tag: tags.invalid, color: 'var(--dsw-alias-state-error-primary)' },
+  { tag: tags.invalid, color: 'var(--danger)' },
 ]);
 
 /**
@@ -376,7 +376,11 @@ export function createEditor(
     languageCompartment.of(langExt(lang)),
     editableCompartment.of([EditorView.editable.of(!readOnly), EditorState.readOnly.of(readOnly)]),
     EditorView.lineWrapping,
-    EditorView.contentAttributes.of({ tabindex: '0' }),
+    EditorView.contentAttributes.of({
+      tabindex: '0',
+      'aria-label': readOnly ? '输出编辑器' : '输入编辑器',
+      'aria-readonly': String(readOnly),
+    }),
     EditorView.updateListener.of((u) => {
       if (u.docChanged && opts.onChange) {
         opts.onChange(source(u.state));

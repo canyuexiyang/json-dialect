@@ -196,7 +196,7 @@
 }
 
 .cmp__status--error {
-  color: var(--dsw-alias-state-error-text);
+  color: var(--danger);
 }
 
 .cmp__warning {
@@ -332,7 +332,7 @@
 }
 
 .cmp__read-failure {
-  color: var(--dsw-alias-state-error-text);
+  color: var(--danger);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -340,6 +340,7 @@
 .cmp__scope,
 .cmp__changes-only,
 .cmp__search-mode {
+  min-height: 28px;
   font-size: 12px;
   line-height: 1.5;
   white-space: nowrap;
@@ -454,7 +455,7 @@
   }
   .cmp__structure .cmp__input { padding-inline: 5px; font-size: 12px; }
   .cmp__nav { grid-column: 1 / -1; }
-  .cmp__search-mode { margin: 0; gap: 3px; }
+  .cmp__search-mode { margin: 0; padding-inline-start: 4px; gap: 4px; }
   .cmp__value-head { gap: 3px; }
   .cmp__value-head .btn { font-size: 11.5px; padding-inline: 4px; }
 }

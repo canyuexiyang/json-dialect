@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import '../setup/cm6-jsdom.js';
+import '../setup/dialog-jsdom.js';
 import { ActionRegistry } from '../../src/ui/actions.js';
 import { AppController } from '../../src/ui/controller.js';
 import { mountShell } from '../../src/ui/shell.js';

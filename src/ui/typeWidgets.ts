@@ -191,6 +191,7 @@ export function createTypePanel(): TypePanelHandle {
       + (map.size ? '已覆盖 ' + map.size + '/' + count : count + ' 个值')
       + (count > PANEL_THRESHOLD ? ' · 分页' : '');
     heading.setAttribute('aria-expanded', String(expanded));
+    heading.title = count > PANEL_THRESHOLD ? '字段较多，已降级为分页显示，可搜索完整路径' : '展开或收起字段';
     host.classList.toggle('is-collapsed', !expanded);
     clear.disabled = !map.size;
     undo.hidden = !edits.canUndo;
@@ -259,7 +260,6 @@ export function createTypePanel(): TypePanelHandle {
       syncSelectVisual(select);
       const trigger = row.querySelector<HTMLButtonElement>('.sel__trigger')!;
       trigger.setAttribute('aria-invalid', String(failed));
-      trigger.setAttribute('aria-label', select.getAttribute('aria-label') + '，' + select.selectedOptions[0].textContent);
     }
     updateHeading();
   }

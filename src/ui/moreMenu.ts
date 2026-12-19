@@ -2,6 +2,13 @@
 const MOVE_IDS = ['btnFormat', 'btnCompact', 'btnMinify', 'btnSnippet', 'btnCompare',
   'btnExplorer', 'btnSteps', 'btnBatch', 'btnRedact', 'btnIndependent', 'btnSaveInput'] as const;
 
+const menuOpeners = new WeakMap<HTMLElement, HTMLButtonElement>();
+
+/** 两个按钮共用同一菜单。子窗口关闭时应回到用户实际按下的那个。 */
+export function activeMenuTrigger(root?: HTMLElement): HTMLButtonElement | undefined {
+  return root ? menuOpeners.get(root) : undefined;
+}
+
 export function setupMoreMenu(): void {
   const app = document.getElementById('app');
   if (!app) return;
@@ -49,14 +56,19 @@ export function setupMoreMenu(): void {
 
   // ARIA 在运行时设置：shell 模板里不出现 "popup" 字样，避免 v1.3 的
   // 「popup 链路已删除」源码门禁把 aria-haspopup 误判成重新引入 popup。
-  trigger.setAttribute('aria-haspopup', 'menu');
-  chip?.setAttribute('aria-haspopup', 'menu');
+  for (const control of [trigger, chip]) {
+    control?.setAttribute('aria-haspopup', 'menu');
+    control?.setAttribute('aria-controls', menu.id);
+  }
+  menu.setAttribute('aria-label', label.textContent);
 
   let open = false;
   let opener: HTMLButtonElement = trigger;
 
   const setOpen = (next: boolean, focusFirst = false): void => {
     open = next;
+    if (next) menuOpeners.set(app, opener);
+    else menuOpeners.delete(app);
     menu.hidden = !next;
     trigger.classList.toggle('is-open', next);
     trigger.setAttribute('aria-expanded', String(next));
@@ -88,8 +100,17 @@ export function setupMoreMenu(): void {
       (pos + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
     options[index]?.focus();
   });
-  trigger.addEventListener('click', toggle);
-  chip?.addEventListener('click', toggle);
+  for (const control of [trigger, chip]) {
+    control?.addEventListener('click', toggle);
+    control?.addEventListener('keydown', event => {
+      if (event.isComposing || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return;
+      event.preventDefault();
+      opener = control;
+      setOpen(true);
+      const options = items.filter(item => menu.contains(item) && !item.hidden && !item.disabled);
+      (event.key === 'ArrowUp' ? options.at(-1) : options[0])?.focus();
+    });
+  }
 
   // 选中任一项后收起；按钮自身的 click 监听由控制器持有，先执行，再关。
   menu.addEventListener('click', (event) => {

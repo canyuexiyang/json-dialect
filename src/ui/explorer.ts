@@ -138,6 +138,7 @@ export function showStructureExplorer(
   crumbs.setAttribute('aria-label', '路径面包屑');
   const fields = element('dl', 'structure-explorer__fields');
   const value = element('pre', 'structure-explorer__value');
+  value.setAttribute('role', 'region');
   value.setAttribute('aria-label', '原文预览');
   value.tabIndex = 0;
   const buttons = element('div', 'structure-explorer__toolbar structure-explorer__actions');

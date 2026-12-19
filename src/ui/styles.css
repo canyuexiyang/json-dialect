@@ -197,10 +197,10 @@
 
   /* 代码着色：DSH 语义色；浅色下取深一档保证可读 */
   --j-code-key: #0f1115;
-  --j-code-string: #1b7f3b;
-  --j-code-number: #a85a00;
+  --j-code-string: #176d35;
+  --j-code-number: #975000;
   --j-code-keyword: #2f5fd0;
-  --j-code-comment: #81858c;
+  --j-code-comment: var(--text-faint);
   --j-code-punct: #61666b;
   --j-code-plain: #0f1115;
 
@@ -212,9 +212,10 @@
   --border: var(--dsw-alias-border-l2);
   --border-strong: var(--dsw-alias-border-l3);
   --text: var(--dsw-alias-label-primary);
-  --text-dim: var(--dsw-alias-label-secondary);
-  --text-faint: #81858c;
-  --signal: var(--dsw-alias-link);
+  /* 小字号也要在工具栏、当前行和悬停背景上维持至少 4.5:1。 */
+  --text-dim: var(--dsw-static-neutral-bluish-750);
+  --text-faint: var(--dsw-alias-label-secondary);
+  --signal: #2f5fd0;
   --signal-soft: rgba(59, 110, 220, 0.1);
   --signal-ink: #ffffff;
   --warn: var(--dsw-alias-state-warn-label);
@@ -318,11 +319,11 @@ body.theme-dark {
   --j-code-string: #4ed17e;
   --j-code-number: #f7ad31;
   --j-code-keyword: #7aaaff;
-  --j-code-comment: #81858c;
+  --j-code-comment: var(--text-faint);
   --j-code-punct: #adb2b8;
   --j-code-plain: #f9fafb;
 
-  --text-faint: #8b939c;
+  --text-faint: var(--dsw-alias-label-tertiary);
 
   /* 兼容别名必须在 body.theme-dark 重新声明：custom property 在 :root 已经
      完成 var() 替换，body 上只改 --dsw-* 不会让继承下来的别名重新求值。 */
@@ -339,7 +340,7 @@ body.theme-dark {
   --signal-ink: #0f1115;
   --warn: var(--dsw-alias-state-warn-label);
   --warn-soft: #27241f;
-  --danger: var(--dsw-alias-state-error-text);
+  --danger: #ff8080;
   --danger-soft: #331714;
   --ok: var(--dsw-alias-state-success-text);
   --lift: var(--dsw-shadow-lv1);
@@ -487,6 +488,7 @@ body {
 }
 
 .brand__mark {
+  margin: 0;
   font-size: 13px;
   font-weight: 600;
   line-height: 15px;
@@ -883,11 +885,11 @@ body {
 
 .sel__menu {
   position: absolute;
-  top: calc(100% + 5px);
-  left: 0;
+  inset: calc(100% + 5px) auto auto 0;
   z-index: 90;
   min-width: 100%;
   max-height: 280px;
+  overscroll-behavior: contain;
   margin: 0;
   padding: 4px;
   overflow-y: auto;
@@ -915,6 +917,11 @@ body {
 .sel__opt:hover,
 .sel__opt--active {
   background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.sel__trigger:focus-visible ~ .sel__menu .sel__opt--active {
+  outline: 2px solid var(--dsw-focus-ring-color);
+  outline-offset: -2px;
 }
 
 .sel__opt[aria-selected='true'] {
@@ -1612,7 +1619,7 @@ body.theme-dark .seg__btn--on {
 }
 
 .statusmsg--error {
-  color: var(--dsw-alias-state-error-text);
+  color: var(--danger);
   font-weight: 500;
 }
 
@@ -1839,7 +1846,7 @@ body.theme-dark .seg__btn--on {
 }
 
 .cm-errorGutter {
-  color: var(--dsw-alias-state-error-primary);
+  color: var(--danger);
   font-size: 9px;
   line-height: 1;
   padding-left: 2px;
@@ -1966,7 +1973,7 @@ body.theme-dark .editor .cm-foldGutter {
 }
 
 .editor .cm-nonmatchingBracket {
-  color: var(--dsw-alias-state-error-primary);
+  color: var(--danger);
 }
 
 body.theme-dark .editor .cm-activeLine {
@@ -2868,6 +2875,7 @@ body.theme-dark .cmp__dialog {
   *,
   *::before,
   *::after {
+    animation-delay: 0ms !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
@@ -2889,15 +2897,26 @@ body.theme-dark .cmp__dialog {
 }
 
 /* 命令与快捷键帮助浮层 */
-.cmdhelp {
+.cmdhelp[open], .errdetail[open] {
   position: fixed;
   inset: 0;
-  z-index: 90;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: none;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
-  padding: 20px;
-  background: color-mix(in srgb, var(--bg-recess) 72%, transparent);
+  padding: clamp(8px, 3vw, 20px);
+  background: transparent;
+  color: var(--text);
 }
+.cmdhelp::backdrop, .errdetail::backdrop {
+  background: var(--dsw-alias-bg-mask-1);
+}
+.cmdhelp__empty { padding: 12px 14px; color: var(--text-dim); }
 .cmdhelp__card {
   width: min(560px, 100%);
   max-height: min(640px, 88vh);
@@ -2966,15 +2985,6 @@ body.theme-dark .cmp__dialog {
 }
 
 /* 完整错误详情浮层 */
-.errdetail {
-  position: fixed;
-  inset: 0;
-  z-index: 91;
-  display: grid;
-  place-items: center;
-  padding: 20px;
-  background: color-mix(in srgb, var(--bg-recess) 72%, transparent);
-}
 .errdetail__card {
   width: min(680px, 100%);
   max-height: 80vh;
@@ -3072,7 +3082,12 @@ body.theme-dark .cmp__dialog {
   border: var(--rule) solid var(--dsw-alias-border-l2);
 }
 
-.more-menu { max-height: calc(100vh - 118px); overflow: auto; }
+.more-menu {
+  max-height: calc(100vh - 118px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-top: 24px;
+}
 .toolbar__actions { max-width: 100%; }
 .status__led[data-phase="processing"],
 .status__led[data-phase="pending"] { background: var(--warn); }
@@ -3138,7 +3153,15 @@ body.theme-dark .cmp__dialog {
   .app--large .status__meta { display: none; }
 }
 @media (max-width: 580px) {
-  .brand__text, .pathnav__label { display: none; }
+  /* 保留页标题的无障碍语义，窄栏只显示品牌图标。 */
+  .brand__text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .pathnav__label { display: none; }
   .app .pathnav { padding-inline: 6px; gap: 2px; }
   .app .pathbar__nav { padding-inline: 5px; }
   .app .toolbar__actions .btn { padding-inline: 6px; }

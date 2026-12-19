@@ -49,15 +49,15 @@ import { loadPrefs, savePrefs, writeSession, discardSession, waitForReceiver, ty
 import { closeSidePanel } from './sidePanel.js';
 import { createTypePanel, isOverrideType, type OverrideType } from './typeWidgets.js';
 import { decorateSelect, bindHiddenClose, closeOpenSelect, type SelectHandle } from './select.js';
-import { setupMoreMenu } from './moreMenu.js';
+import { activeMenuTrigger, setupMoreMenu } from './moreMenu.js';
 import { ActionRegistry, regionOf, type ActionRegion } from './actions.js';
 import { openBatch } from './batch.js';
 import { showRedaction, type RedactionSource } from './redaction.js';
 import { quickExamples, openExamples } from './examples.js';
 import { Snippets } from './snippets.js';
-import { bindDialogKeys } from './dialogs.js';
+import { containDialogFocus, createDialog, type ToolDialog } from './dialogs.js';
 import { bindFixbar, renderFixbar, showReview } from './review.js';
-import { openCommandHelp, type CommandHelpHandle } from './commandHelp.js';
+import { openCommandHelp } from './commandHelp.js';
 
 export interface DomRefs {
   fmtLabel: HTMLElement;
@@ -326,9 +326,9 @@ export class AppController {
   /** v1.9 / X-4：统一动作注册表 */
   private actions = new ActionRegistry();
   /** v1.9 / X-4：命令帮助浮层句柄 */
-  private helpEl: CommandHelpHandle | null = null;
+  private helpEl: ToolDialog | null = null;
   /** v1.9 / X-5：完整错误详情浮层 */
-  private errorEl: HTMLElement | null = null;
+  private errorEl: ToolDialog | null = null;
   /** v1.9 / X-5：最近一次完整错误文案 */
   private lastErrorText = '';
   /** v1.9 / X-8：宽屏左右分栏（仅独立页） */
@@ -536,8 +536,7 @@ export class AppController {
     register('clear', '清空输入', '', () => this.setInput(''), hasInput, 'input');
     register('openFile', '打开本地文件', '', () => this.dom.fileInput?.click(), undefined, 'input');
     register('saveInput', '下载输入原文（选择工作区）', '', () => {
-      const more = this.dom.root?.querySelector<HTMLButtonElement>('#moreActions');
-      openInputFiles(() => this.snapshotState(), more?.getAttribute('aria-expanded') === 'true' ? more : undefined);
+      openInputFiles(() => this.snapshotState(), activeMenuTrigger(this.dom.root));
     }, undefined, 'input');
     register('snippet', '存为会话片段', '', () => this.snippets.save(this.input, this.tab), hasInput, 'input');
     register('examples', '打开示例库', '', () => openExamples(this.tab, example => {
@@ -553,7 +552,7 @@ export class AppController {
     register('redact', '脱敏预览与分享 JSON', '', () => this.openRedaction(), () => this.tab !== 'escape');
     register('batch', '批量处理 NDJSON 与日志', '', () => this.openInputBatch());
     register('steps', '多步转义与连续编解码', '', () => this.openSteps(), () => this.tab === 'escape');
-    register('independent', '双文本与结构对比', '', () => this.openIndependentCompare(document.getElementById('moreActions')));
+    register('independent', '双文本与结构对比', '', () => this.openIndependentCompare(activeMenuTrigger(this.dom.root)));
     register('compare', '对比输入和输出', '', () => this.openCompare(), hasOutput);
     register('minify', '最小化 JSON 输出', '', () => this.toggleMinify(), () => this.canMinify());
     register('typeBatch', '批量调整字段类型', '', () => this.panel.openBatch(),
@@ -594,7 +593,6 @@ export class AppController {
 
   private openSteps(): void {
     const version = this.inputVersion;
-    const more = this.dom.root?.querySelector<HTMLButtonElement>('#moreActions');
     const current = () => this.tab === 'escape' && this.inputVersion === version;
     openEscapeFlow({
       text: this.input, current,
@@ -603,7 +601,7 @@ export class AppController {
         options: { stripQuotes: this.stripQuotes, wrapQuotes: this.wrapQuotes, strictJson: this.strictJson },
       },
       sendToFormat: text => { if (current()) this.transferResult('format', text); },
-    }, more?.getAttribute('aria-expanded') === 'true' ? more : undefined);
+    }, activeMenuTrigger(this.dom.root));
   }
 
   private transferResult(tab: TabId, result = this.output): void {
@@ -637,10 +635,12 @@ export class AppController {
   }
 
   private openCommands(): void {
-    if (this.helpEl) { this.helpEl.close(); return; }
+    if (this.helpEl?.el.open) { this.helpEl.close(); return; }
     this.escArmedAt = 0;
-    this.helpEl = openCommandHelp(this.actions, document.activeElement);
-    this.helpEl.el.addEventListener('close', () => { this.helpEl = null; }, { once: true });
+    const dialog = this.helpEl = openCommandHelp(this.actions, document.activeElement);
+    dialog.el.addEventListener('close', () => {
+      if (this.helpEl === dialog) this.helpEl = null;
+    }, { once: true });
   }
 
   get actionRegion(): ActionRegion {
@@ -1135,8 +1135,7 @@ export class AppController {
     const version = this.inputVersion;
     const tab = this.tab;
     const current = () => version === this.inputVersion && tab === this.tab;
-    const more = this.dom.root?.querySelector<HTMLButtonElement>('#moreActions');
-    const trigger = more?.getAttribute('aria-expanded') === 'true' ? more : undefined;
+    const trigger = activeMenuTrigger(this.dom.root);
     openBatch(this.input, {
       trigger, current,
       reveal: (from, to) => {
@@ -1187,16 +1186,14 @@ export class AppController {
       current: () => current() && this.pathDocumentFor('out') === output,
       notice: state.keyConflict ? '转换后存在键名冲突，请在分享前核对。' : undefined,
     });
-    const more = this.dom.root?.querySelector<HTMLButtonElement>('#moreActions');
-    const trigger = more?.getAttribute('aria-expanded') === 'true' ? more : undefined;
+    const trigger = activeMenuTrigger(this.dom.root);
     showRedaction(sources, this.activePane === 'out' && output ? 1 : 0, trigger);
   }
 
   private openStructureExplorer(): void {
     if (this.tab === 'escape' || this.structureExplorer?.el.open) return;
-    const moreActions = this.dom.root?.querySelector<HTMLButtonElement>('#moreActions');
-    const fromMenu = moreActions?.getAttribute('aria-expanded') === 'true';
-    if (fromMenu) moreActions.click();
+    const trigger = activeMenuTrigger(this.dom.root);
+    trigger?.click();
     if (this.activePane === 'in' && this.timer !== undefined) this.requestAutoRun();
     if (this.cancelJob) {
       this.feedback('正在处理，完成后可查询结构');
@@ -1256,7 +1253,7 @@ export class AppController {
       this.setStatus(this.pathUnavailableReason(this.activePane) ?? '请先处理包含结构的文档', 'error');
       return;
     }
-    const explorer = showStructureExplorer(sources, preferred, fromMenu ? moreActions : undefined);
+    const explorer = showStructureExplorer(sources, preferred, trigger);
     this.structureExplorer = explorer;
     explorer.el.addEventListener('close', () => {
       if (this.structureExplorer === explorer) this.structureExplorer = null;
@@ -1306,14 +1303,10 @@ export class AppController {
   /** v1.9 / X-5：打开完整错误详情浮层（窄栏不再只能悬停 title） */
   private openErrorDetail(): void {
     if (!this.lastErrorText) return;
-    if (this.errorEl) { this.errorEl.remove(); this.errorEl = null; return; }
-    const opener = document.activeElement as HTMLElement | null;
-    const el = document.createElement('div');
+    if (this.errorEl) { this.errorEl.dismiss(); return; }
+    const dialog = this.errorEl = createDialog('errdetail', '完整错误');
+    const { el } = dialog;
     el.id = 'errorDetail';
-    el.className = 'errdetail';
-    el.setAttribute('role', 'dialog');
-    el.setAttribute('aria-modal', 'true');
-    el.setAttribute('aria-label', '完整错误');
     const card = document.createElement('div');
     card.className = 'errdetail__card';
     const head = document.createElement('div');
@@ -1327,13 +1320,17 @@ export class AppController {
     head.append(strong, close);
     const pre = document.createElement('pre');
     pre.className = 'errdetail__text';
+    pre.tabIndex = 0;
     pre.textContent = this.lastErrorText;
     card.append(head, pre);
     el.appendChild(card);
-    const dismiss = (): void => { el.remove(); this.errorEl = null; opener?.focus(); };
+    const dismiss = dialog.dismiss = () => {
+      if (this.errorEl === dialog) this.errorEl = null;
+      dialog.close();
+    };
     close.addEventListener('click', dismiss);
     el.addEventListener('click', (e) => { if (e.target === el) dismiss(); });
-    bindDialogKeys(el, dismiss);
+    containDialogFocus(el);
     if (this.state?.error || this.escapeRange) {
       const jump = document.createElement('button');
       jump.className = 'btn btn--ghost btn--xs';
@@ -1341,9 +1338,7 @@ export class AppController {
       jump.onclick = () => { dismiss(); this.actions.run('error'); };
       head.insertBefore(jump, close);
     }
-    document.body.appendChild(el);
-    this.errorEl = el;
-    close.focus();
+    dialog.show(close);
   }
 
   // ── v1.4 路径定位（FR-P1～P10） ────────────────────────────────────
@@ -1666,9 +1661,8 @@ export class AppController {
       : FORMAT_LABEL[this.lastGoodLang];
     const compareButton = this.dom.btnCompare;
     const active = document.activeElement;
-    const trigger = compareButton?.closest('#moreMenu')
-      ? document.getElementById('moreActions')
-      : active instanceof HTMLElement && active !== document.body ? active : compareButton;
+    const trigger = activeMenuTrigger(this.dom.root) ??
+      (active instanceof HTMLElement && active !== document.body ? active : compareButton);
     this.escArmedAt = 0;
     this.compareEl = openQuickCompare(
       { text: input, label: '输入', language: inputLang },
@@ -1875,8 +1869,10 @@ export class AppController {
     if (this.dom.pathNav) this.dom.pathNav.hidden = isEscape;
     // v1.5 / D11：tabpanel 的 labelledby 动态指向当前选中的 tab
     const activeTabId = this.tab === 'format' ? 'tabFormat' : this.tab === 'escape' ? 'tabEscape' : 'tabConvert';
-    this.dom.paneIn?.setAttribute('aria-labelledby', activeTabId);
-    this.dom.paneOut?.setAttribute('aria-labelledby', activeTabId);
+    for (const pane of [this.dom.paneIn, this.dom.paneOut]) {
+      const title = pane?.querySelector('.pane__title')?.id;
+      pane?.setAttribute('aria-labelledby', title ? activeTabId + ' ' + title : activeTabId);
+    }
     // v1.5 / D1：格式化 tab 下 Map 来源的回退标签（run 里更新文案与显隐）
     this.syncSameTargetLabel();
     // v1.8：状态行模式说明 / 格式化输出提示
@@ -2585,8 +2581,7 @@ export class AppController {
 
   private setStatus(msg: string, kind: 'ready' | 'error' | 'pending' | 'processing' | 'idle' = 'ready'): void {
     if (this.errorEl && (kind !== 'error' || msg !== this.lastErrorText)) {
-      this.errorEl.remove();
-      this.errorEl = null;
+      this.errorEl.dismiss();
     }
     this.dom.statusMsg.textContent = msg;
     this.dom.statusMsg.dataset.phase = kind;

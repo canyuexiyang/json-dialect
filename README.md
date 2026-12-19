@@ -53,6 +53,8 @@ npm run build           # 构建 → dist/
 
 脚本需要 `puppeteer-core` 22.x 和 Chrome 或 Chromium。可用 `npm install --no-save --package-lock=false puppeteer-core@22` 安装，也可设置 `JSON_DIALECT_PUPPETEER_MODULE` 指向已有模块入口。脚本会查找常用安装路径，找不到时请设置 `JSON_DIALECT_CHROME`。已有本地服务器和截图目录可通过 `JSON_DIALECT_UI_URL`、`JSON_DIALECT_UI_SHOTS` 指定。浏览器页面测试模拟扩展 API，默认使用内存剪贴板。设置 `JSON_DIALECT_TEST_CLIPBOARD=system` 会覆盖测试浏览器剪贴板内容。真实扩展权限与侧栏交接另行验证。
 
+**`npm run verify:a11y`** 使用同一个本地 Chromium 测试环境，覆盖浅色和深色、侧栏和独立页。可在仓库外安装测试依赖，或在仓库中使用 `npm install --no-save --package-lock=false puppeteer-core@22 axe-core@4.10.3`。外部安装时将 `JSON_DIALECT_AXE_SCRIPT` 指向 `axe-core/axe.min.js`。自动检查失败时命令返回非零状态。需要人工核查的项目保留在 `.tmp/verify-a11y.json`，仍需在真实扩展中使用读屏软件检查操作体验。
+
 > `build` 于 v1.3 纳入 `verify:all`。此前产物审查可以被绕过 ——
 > `check:privacy` 检查的是**上一次构建留下的陈旧 `dist/`**。
 

@@ -1073,3 +1073,91 @@ export async function verifyEscapeFlow(ctx) {
     await screenshot(page, 'steps-error-375');
   }, { panel: true, height: 674 });
 }
+
+/** 读取浏览器实际暴露的名称、值与只读标记。DOM 属性正确时无障碍树仍可能错误。 */
+async function accessibleNames(page) {
+  const client = await page.createCDPSession();
+  try {
+    const { nodes } = await client.send('Accessibility.getFullAXTree');
+    return nodes.filter(n => !n.ignored).map(n => ({
+      role: n.role?.value, name: n.name?.value, value: n.value?.value,
+      readOnly: n.properties?.find(p => p.name === 'readonly')?.value?.value,
+    }));
+  } finally { await client.detach(); }
+}
+
+export async function verifyKeyboard(ctx) {
+  const { check } = ctx;
+  for (const width of [320, 1100]) {
+    const panel = width === 320;
+    await workflow(ctx, '键盘和焦点 ' + width, width, async page => {
+      const key = name => page.keyboard.press(name);
+      const focus = selector => page.evaluate(s => document.activeElement.matches(s), selector);
+      const accessibility = await accessibleNames(page);
+      const has = (role, name) => accessibility.find(node => node.role === role && node.name === name);
+      check(width + ' · 读屏可区分输入/输出、编辑与只读、标题和面板',
+        has('heading', 'JSON Dialect') && has('tabpanel', '格式化 输入') && has('tabpanel', '格式化 输出') &&
+        has('textbox', '输入编辑器')?.readOnly === false && has('textbox', '输出编辑器')?.readOnly === true,
+        accessibility.filter(n => ['heading', 'textbox', 'tabpanel'].includes(n.role)));
+      await page.focus('.sel__trigger');
+      await key('End');
+      await key('Enter');
+      const chosen = (await accessibleNames(page)).find(n => n.role === 'combobox' && n.name === '来源格式');
+      check(width + ' · 组合框的名称与实际选择值分开读出', chosen?.value === 'Map.toString()', chosen);
+      await page.click('#resetAuto');
+      await pasteIntoEmpty(page, '{"name":"local","ok":true}');
+      const opener = panel ? '#modeChip' : '#moreActions';
+      await page.focus(opener);
+      await key('ArrowUp');
+      const last = await focus('#btnSaveInput');
+      await key('Enter');
+      await page.waitForSelector('dialog[open]');
+      await key('Escape');
+      check(width + ' · 从菜单末项打开子窗口后，Esc 恢复原入口', last && await focus(opener));
+      await page.focus('#editorIn .cm-content');
+      await page.keyboard.down('Alt');
+      try { await key('k'); } finally { await page.keyboard.up('Alt'); }
+      const modal = await accessibleNames(page);
+      await key('Tab');
+      const tabbed = await focus('.cmdhelp__close');
+      await key('Tab');
+      const searched = await focus('.cmdhelp__search');
+      await key('ArrowDown');
+      const selected = await page.$eval('.cmdhelp__search', el => {
+        const current = document.getElementById(el.getAttribute('aria-activedescendant'));
+        return current?.matches('[aria-selected=true][role=option]:not(:disabled)') &&
+          el.parentElement.querySelectorAll('[aria-selected=true]').length === 1;
+      });
+      check(width + ' · 命令窗口隔离后台焦点，Tab 循环，方向键只选择一个可用项',
+        !modal.some(n => n.name === '输入编辑器') && tabbed && searched && selected);
+      await page.keyboard.type('no-such-command');
+      const empty = await page.$eval('.cmdhelp__search', el => el.getAttribute('aria-expanded') === 'false' &&
+        !el.hasAttribute('aria-activedescendant'));
+      await key('Enter');
+      await key('Escape');
+      check(width + ' · 空搜索回车不执行，Esc 返回编辑器', empty && await focus('#editorIn .cm-content'));
+      await page.click('#btnCommands');
+      await page.keyboard.type('Alt+3');
+      await key('Enter');
+      check(width + ' · 再次打开命令并执行仅有的匹配项', await focus('#tabConvert[aria-selected=true]'));
+      await page.click('#tabEscape');
+      await page.setViewport({ width, height: 366 });
+      const styles = '.sel:has(#escapeStyleSelect) .sel__trigger';
+      await page.focus(styles);
+      await key('End');
+      await page.waitForFunction(() => !document.getAnimations().some(a => a.animationName === 'pop-in'));
+      const menu = await page.$eval(styles, button => {
+        const list = document.getElementById(button.getAttribute('aria-controls'));
+        const active = document.getElementById(button.getAttribute('aria-activedescendant'));
+        const box = list.getBoundingClientRect();
+        const item = active?.getBoundingClientRect();
+        return { visible: !list.hidden && box.top >= 0 && box.bottom <= innerHeight && item &&
+          item.top >= box.top && item.bottom <= box.bottom, active: active?.textContent,
+          height: list.clientHeight, scrolled: list.scrollTop, bounds: [box.y, box.bottom, item?.y, item?.bottom],
+          style: list.getAttribute('style'), trigger: button.getBoundingClientRect().toJSON() };
+      });
+      await key('Escape');
+      check(width + ' · 矮窗口最后一个编码选项仍可见，取消后留在组合框', menu.visible && await focus(styles), menu);
+    }, { panel, dark: panel, height: 710 });
+  }
+}

@@ -22,7 +22,7 @@ import process from 'node:process';
 import { withBrowser, preparePage, selectAll } from './ui-harness.mjs';
 import {
   verifyProcessing, verifyLimits, verifyReview, verifyClipboard, verifyExtraction, verifyTable, verifyRedaction, verifyBatchReview,
-  verifyComparison, verifyRefresh, verifyStringExplorer, verifyTypeBatch, verifyEscapes, verifyEscapeFlow,
+  verifyComparison, verifyRefresh, verifyStringExplorer, verifyTypeBatch, verifyEscapes, verifyEscapeFlow, verifyKeyboard,
 } from './ui-workflows.mjs';
 
 const OUT = process.env.JSON_DIALECT_UI_SHOTS ?? '.tmp/verify-ui';
@@ -897,7 +897,7 @@ async function verifyDark(browser, BASE) {
     d.inset === d.cmBg && d.cmBg !== 'rgba(0, 0, 0, 0)', d);
   check('N13/dark toolbar 阴影不再硬编码浅色值',
     !d.toolbarShadow.includes('26, 28, 33'), d);
-  check('N13/dark 小字令牌对比度已提升', d.faint === '#8b939c', d);
+  check('N13/dark 小字令牌对比度已提升', d.faint === '#adb2b8', d);
 
   // ── v1.7 / FR-T：深色下折叠槽令牌（AC-156） ──
   const darkFold = await dark.evaluate(() => {
@@ -1052,6 +1052,7 @@ await withBrowser(async (browser, base) => {
   await verifyTypeBatch({ browser, base, check });
   await verifyEscapes({ browser, base, check });
   await verifyEscapeFlow({ browser, base, check });
+  await verifyKeyboard({ browser, base, check });
 });
 
 const okCount = report.filter((r) => r.ok).length;
