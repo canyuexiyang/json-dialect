@@ -121,9 +121,10 @@ describe('v1.6 / N17：下拉资源可显式释放', () => {
 });
 
 describe('v1.6 / E4 + N13 + N14：源码级契约', () => {
-  it('E4：编辑器装了 search() 与 searchKeymap（白名单扩展的有意反转）', () => {
+  it('E4：中文 CM6 查找面板与 searchKeymap 共存，保留 macOS Control-f', () => {
     const src = code('src/ui/editor.ts');
-    expect(src).toContain('search({ top: true })');
+    expect(src).toContain('findExtension,');
+    expect(src).toContain("key: 'Mod-f', run: openFind");
     expect(src).toContain('...searchKeymap');
     // macOS 的 Cmd+F 被浏览器查找占用，必须补 Control-f 网页可达键位
     expect(src).toContain("key: 'Control-f'");

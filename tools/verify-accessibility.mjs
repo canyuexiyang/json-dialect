@@ -94,6 +94,10 @@ async function exercise(browser, base, { width, height, dark = false }) {
   await page.waitForSelector('input.cm-textfield');
   await page.keyboard.type('name');
   await audit('search', '.cm-search');
+  await page.click('.jd-find button[name=options]');
+  await page.click('.jd-find button[name=edit]');
+  await page.click('.jd-find button[name=next]');
+  await audit('replace', '.jd-find__edit');
   await esc();
   await page.click('.typepanel__batch');
   await audit('types', '.type-batch[open]');

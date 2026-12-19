@@ -1161,3 +1161,85 @@ export async function verifyKeyboard(ctx) {
     }, { panel, dark: panel, height: 710 });
   }
 }
+
+export async function verifyFindPanel(ctx) {
+  const { check } = ctx;
+  for (const width of [320, 1100]) {
+    const panel = width === 320;
+    await workflow(ctx, '编辑器查找 ' + width, width, async (page, workers) => {
+      const source = '{\r\n  "name":"item-12",\r  "memo":"row\\nitem-34",\n  "id":9007199254740993\r\n}';
+      await pasteIntoEmpty(page, source);
+      await page.waitForSelector('#btnCopy:enabled');
+      const key = name => page.keyboard.press(name);
+      const ctrl = async name => {
+        await page.keyboard.down('Control');
+        try { await key(name); } finally { await page.keyboard.up('Control'); }
+      };
+      const count = value => page.waitForFunction(text =>
+        document.querySelector('#editorIn .jd-find__count')?.textContent === text, {}, value);
+      const click = name => page.click('#editorIn .jd-find button[name="' + name + '"]');
+      await page.focus('#editorIn .cm-content');
+      await ctrl('f');
+      await page.keyboard.type('\\n');
+      await count('1 处');
+      await key('Enter');
+      await count('1/1');
+      const initial = await page.$eval('.jd-find', panel => ({
+        compact: panel.clientHeight <= 42, fits: panel.scrollWidth <= panel.clientWidth + 1,
+        selection: getSelection()?.toString(), name: panel.getAttribute('aria-label'),
+        focused: document.activeElement.matches('input[name=search]'),
+      }));
+      check(width + ' · 查找默认仅一行，原文反斜杠和 n 只命中一次',
+        initial.name === '查找输入' && initial.compact && initial.fits && initial.focused, initial);
+      await click('options');
+      await click('escapes');
+      await count('4 处');
+      await click('escapes');
+      await click('regexp');
+      const field = '#editorIn input[name=search]';
+      await page.focus(field);
+      await selectAll(page);
+      await page.keyboard.type('item-(\\d+)');
+      await count('2 处');
+      await key('Enter');
+      await count('2/2');
+      await page.keyboard.down('Shift');
+      try { await key('Enter'); } finally { await page.keyboard.up('Shift'); }
+      await count('1/2');
+      await click('edit');
+      await page.keyboard.type('sku-$1');
+      const layout = await page.$eval('.jd-find', panel => ({
+        visible: panel.scrollWidth <= panel.clientWidth && panel.parentElement.scrollHeight <= panel.parentElement.clientHeight + 1,
+        replacement: panel.querySelector('input[name=replace]').value,
+        marks: [...document.querySelectorAll('#editorIn .cm-searchMatch')].map(n => n.textContent).join(''),
+        active: document.querySelector('#editorIn .cm-searchMatch-selected')?.textContent,
+      }));
+      check(width + ' · 正则线程定位前后两处，高亮与替换控件可见',
+        workers.some(n => n.startsWith('find.worker')) && layout.visible &&
+        layout.marks === 'item-12item-34' && layout.active === 'item-12' && layout.replacement === 'sku-$1', layout);
+      await screenshot(page, 'find-' + width);
+      await click('replaceAll');
+      await page.waitForFunction(() => document.querySelector('.jd-find__notice')?.textContent.includes('已替换 2 处'));
+      await key('Escape');
+      check(width + ' · 关闭查找后返回输入，捕获组替换保留原始混合换行',
+        await editorClipboardEvent(page) === source.replaceAll('item-', 'sku-'));
+      await page.keyboard.down(process.platform === 'darwin' ? 'Meta' : 'Control');
+      try { await key('z'); } finally { await page.keyboard.up(process.platform === 'darwin' ? 'Meta' : 'Control'); }
+      const restored = await editorClipboardEvent(page);
+      check(width + ' · 整批替换只需一次撤销', restored === source, restored.length);
+      await page.waitForSelector('#btnCopy:enabled');
+      await page.focus('#editorOut .cm-content');
+      await ctrl('f');
+      await page.keyboard.type('item');
+      await page.waitForFunction(() => document.querySelector('#editorOut .jd-find__count')?.textContent === '2 处');
+      await key('F3');
+      const output = await page.$eval('#editorOut .jd-find', panel => ({
+        readOnly: !panel.querySelector('[name=edit], [name=replace], [name=replaceAll]'),
+        position: panel.querySelector('.jd-find__count').textContent,
+      }));
+      check(width + ' · 只读输出可用 F3 查找，没有替换入口',
+        output.readOnly && output.position === '1/2', output);
+      await key('Escape');
+    }, { panel, dark: panel, height: 800 });
+  }
+}

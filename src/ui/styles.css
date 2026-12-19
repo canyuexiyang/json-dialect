@@ -2025,13 +2025,21 @@ body.theme-dark .editor .cm-content .cm-selectionBackground {
 }
 
 .editor .cm-searchMatch {
-  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 34%, transparent);
+  background: var(--warn-soft);
+  color: var(--text);
   outline: 1px solid var(--dsw-alias-state-warn-primary);
 }
 
-.editor .cm-searchMatch-selected {
-  background: var(--dsw-alias-sel-bg);
+.editor .cm-searchMatch * { color: var(--text); }
+
+/* 语法着色和两层查找装饰的嵌套顺序会随视口变化。 */
+.editor .cm-searchMatch-selected,
+.editor .cm-searchMatch-selected * {
+  background: var(--signal);
+  color: var(--signal-ink);
+  outline: none;
 }
+.editor .cm-searchMatch-selected { outline: 2px solid var(--signal); }
 
 /* ── 对比浮层 ────────────────────────────────────────────── */
 .cmp {

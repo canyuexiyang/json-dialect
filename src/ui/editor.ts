@@ -13,8 +13,8 @@
  *
  * v1.6 / E4：**恢复编辑器内查找** —— 白名单移除 searchKeymap 后只剩浏览器原生
  * Ctrl+F，而 CM6 是虚拟滚动，浏览器查找命中率很差（看不见的 DOM 根本不存在）。
- * 这次只加 `search()` + `searchKeymap` 两个必要扩展，搜索面板已在 styles.css
- * 里令牌化；这是 v1.5「Ctrl+F 回落浏览器」决策的**有意反转**，PRD 已并入正文。
+ * 现用 CM6 Panel API 提供中文原文查找。正则仅在可终止的本地线程中执行。
+ * 保留 searchKeymap 中的行号定位和多选命令。
  *
  * v1.7 / FR-T：**启用结构化节点折叠** —— v1.5 / D15 白名单不装折叠的定论是
  * 「用户不知道的意外功能且从未造型」；v1.6.0 交付后大文档浏览成为实测痛点，
@@ -61,7 +61,9 @@ import {
 } from '@codemirror/language';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap, invertedEffects, isolateHistory } from '@codemirror/commands';
-import { openSearchPanel, search, searchKeymap } from '@codemirror/search';
+import { searchKeymap } from '@codemirror/search';
+import { closeFind, findExtension, moveFind, openFind } from './findPanel.js';
+import { originalInsertions } from './findState.js';
 import { json } from '@codemirror/lang-json';
 import { python } from '@codemirror/lang-python';
 import { tags } from '@lezer/highlight';
@@ -280,18 +282,21 @@ export function createEditor(
       for (const effect of tr.effects) if (effect.is(restoreEndings)) return effect.value;
       if (!tr.docChanged) return previous;
       const clipboard = tr.isUserEvent('input.paste') ? pasted : '';
-      if (!previous && !clipboard.includes('\r')) return '';
+      const edits = tr.annotation(originalInsertions);
+      if (!previous && !clipboard.includes('\r') && !edits?.some(edit => edit.insert.includes('\r'))) return '';
       const doc = tr.startState.doc;
       const codes = previous || 'n'.repeat(doc.lines - 1);
       let next = '';
       let start = 0;
+      let index = 0;
       tr.changes.iterChanges((from, to, _a, _b, inserted) => {
         next += codes.slice(start, doc.lineAt(from).number - 1);
         start = doc.lineAt(to).number - 1;
-        const raw = clipboard && clipboard.replace(/\r\n?/g, '\n') === inserted.toString()
-          ? lineEndings(clipboard) : '';
+        const original = edits?.[index++]?.insert ?? clipboard;
+        const raw = original && original.replace(/\r\n?/g, '\n') === inserted.toString()
+          ? lineEndings(original) : '';
         next += raw || 'n'.repeat(inserted.lines - 1);
-      });
+      }, !!edits);
       next += codes.slice(start);
       return /[rb]/.test(next) ? next : '';
     },
@@ -353,22 +358,27 @@ export function createEditor(
     closeBrackets(),
     highlightActiveLine(),
     // v1.6 / E4：编辑器内查找（Ctrl/Cmd+F）。两个编辑器都能用，
-    // search() 提供状态与面板，searchKeymap 只负责快捷键。
-    search({ top: true }),
+    findExtension,
+    EditorState.phrases.of({ 'Go to line': '跳至行', 'Go': '跳转', 'close': '关闭' }),
     // v1.5.1 / N04：刻意不装 indentWithTab —— 它会吃掉 Tab / Shift+Tab，
     // 键盘用户永远走不出编辑器。缩进仍可用 defaultKeymap 的 Mod-[ / Mod-]。
     keymap.of([
+      { key: 'Mod-f', run: openFind, scope: 'editor find-panel' },
+      { key: 'Control-f', run: openFind, scope: 'editor find-panel' },
+      { key: 'Escape', run: closeFind, scope: 'editor find-panel' },
+      ...['F3', 'Mod-g'].map(key => ({
+        key, scope: 'editor find-panel', preventDefault: true,
+        run: (view: EditorView) => moveFind(view, 'next'),
+        shift: (view: EditorView) => moveFind(view, 'previous'),
+      })),
       ...closeBracketsKeymap,
       ...defaultKeymap,
       ...(readOnly ? [] : historyKeymap),
-      ...searchKeymap,
+      ...searchKeymap.filter(binding => !binding.scope?.includes('search-panel')),
       // v1.7 / FR-T4：折叠快捷键（CM6 默认：Ctrl-Shift-[ 折叠 / Ctrl-Shift-] 展开 /
       // Ctrl-Alt-[ 全折 / Ctrl-Alt-] 全展；macOS 上自动映射为 Cmd-Alt-[ 等）。
       // 与既有键位零冲突：全局 Alt+1/2/3/T/C/S/A、Ctrl+F、缩进 Mod-[/]、Tab 不拦截。
       ...foldKeymap,
-      // macOS 上 Mod 是 Cmd，而 Cmd+F 被浏览器查找占用（网页收不到 keydown）；
-      // 显式补一条 Control-f，让 Mac 用户与真机脚本都能打开编辑器内查找。
-      { key: 'Control-f', run: openSearchPanel },
     ]),
     errorLineField,
     errorLineDeco,
@@ -466,7 +476,7 @@ export function createEditor(
       // Ctrl+F 不会进入 CM6 keymap；仅 dispatch 面板而不管焦点，
       // 面板虽可能出现但输入框拿不到焦点，用户仍会以为查找没生效。
       view.focus();
-      openSearchPanel(view);
+      openFind(view);
     },
     setHighlight(on: boolean) {
       if (on === highlightOn) return;

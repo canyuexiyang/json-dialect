@@ -1,0 +1,87 @@
+/* 固定一行查找栏。附加选项和可编辑区的替换行只按需展开。 */
+.editor .cm-panels:has(.jd-find) {
+  flex: none;
+  max-height: max(38px, 68%);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.pane:has(.jd-find) :is(.empty-out, .emptyhints) { display: none; }
+.pane:has(.jd-find) { min-height: 128px; }
+.pane:has(.jd-find__edit:not([hidden]), .jd-find__options:not([hidden])) { min-height: 212px; }
+.app:not(.is-wide) .workspace-panes:has(.jd-find) { min-height: 282px; }
+.app:not(.is-wide) .workspace-panes:has(.jd-find__edit:not([hidden]), .jd-find__options:not([hidden])) { min-height: 438px; }
+
+.editor .cm-panel.jd-find {
+  display: block;
+  padding: 4px 6px;
+  font: 11px/1.4 var(--font);
+  color: var(--text);
+  container-type: inline-size;
+}
+
+.jd-find__main, .jd-find__options, .jd-find__edit {
+  display: flex;
+  min-width: 0;
+  gap: 4px;
+  align-items: center;
+}
+
+.jd-find__options, .jd-find__edit, .jd-find__notice { margin-top: 4px; }
+.jd-find__options { flex-wrap: wrap; }
+.jd-find__notice { color: var(--text-dim); overflow-wrap: anywhere; }
+.jd-find__notice.is-error { color: var(--danger); }
+.jd-find__count {
+  flex: none;
+  max-width: 110px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}
+
+.editor .jd-find .cm-textfield {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 560px;
+  height: 26px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.editor .jd-find .cm-button {
+  flex: none;
+  height: 26px;
+  min-width: 26px;
+  margin: 0;
+  padding-inline: 6px;
+  cursor: pointer;
+  font-size: 11.5px;
+}
+
+.editor .jd-find .cm-button:is([name=close], [name=next], [name=prev]) {
+  font: 14px var(--font);
+  padding-inline: 2px;
+}
+.editor .jd-find .cm-button[name=close] { margin-inline-start: auto; }
+.editor .jd-find .cm-button:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.editor .jd-find .cm-button:is([aria-pressed=true], [aria-expanded=true], .has-options) {
+  color: var(--text);
+  background: var(--signal-soft);
+  border-color: var(--signal);
+}
+
+.editor .jd-find :is(input, button):focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color);
+  outline-offset: -1px;
+}
+
+@container (max-width: 360px) {
+  .jd-find__main { gap: 3px; }
+  .editor .jd-find .cm-button { padding-inline: 4px; }
+  .jd-find__count { max-width: 68px; overflow: hidden; text-overflow: ellipsis; }
+}
+
+@container (max-width: 266px) {
+  .jd-find__main { flex-wrap: wrap; }
+  .editor .jd-find .cm-textfield { min-width: 76px; }
+}

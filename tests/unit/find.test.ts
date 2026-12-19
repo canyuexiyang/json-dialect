@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { DEFAULT_FIND, MAX_REPLACE_MATCHES, findDocument, selectedPattern, type FindPattern, type FindRequest } from '../../src/core/find.js';
+import { cachedHit, DEFAULT_FIND, MAX_REPLACE_MATCHES, findDocument, selectedPattern, type FindPattern, type FindRequest } from '../../src/core/find.js';
 
 function make(text: string, search: string, pattern: Partial<FindPattern> = {}, action: Partial<FindRequest> = {}): FindRequest {
   return { text, pattern: { ...DEFAULT_FIND, search, ...pattern }, action: 'count', selection: { from: 0, to: 0 }, ...action };
@@ -103,6 +103,20 @@ describe('文档查找 · 原文和替换计划', () => {
     expect(findDocument(make('a'.repeat(5000), 'a', {}, { action: 'replaceAll', replacement: 'b'.repeat(7000) })).ok).toBe(false);
     expect(findDocument(make('a'.repeat(50000), '(a+)', { regexp: true },
       { action: 'replaceAll', replacement: '$1'.repeat(800) })).ok).toBe(false);
+  });
+
+  it('缓存导航与全文扫描的计数、前后定位一致，包含零宽匹配与非空选区', () => {
+    fc.assert(fc.property(fc.stringOf(fc.constantFrom('a', 'b', '🎵', '\n')), fc.nat(200), fc.nat(200),
+      fc.constantFrom('a', 'a+', 'a?', '^|$', 'a|(?=b)', '(?=🎵)', '.'),
+      (text, a, b, re) => {
+        const x = a % (text.length + 1);
+        const y = b % (text.length + 1);
+        const selection = { from: Math.min(x, y), to: Math.max(x, y) };
+        for (const action of ['count', 'next', 'previous'] as const) {
+          const reply = find(text, re, { regexp: true }, { selection, action });
+          expect(cachedHit(reply.ranges, selection, action)).toEqual(reply.target);
+        }
+      }), { numRuns: 500 });
   });
 
   it('原文查找对所有正则元字符做字面匹配，替换内容不解释分组', () => {

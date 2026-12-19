@@ -148,3 +148,26 @@ export function findDocument(request: FindRequest): FindResult {
     : action === 'next' || action === 'replace' ? following ?? first : current;
   return { ok: true, count, ranges: Uint32Array.from(ranges), target, changes: changes.length ? changes : undefined };
 }
+
+/** 已完整缓存时通过二分导航。与全文扫描一样，零宽命中要跳过光标所在的那一个。 */
+export function cachedHit(ranges: Uint32Array, selection: FindPosition, action: 'count' | 'next' | 'previous'): FindHit | undefined {
+  const count = ranges.length / 2;
+  if (!count) return;
+  const previous = action === 'previous';
+  const boundary = action === 'next' ? selection.to : selection.from;
+  let lo = 0;
+  let hi = count;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    const start = ranges[mid * 2];
+    const end = ranges[mid * 2 + 1];
+    const equal = start === selection.from && end === selection.to;
+    const before = previous ? end <= boundary && !equal : start < boundary || (action === 'next' && equal);
+    if (before) lo = mid + 1;
+    else hi = mid;
+  }
+  const index = previous ? (lo + count - 1) % count : lo % count;
+  const from = ranges[index * 2];
+  const to = ranges[index * 2 + 1];
+  if (action !== 'count' || (from === selection.from && to === selection.to)) return { from, to, index: index + 1 };
+}
