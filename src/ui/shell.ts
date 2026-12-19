@@ -213,6 +213,7 @@ __WIDTH_HINT__
     <button id="btnMinify" class="btn btn--ghost mode-btn" type="button" title="真正最小化 JSON 输出（去除逗号/冒号后空格）" aria-pressed="false" hidden>最小化</button>
     <button id="btnSnippet" class="btn btn--ghost" title="把当前输入存为片段（仅本次会话内存）">存为片段</button>
     <button id="btnExplorer" class="btn btn--ghost" data-action="explore" type="button">结构查询</button>
+    <button id="btnSteps" class="btn btn--ghost" data-action="steps" type="button" hidden>多步转义</button>
     <button id="btnBatch" class="btn btn--ghost" data-action="batch" type="button">批量处理</button>
     <button id="btnRedact" class="btn btn--ghost" data-action="redact" type="button">脱敏预览</button>
     <button id="btnIndependent" class="btn btn--ghost" data-action="independent" type="button">双文本对比</button>

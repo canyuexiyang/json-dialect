@@ -14,6 +14,7 @@ import { computeStats, type ConvertResult, type ValueSlot } from '../core/index.
 import { unwrapString } from '../core/stringSource.js';
 import { processText, type TextRequest, type TextResult } from '../core/process.js';
 import { startProcessJob } from './processJob.js';
+import { openEscapeFlow } from './escapeFlow.js';
 import { FORMAT_LABEL, type OutputLang, type SourceFormat, type TargetFormat } from '../core/types.js';
 import {
   type EscapeResult,
@@ -551,6 +552,7 @@ export class AppController {
     register('explore', '结构浏览与 JSONPath / JSON Pointer 查询', 'Alt+J', () => this.openStructureExplorer(), () => this.tab !== 'escape');
     register('redact', '脱敏预览与分享 JSON', '', () => this.openRedaction(), () => this.tab !== 'escape');
     register('batch', '批量处理 NDJSON 与日志', '', () => this.openInputBatch());
+    register('steps', '多步转义与连续编解码', '', () => this.openSteps(), () => this.tab === 'escape');
     register('independent', '双文本与结构对比', '', () => this.openIndependentCompare(document.getElementById('moreActions')));
     register('compare', '对比输入和输出', '', () => this.openCompare(), hasOutput);
     register('minify', '最小化 JSON 输出', '', () => this.toggleMinify(), () => this.canMinify());
@@ -590,8 +592,21 @@ export class AppController {
     }
   }
 
-  private transferResult(tab: TabId): void {
-    const result = this.output;
+  private openSteps(): void {
+    const version = this.inputVersion;
+    const more = this.dom.root?.querySelector<HTMLButtonElement>('#moreActions');
+    const current = () => this.tab === 'escape' && this.inputVersion === version;
+    openEscapeFlow({
+      text: this.input, current,
+      initial: {
+        style: this.escapeStyle, dir: this.escapeDir,
+        options: { stripQuotes: this.stripQuotes, wrapQuotes: this.wrapQuotes, strictJson: this.strictJson },
+      },
+      sendToFormat: text => { if (current()) this.transferResult('format', text); },
+    }, more?.getAttribute('aria-expanded') === 'true' ? more : undefined);
+  }
+
+  private transferResult(tab: TabId, result = this.output): void {
     if (!result) return;
     if (this.tab !== tab) this.switchTab(tab);
     this.panel.clear();
@@ -1791,6 +1806,8 @@ export class AppController {
     }
     const explorer = this.dom.root?.querySelector<HTMLButtonElement>('#btnExplorer');
     if (explorer) explorer.hidden = isEscape;
+    const steps = this.dom.root?.querySelector<HTMLButtonElement>('#btnSteps');
+    if (steps) steps.hidden = !isEscape;
     const redact = this.dom.root?.querySelector<HTMLButtonElement>('#btnRedact');
     if (redact) redact.hidden = isEscape;
     // v1.5.1 / N15：该开关只在 encode 分支生效（escapeText.ts:278），

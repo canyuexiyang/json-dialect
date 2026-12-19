@@ -991,3 +991,85 @@ export async function verifyEscapes(ctx) {
     }, { panel: width === 320, dark: width === 320, height: 820 });
   }
 }
+
+export async function verifyEscapeFlow(ctx) {
+  const { check } = ctx;
+  for (const width of [320, 1140]) {
+    const panel = width === 320;
+    await workflow(ctx, '多步转义 ' + width, width, async (page, workers) => {
+      const previous = '{"previous":true}';
+      const raw = '{"id":9007199254740993,"中文":"✈️","id":2}\r\n';
+      const encoded = encodeURIComponent(Buffer.from(JSON.stringify(raw)).toString('base64'));
+      await pasteIntoEmpty(page, previous);
+      await page.click('#tabEscape');
+      await pasteIntoEmpty(page, encoded);
+      await watchWrites(page);
+      if (panel) await page.click('#moreActions');
+      await page.click('#btnSteps');
+      await page.select('.step-editor__preset', '1');
+      const canceled = await page.evaluate(() => {
+        const q = selector => document.querySelector(selector);
+        q('.escape-flow__start').click();
+        const busy = !q('.escape-flow__stop').hidden;
+        q('.escape-flow__stop').click();
+        return busy && q('.escape-flow__copy').disabled && q('.escape-flow [role=status]').textContent.includes('已停止');
+      });
+      check(width + ' · 多步操作可以中止，结果不交付', canceled);
+      await page.click('.escape-flow__start');
+      await page.waitForSelector('.escape-flow__copy:enabled');
+      const view = await page.evaluate(() => ({
+        frames: document.querySelector('.escape-flow__view select').options.length,
+        writes: window.__writeCounts, focus: document.activeElement.classList.contains('escape-flow__start'),
+        fits: ['.escape-flow', '.step-editor__list', '.escape-flow__view', '.escape-flow footer'].every(s => {
+          const el = document.querySelector(s);
+          return el.scrollWidth <= el.clientWidth + 1;
+        }),
+      }));
+      check(width + ' · 真实线程运行三步，不写历史，布局与焦点正常',
+        view.frames === 4 && view.fits && view.focus && Object.values(view.writes).every(n => n === 0)
+        && workers.some(file => file.includes('process.worker-')), view);
+      await screenshot(page, 'steps-' + width);
+      await page.select('.escape-flow__view select', '2');
+      const internal = await page.evaluate(() => [
+        document.querySelector('.escape-flow textarea').value,
+        ['copy', 'download', 'send'].every(s => document.querySelector('.escape-flow__' + s).disabled),
+      ]);
+      check(width + ' · 查看第二步只预览，不允许误交付', internal[0] === JSON.stringify(raw) && internal[1], internal);
+      await page.select('.escape-flow__view select', '3');
+      await page.click('.escape-flow__copy');
+      const copied = await page.evaluate(() => navigator.clipboard.readText());
+      const file = await downloaded(page, '.escape-flow__download');
+      check(width + ' · 最终结果复制与本地下载保留 CRLF、重复键和大整数',
+        copied === raw && file.text === raw && file.file.endsWith('.txt'), { copied, file });
+      await page.click('.escape-flow__send');
+      check(width + ' · 送到格式化工作区得到解码结果', await editorClipboardEvent(page) === raw);
+      await page.keyboard.down('Control');
+      try { await page.keyboard.press('z'); } finally { await page.keyboard.up('Control'); }
+      check(width + ' · 一次撤销恢复前一份格式化输入', await editorClipboardEvent(page) === previous);
+      await page.click('#tabEscape');
+      await page.focus('#editorIn .cm-content');
+      check(width + ' · 转义原文仍然保留', await editorClipboardEvent(page) === encoded);
+    }, { panel, dark: panel, height: 820 });
+  }
+
+  await workflow(ctx, '局部预览定位', 375, async page => {
+    const input = encodeURIComponent('5Lit'.repeat(7000) + '\r\nX!YZ');
+    await page.click('#tabEscape');
+    await pasteIntoEmpty(page, input);
+    await page.click('#moreActions');
+    await page.click('#btnSteps');
+    await page.select('.step-editor__preset', '1');
+    await page.click('.escape-flow__start');
+    await page.waitForSelector('.escape-flow__locate:not([hidden])');
+    await page.click('.escape-flow__locate');
+    const failure = await page.$eval('.escape-flow textarea', field => ({
+      excerpt: field.value.substring(field.selectionStart, field.selectionEnd),
+      top: field.scrollTop, bottom: field.scrollHeight - field.scrollTop - field.clientHeight,
+      blocked: document.querySelector('.escape-flow__copy').disabled,
+      error: document.querySelector('.escape-flow [role=status]').textContent,
+    }));
+    check('截断预览在原始步骤内定位错误并滚动到选区，后续步骤不执行',
+      failure.excerpt === '!' && failure.blocked && failure.error.includes('第 2 步') && failure.bottom < 30, failure);
+    await screenshot(page, 'steps-error-375');
+  }, { panel: true, height: 674 });
+}

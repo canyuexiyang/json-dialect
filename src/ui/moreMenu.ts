@@ -1,6 +1,6 @@
 /** 窄屏将次要操作移入菜单，宽屏保留常用格式控制。始终复用原按钮节点。 */
 const MOVE_IDS = ['btnFormat', 'btnCompact', 'btnMinify', 'btnSnippet', 'btnCompare',
-  'btnExplorer', 'btnBatch', 'btnRedact', 'btnIndependent', 'btnSaveInput'] as const;
+  'btnExplorer', 'btnSteps', 'btnBatch', 'btnRedact', 'btnIndependent', 'btnSaveInput'] as const;
 
 export function setupMoreMenu(): void {
   const app = document.getElementById('app');
