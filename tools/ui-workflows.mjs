@@ -266,3 +266,83 @@ export async function verifyExtraction(ctx) {
     }, { panel, dark: panel });
   }
 }
+
+export async function verifyTable(ctx) {
+  const { check } = ctx;
+  for (const width of [320, 1140]) {
+    const panel = width === 320;
+    await workflow(ctx, '表格与投影 ' + width, width, async page => {
+      const id = i => String(9007199254740993n + BigInt(i));
+      const source = Array.from({ length: 94 }, (_, i) => {
+        const extra = i % 3 ? ',"owner":"' + ['张敏', '陈宁', '刘洋', '王晓'][i % 4] + '"' : '';
+        return '{"id":' + id(i) + ',"state":"' + (i % 2 ? 'active' : 'pending') + '"' + extra +
+          ',"steps":' + (i % 5 ? i % 7 : 'null') + ',"online":' + (i % 4 !== 0) +
+          ',"tags":["review","v' + i % 4 + '"],"id":' + (8000 + i) + '}';
+      });
+      await pasteIntoEmpty(page, '[\r\n' + source.join(',\r\n') + '\r\n]');
+      await enterExplorer(page, panel);
+      await page.click('.structure-explorer__table');
+      await page.waitForSelector('.record-table__extract:enabled');
+      const info = await page.evaluate(() => {
+        const dialog = document.querySelector('.record-table');
+        const visible = [...dialog.querySelectorAll('header, .record-table__filters, footer')].every(block =>
+          block.scrollWidth <= block.clientWidth + 1 && block.getBoundingClientRect().bottom < innerHeight);
+        return {
+          visible, focus: document.activeElement.getAttribute('aria-label'),
+          rows: dialog.querySelectorAll('tbody tr').length,
+          columns: [...dialog.querySelectorAll('.table-grid__field')].map(node => node.textContent),
+          count: dialog.querySelector('.record-table__summary strong').textContent,
+          fits: dialog.scrollWidth <= dialog.clientWidth && dialog.scrollHeight <= dialog.clientHeight + 1,
+        };
+      });
+      check(width + ' · 表格分页、同名键分列与控件布局正确',
+        info.visible && info.fits && info.focus === '筛选值' && info.rows === 40 && info.count === '94 / 94 行' &&
+        info.columns[0] === 'id #1' && info.columns.at(-2) === 'id #2' && info.columns.at(-1) === 'owner', info);
+      await screenshot(page, 'table-' + width);
+      await page.click('.table-grid__cell');
+      await page.keyboard.down('Control');
+      try { await page.keyboard.press('End'); }
+      finally { await page.keyboard.up('Control'); }
+      // 第一行没有 owner，按首次出现顺序，它在第 2 个 id 后才出现。
+      const missing = await page.evaluate(() => document.activeElement.dataset.kind === 'missing'
+        && document.querySelector('.record-table__copy').disabled);
+      await page.keyboard.press('ArrowLeft');
+      const moved = await page.evaluate(() => {
+        const active = document.activeElement;
+        const cell = active.getBoundingClientRect();
+        const visible = active.contains(document.elementFromPoint(cell.x + cell.width / 2, cell.y + cell.height / 2));
+        return [active.textContent, document.querySelector('.record-table__detail code').textContent, visible];
+      });
+      check(width + ' · 键盘可在缺失项和同名键之间移动，焦点与原文位置一致',
+        missing && moved[0] === '8039' && moved[1] === '$[39].id #2' && moved[2], moved);
+      await page.select('.record-table [data-column]', '1');
+      await page.type('.record-table input[type=search]', 'ACTIVE');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => document.querySelector('.record-table__summary strong')?.textContent === '47 / 94 行');
+      await page.click('.record-table__choose');
+      await screenshot(page, 'columns-' + width);
+      await page.click('.columns__tools button:last-child');
+      const blocked = await page.$eval('.columns__apply', el => el.disabled);
+      await page.click('.columns input[value="0"]');
+      await page.click('.columns__apply');
+      await page.click('.record-table footer nav button:last-child');
+      const summary = await page.evaluate(() => [
+        document.querySelector('.record-table__hint').textContent,
+        document.querySelectorAll('.record-table tbody tr').length,
+        document.querySelector('.table-grid__cell').textContent,
+      ]);
+      check(width + ' · 选列不可为空、隐藏筛选列有提示、切页保留原始索引',
+        blocked && summary[0].includes('隐藏列') && summary[1] === 7 && summary[2] === id(81), summary);
+      await page.click('.record-table__extract');
+      const file = await downloaded(page, '.records__download');
+      const expected = '[\n  ' + Array.from({ length: 47 }, (_, i) => '{"id":' + id(i * 2 + 1) + '}').join(',\n  ') + '\n]\n';
+      check(width + ' · 下载所有匹配页的选中字段，逐字保留 47 个长整数，不含其他字段',
+        file.file.startsWith('json-dialect-rows-') && file.text === expected, file.file);
+      await page.keyboard.press('Escape');
+      await page.click('.record-table__locate');
+      const selected = await page.evaluate(() => [getSelection()?.toString(), !document.querySelector('dialog[open]')]);
+      check(width + ' · 表格定位精确选中第 82 条原始记录的第一个 id',
+        selected[0] === id(81) && selected[1], selected);
+    }, { panel, dark: panel });
+  }
+}

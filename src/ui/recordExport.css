@@ -89,21 +89,6 @@
     padding-inline: 7px;
     font-size: 11.5px;
   }
-
-  .structure-explorer .structure-explorer__extract {
-    font-size: 11px;
-    padding-inline: 7px;
-  }
-
-  .structure-explorer .structure-explorer__header select {
-    max-inline-size: 46%;
-    flex-shrink: 1;
-    min-inline-size: 4rem;
-  }
-
-  .structure-explorer .structure-explorer__header h2 {
-    flex-shrink: 0;
-  }
 }
 
 @media (max-height: 440px) {

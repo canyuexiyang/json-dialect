@@ -1,7 +1,7 @@
 import type { JVal } from '../core/ir.js';
 import {
   formatPath, pathNodeAt, pathNodeChildCount, pathNodeChildren, pathNodeSegments, pathsWithKey,
-  rootPathNode, valueKindOf, valueTextOf, type PathNode, type PathSegment, type ValueKind,
+  rootPathNode, valueKindOf, valueTextOf, type PathNode, type PathSegment,
 } from '../core/path.js';
 import { queryDocument } from '../core/query.js';
 import { pointerFor } from '../core/pointer.js';
@@ -9,7 +9,9 @@ import { queryExamples, recursiveQuery } from '../core/queryExamples.js';
 import { copyStructureValue, openStructureCopy } from './copyDialog.js';
 import { createDialog, makeButton, type ToolDialog } from './dialogs.js';
 import { showRecordExport } from './recordExport.js';
+import { showRecordTable } from './table.js';
 import { openBatch } from './batch.js';
+import { nodeLabel, nodePreview, previewPath, previewText, TYPE_LABEL } from './nodeText.js';
 import './explorer.css';
 
 export type StructureDialog = ToolDialog;
@@ -30,49 +32,11 @@ export interface StructureSource {
 
 const ROW_HEIGHT = 32;
 const OVERSCAN = 5;
-const TYPE_LABEL: Record<ValueKind, string> = {
-  object: '对象', array: '数组', string: '字符串', number: '数字', boolean: '布尔值', null: '空值',
-};
-
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
-}
-
-/** 超长字段仅裁剪显示。用户复制或查询时始终读取完整节点。 */
-function previewText(text: string, limit = 280): string {
-  if (text.length <= limit) return text;
-  let head = Math.floor(limit / 2);
-  let tail = text.length - head;
-  if (text.charCodeAt(head - 1) >= 0xd800 && text.charCodeAt(head - 1) <= 0xdbff) head--;
-  if (text.charCodeAt(tail) >= 0xdc00 && text.charCodeAt(tail) <= 0xdfff) tail++;
-  return text.slice(0, head) + '…' + text.slice(tail);
-}
-
-function previewPath(node: PathNode): string {
-  const segments = pathNodeSegments(node).map(segment =>
-    segment.kind === 'key' ? { ...segment, key: previewText(segment.key) } : segment);
-  return previewText(formatPath(segments), 600);
-}
-
-function nodeLabel(node: PathNode): string {
-  const segment = node.segment;
-  if (!segment) return '$';
-  if (segment.kind === 'index') return `[${segment.index}]`;
-  return segment.key ? previewText(segment.key) : "''";
-}
-
-function nodePreview(node: PathNode): string {
-  if (node.node.k === 'obj' || node.node.k === 'arr') {
-    return `${TYPE_LABEL[valueKindOf(node.node)]} (${pathNodeChildCount(node)})`;
-  }
-  if (node.node.k === 'str') {
-    const value = node.node.value;
-    return JSON.stringify(value.slice(0, 80)) + (value.length > 80 ? '…' : '');
-  }
-  return valueTextOf(node.node).slice(0, 100);
 }
 
 export function showStructureExplorer(
@@ -93,10 +57,12 @@ export function showStructureExplorer(
   sourceSelect.value = String(initialSource);
   const close = makeButton('关闭', 'btn btn--ghost structure-explorer__close');
   close.addEventListener('click', dialog.close);
-  const extract = makeButton('提取结果', 'btn structure-explorer__extract');
+  const table = makeButton('表格', 'btn structure-explorer__table');
+  const extract = makeButton('提取', 'btn structure-explorer__extract');
+  extract.append(element('span', '', '结果'));
   extract.title = '预览、复制和下载全部匹配项';
   extract.hidden = true;
-  header.append(heading, sourceSelect, extract, close);
+  header.append(heading, sourceSelect, table, extract, close);
 
   const form = element('form', 'structure-explorer__query');
   const queryLabel = element('label', 'structure-explorer__label', '路径');
@@ -292,7 +258,20 @@ export function showStructureExplorer(
     copySelection.disabled = !source.selection;
   }
 
+  /** 查询结果可以来自不同层级。树视图则取所选节点所在的最近一层对象数组。 */
+  function tableArray(): PathNode | undefined {
+    if (results && results.length !== 1) return;
+    for (let node: PathNode | null = selection; node; node = node.parent) {
+      if (node.node.k === 'arr' && node.node.items[0]?.k === 'obj') return node;
+      if (results) return;
+    }
+  }
+
   function renderSelection(scroll: boolean, reveal: boolean): void {
+    const array = tableArray();
+    table.hidden = !array && results?.[0]?.node.k !== 'obj';
+    table.disabled = source.previous || !source.current();
+    table.title = array ? '查看数组 ' + previewPath(array) : '以表格查看全部匹配的对象';
     extract.hidden = results === null;
     extract.disabled = !results?.length || source.previous || !source.current();
     extract.title = source.previous
@@ -447,7 +426,7 @@ export function showStructureExplorer(
     status.textContent = '';
     if (!input.value) { applyQuery(); return; }
     // 防抖期间旧命中不可继续操作，包括复制、定位与批量提取。
-    extract.disabled = true;
+    extract.disabled = table.disabled = true;
     grid.inert = true;
     grid.setAttribute('aria-busy', 'true');
     queryTimer = window.setTimeout(applyQuery, 180);
@@ -475,6 +454,41 @@ export function showStructureExplorer(
       help.focus();
     }
   }, true);
+  table.addEventListener('click', () => {
+    if (queryTimer !== undefined || table.hidden || source.previous || selectedIndex < 0) return;
+    const array = tableArray();
+    const records = array ? pathNodeChildren(array) : results;
+    if (!records?.length) return;
+    const token = revision;
+    const selected = selection;
+    const current = () => dialog.el.open && revision === token && selection === selected && source.current();
+    if (!current()) { status.textContent = '文档已变更，请重新打开结构浏览'; return; }
+    showRecordTable({
+      records,
+      label: source.label + ' · ' + (array ? previewPath(array) : previewText(input.value)),
+      notice: source.notice,
+      nodeText: source.nodeText,
+      current,
+      replace: text => {
+        if (!current()) return;
+        dialog.close();
+        source.replace(text);
+      },
+      batch: text => { if (current()) openBatch(text); },
+      inspect: (node, locate) => {
+        if (!current()) return;
+        if (locate) {
+          if (source.reveal(node)) { dialog.close(); source.focusEditor(); }
+          return;
+        }
+        input.value = '';
+        selection = node;
+        applyQuery();
+        source.reveal(node);
+        viewport.focus();
+      },
+    }, table);
+  });
   extract.addEventListener('click', () => {
     if (queryTimer !== undefined || source.previous || !results?.length) return;
     const token = revision;

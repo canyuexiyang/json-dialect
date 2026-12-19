@@ -4,6 +4,7 @@ import { copyText } from './clipboard.js';
 import { openStructureCopy } from './copyDialog.js';
 import { createDialog, makeButton } from './dialogs.js';
 import { downloadFile, timestamp } from './download.js';
+import { SliceTask } from './sliceTask.js';
 import './recordExport.css';
 
 export interface RecordSelection {
@@ -50,8 +51,7 @@ export function showRecordExport(selection: RecordSelection, trigger: HTMLElemen
 
   let format: RecordFormat = 'json';
   let result: Extract<RecordExport, { ok: true }> | undefined;
-  let timer: number | undefined;
-  let version = 0;
+  const task = new SliceTask();
 
   function freeze(message: string): void {
     result = undefined;
@@ -88,8 +88,6 @@ export function showRecordExport(selection: RecordSelection, trigger: HTMLElemen
   function build(next: RecordFormat): void {
     format = next;
     const array = format === 'json';
-    const token = ++version;
-    window.clearTimeout(timer);
     freeze('');
     json.setAttribute('aria-pressed', String(array));
     ndjson.setAttribute('aria-pressed', String(!array));
@@ -99,22 +97,11 @@ export function showRecordExport(selection: RecordSelection, trigger: HTMLElemen
       ? '每个匹配项占一个元素。替换会重置来源锁定和类型调整，原文可撤销恢复。'
       : '每项独占一行。可送到批量处理，当前输入保持不变。';
     el.setAttribute('aria-busy', 'true');
-    const job = serializeRecords(selection.records, format);
-    function step(): void {
-      if (version !== token || !el.open) return;
-      if (!selection.current()) { freeze(STALE); return; }
-      const until = performance.now() + 10;
-      for (;;) {
-        const progress = job.next();
-        if (progress.done) { handleReady(progress.value); return; }
-        if (performance.now() >= until) {
-          note.textContent = '正在提取 ' + progress.value + ' / ' + selection.records.length + ' 项';
-          timer = window.setTimeout(step, 0);
-          return;
-        }
-      }
-    }
-    step();
+    if (!selection.current()) { freeze(STALE); return; }
+    task.run(serializeRecords(selection.records, format), handleReady, count => {
+      if (!selection.current() || !el.open) { task.cancel(); freeze(STALE); return; }
+      note.textContent = '正在提取 ' + count + ' / ' + selection.records.length + ' 项';
+    });
   }
 
   function valid(): boolean {
@@ -149,7 +136,7 @@ export function showRecordExport(selection: RecordSelection, trigger: HTMLElemen
     if (format === 'json') selection.replace(text);
     else selection.batch(text);
   });
-  el.addEventListener('close', () => { version++; window.clearTimeout(timer); result = undefined; }, { once: true });
+  el.addEventListener('close', () => { task.cancel(); result = undefined; }, { once: true });
   dialog.show(json);
   build(format);
 }

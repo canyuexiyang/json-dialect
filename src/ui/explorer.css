@@ -415,3 +415,30 @@ body.theme-dark :is(.structure-copy, .structure-explorer) {
     font-size: 11px;
   }
 }
+
+.structure-explorer .structure-explorer__extract {
+  gap: 0;
+}
+
+@media (max-width: 460px) {
+  .structure-explorer .structure-explorer__header .btn {
+    font-size: 11px;
+    padding-inline: 7px;
+  }
+
+  .structure-explorer .structure-explorer__header select {
+    max-inline-size: 46%;
+    flex-shrink: 1;
+    min-inline-size: 3.8rem;
+  }
+
+  .structure-explorer .structure-explorer__header h2 {
+    flex-shrink: 0;
+  }
+}
+
+@media (max-width: 380px) {
+  .structure-explorer__table:not([hidden]) + .structure-explorer__extract span {
+    display: none;
+  }
+}
