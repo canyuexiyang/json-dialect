@@ -22,7 +22,7 @@ import process from 'node:process';
 import { withBrowser, preparePage, selectAll } from './ui-harness.mjs';
 import {
   verifyProcessing, verifyLimits, verifyReview, verifyClipboard, verifyExtraction, verifyTable, verifyRedaction, verifyBatchReview,
-  verifyComparison, verifyRefresh, verifyStringExplorer, verifyTypeBatch,
+  verifyComparison, verifyRefresh, verifyStringExplorer, verifyTypeBatch, verifyEscapes,
 } from './ui-workflows.mjs';
 
 const OUT = process.env.JSON_DIALECT_UI_SHOTS ?? '.tmp/verify-ui';
@@ -1050,6 +1050,7 @@ await withBrowser(async (browser, base) => {
   await verifyRefresh({ browser, base, check });
   await verifyStringExplorer({ browser, base, check });
   await verifyTypeBatch({ browser, base, check });
+  await verifyEscapes({ browser, base, check });
 });
 
 const okCount = report.filter((r) => r.ok).length;

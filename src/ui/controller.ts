@@ -276,6 +276,7 @@ export class AppController {
   private strippedPrefix = '';
   /** 转义 tab 的输出（纯文本通道，不走 ConvertResult） */
   private escapeOutput = '';
+  private escapeRange?: EscapeResult['range'];
   /** v1.2：可造型下拉的装饰句柄（保留以便销毁/降级） */
   private selects: SelectHandle[] = [];
   /** v1.2：入场动画只跑一次，动画结束后摘掉 class，避免影响后续交互 */
@@ -563,7 +564,7 @@ export class AppController {
     register('copyValue', '复制当前节点值', 'Alt+V', () => void this.copyPathValue(), () => !!this.currentPathSelection());
     register('format', '严格 / 容错', '', () => this.toggleStrict(), () => this.tab === 'format');
     register('compact', '美化 / 压缩', 'Alt+M', () => this.toggleCompact(), () => this.tab !== 'escape');
-    register('error', '跳至错误位置', 'Alt+E', () => this.jumpToError(), () => !!this.state?.error);
+    register('error', '跳至错误位置', 'Alt+E', () => this.jumpToError(), () => !!(this.state?.error || this.escapeRange));
     register('reuse', '结果转为输入', '', () => this.transferResult(this.tab), hasOutput, 'output');
     register('selection', '复制选区', '', () => {
       const handle = this.activePane === 'out' ? this.out : this.in;
@@ -601,6 +602,13 @@ export class AppController {
   }
 
   private jumpToError(): void {
+    if (this.tab === 'escape' && this.escapeRange) {
+      const positions = sourceCoordinates(this.input);
+      const { start, end } = this.escapeRange;
+      this.activePane = 'in';
+      this.in.selectRange(positions.toEditor(start), positions.toEditor(end));
+      return;
+    }
     const error = this.state?.error;
     if (!error) return;
     if (error.overridePath !== undefined && this.state) {
@@ -706,7 +714,7 @@ export class AppController {
     let meta = `${strict} · ${layout}`;
     let chip = `${strict} · ${compact}`;
     if (this.tab === 'escape') {
-      const style = ESCAPE_LABEL[this.escapeStyle].replace(' 字符串', '');
+      const style = ESCAPE_LABEL[this.escapeStyle === 'java' ? 'json' : this.escapeStyle].replace(' 字符串', '');
       meta = `${style} · ${ESCAPE_DIR_LABEL[this.escapeDir]}`;
       chip = meta;
     } else if (this.tab === 'convert') {
@@ -806,7 +814,7 @@ export class AppController {
       this.requestAutoRun();
     });
 
-    // FR-I2：转义风格选择器（四种风格）
+    // FR-I2：转义风格选择器
     this.dom.escapeStyleSelect?.addEventListener('change', () => {
       const v = this.dom.escapeStyleSelect!.value;
       if (isEscapeStyle(v)) this.escapeStyle = v;
@@ -1311,7 +1319,7 @@ export class AppController {
     close.addEventListener('click', dismiss);
     el.addEventListener('click', (e) => { if (e.target === el) dismiss(); });
     bindDialogKeys(el, dismiss);
-    if (this.state?.error) {
+    if (this.state?.error || this.escapeRange) {
       const jump = document.createElement('button');
       jump.className = 'btn btn--ghost btn--xs';
       jump.textContent = '跳至错误';
@@ -1703,6 +1711,7 @@ export class AppController {
     for (const [path, type] of workspace?.overrides ?? []) this.panel.setOverride(path, type);
     this.state = null;
     this.escapeOutput = '';
+    this.escapeRange = undefined;
     this.lastGoodOutput = workspace?.lastGoodOutput ?? '';
     this.lastGoodLang = workspace?.lastGoodLang ?? 'json';
     // 恢复该 tab 原输入对应的前缀确认。
@@ -1766,7 +1775,8 @@ export class AppController {
     }
     if (this.dom.escapeStyleSelect) {
       this.dom.escapeStyleSelect.hidden = !isEscape;
-      this.dom.escapeStyleSelect.value = this.escapeStyle;
+      const alias = this.escapeStyle === 'java' && !this.dom.escapeStyleSelect.querySelector('option[value="java"]');
+      this.dom.escapeStyleSelect.value = alias ? 'json' : this.escapeStyle;
     }
     // FR-I5：方向二选一常驻显示，选中态一眼可见
     if (this.dom.escapeDirSeg) this.dom.escapeDirSeg.hidden = !isEscape;
@@ -1970,6 +1980,7 @@ export class AppController {
     this.inputPathDocument = null;
     this.state = null;
     this.escapeOutput = '';
+    this.escapeRange = undefined;
     if (!keepPanel) this.panel.release();
     this.dom.fixbar.hidden = true;
     this.syncTargetHint();
@@ -2084,6 +2095,7 @@ export class AppController {
       this.out.setHighlight(true);
       this.state = null;
       this.escapeOutput = '';
+      this.escapeRange = undefined;
       this.lastGoodOutput = '';
       this.strippedPrefix = '';
       this.renderEmpty();
@@ -2279,6 +2291,7 @@ export class AppController {
    */
   private renderEscape(text: string, stats: ConvertResult['stats'], res: EscapeResult): void {
     this.escapeOutput = res.output;
+    this.escapeRange = !res.ok && text === this.input ? res.range : undefined;
 
     if (!res.ok) {
       // FR-I3：失败不返回部分结果，保留旧输出置灰 + 禁用复制/下载
@@ -2287,10 +2300,13 @@ export class AppController {
       this.dom.staleBadge.hidden = !this.lastGoodOutput;
       this.dom.editorOut.classList.add('is-stale');
       this.setButtons(false);
-      this.setStatus(res.error ?? '转义失败', 'error');
+      const position = this.escapeRange;
+      const message = res.error ?? '转义失败';
+      if (position) this.in.highlightLine(position.line);
+      else this.in.clearHighlight();
+      this.setStatus(position ? '第 ' + position.line + ' 行第 ' + position.col + ' 列 · ' + message : message, 'error');
       renderFixbar(this.dom.fixbar, null);
       this.clearSuggestion();
-      this.dom.typePanel.hidden = true;
       this.updateStats(text, this.lastGoodOutput, stats);
       return;
     }
@@ -2303,7 +2319,7 @@ export class AppController {
     this.setButtons(!!res.output);
     renderFixbar(this.dom.fixbar, null);
     // FR-I6：剥了外层引号必须说出来，让操作可追溯
-    this.setStatus(res.output ? res.note ?? '已完成' : '已完成 · 结果为空字符串');
+    this.setStatus((res.note ?? '已完成') + (res.output ? '' : ' · 结果为空字符串'));
     this.clearSuggestion();
     this.dom.typePanel.hidden = true;
     this.updateStats(text, res.output, stats);
@@ -2507,6 +2523,13 @@ export class AppController {
   }
 
   private setButtons(enabled: boolean): void {
+    // 临时的成功反馈属于上一次输出。切换输入、风格或处理状态时立即撤回。
+    if (this.copyFeedbackTimer !== undefined) {
+      window.clearTimeout(this.copyFeedbackTimer);
+      this.copyFeedbackTimer = undefined;
+      (this.dom.copyLabel ?? this.dom.btnCopy).textContent = '复制';
+      this.dom.btnCopy.classList.remove('btn--flash');
+    }
     // FR-E8：无有效输出时全部禁用；失败态仅「转换」可用（FR-D7）
     this.dom.btnCopy.disabled = !enabled;
     if (this.dom.btnCompare) this.dom.btnCompare.disabled = !enabled;
@@ -2544,6 +2567,10 @@ export class AppController {
   }
 
   private setStatus(msg: string, kind: 'ready' | 'error' | 'pending' | 'processing' | 'idle' = 'ready'): void {
+    if (this.errorEl && (kind !== 'error' || msg !== this.lastErrorText)) {
+      this.errorEl.remove();
+      this.errorEl = null;
+    }
     this.dom.statusMsg.textContent = msg;
     this.dom.statusMsg.dataset.phase = kind;
     // 320px 下长错误会被省略号截断；title 让悬停仍能读到完整文案。

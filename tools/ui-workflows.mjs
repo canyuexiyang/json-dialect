@@ -933,3 +933,61 @@ export async function verifyTypeBatch(ctx) {
     }, { panel: width === 320, dark: width === 320, height: 856 });
   }
 }
+
+export async function verifyEscapes(ctx) {
+  const { check } = ctx;
+  for (const width of [320, 1100]) {
+    await workflow(ctx, '文本转义 ' + width, width, async page => {
+      await page.click('#tabEscape');
+      await page.click('#escapeDirDecode');
+      await page.select('#escapeStyleSelect', 'url');
+      await pasteIntoEmpty(page, '%F0%9F%98%80+a%2Bb');
+      const url = await copiedOutput(page);
+      await page.select('#escapeStyleSelect', 'form');
+      const form = await copiedOutput(page);
+      check(width + ' · 相同输入按 URL 组件或表单值分别解码加号',
+        url === '😀+a+b' && form === '😀 a+b', { url, form });
+      await page.click('#btnClear');
+      await page.select('#escapeStyleSelect', 'base64url');
+      await pasteIntoEmpty(page, '"8J-YgGE"');
+      check(width + ' · 无补位 Base64url 解码完整 UTF-8 文本', await copiedOutput(page) === '😀a');
+      await page.select('#escapeStyleSelect', 'base64');
+      const guard = await page.evaluate(() => ({
+        disabled: ['#btnReuse', '#btnCopy', '#btnDownload'].every(sel => document.querySelector(sel).disabled),
+        copyReset: document.querySelector('#copyLabel').textContent === '复制',
+        error: document.querySelector('#statusMsg').textContent, stale: !document.querySelector('#staleBadge').hidden,
+      }));
+      check(width + ' · 不混用字母表，失败时旧输出禁止复用或复制',
+        guard.disabled && guard.copyReset && guard.stale && guard.error.includes('Base64url'), guard);
+      await page.click('#btnErrorDetail');
+      await page.waitForSelector('#errorDetail .errdetail__head button');
+      await page.click('#errorDetail .errdetail__head button');
+      check(width + ' · 从错误详情选中首个非法字符', await page.evaluate(() => getSelection().toString()) === '-');
+      await page.click('#btnClear');
+      await pasteIntoEmpty(page, '\r\n  "5Lit\r\nZ h=="');
+      await page.keyboard.down('Alt');
+      await page.keyboard.press('e');
+      await page.keyboard.up('Alt');
+      const position = await page.evaluate(() => ({
+        selection: getSelection().toString(), message: document.querySelector('#statusMsg').textContent,
+        fits: ['.detectbar', '.toolbar'].every(s => {
+          const el = document.querySelector(s);
+          return el.scrollWidth <= el.clientWidth + 1;
+        }),
+      }));
+      check(width + ' · Alt+E 越过引号、CRLF 和空白，定位非零填充位且无横向滚动',
+        position.selection === 'h' && position.message.includes('第 3 行第 2 列') && position.fits, position);
+      await screenshot(page, 'escape-error-' + width);
+      await page.click('#btnClear');
+      await page.select('#escapeStyleSelect', 'json');
+      await page.click('#escapeDirEncode');
+      await pasteIntoEmpty(page, "  'abc' ");
+      const encoded = await copiedOutput(page);
+      await page.click('#btnReuse');
+      await page.click('#escapeDirDecode');
+      const original = await copiedOutput(page);
+      check(width + ' · 转义结果送回输入可还原单引号及外围空格',
+        encoded.includes('\\u0027') && original === "  'abc' ", { encoded, original });
+    }, { panel: width === 320, dark: width === 320, height: 820 });
+  }
+}

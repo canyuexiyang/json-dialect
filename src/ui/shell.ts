@@ -12,6 +12,7 @@
  * 承载形态：侧边栏 / 独立标签页
  */
 import type { DomRefs } from './controller.js';
+import { VISIBLE_ESCAPE_STYLES, ESCAPE_LABEL } from '../core/escapeText.js';
 
 export type SurfaceKind = 'panel' | 'tab';
 
@@ -112,9 +113,7 @@ __WIDTH_HINT__
 
   <!-- v1.5 / D3：转义风格；JSON 与 Java 的字符串转义表逐字符等价，合并为一个选项 -->
   <select id="escapeStyleSelect" aria-label="转义风格" hidden>
-    <option value="json">JSON / Java 字符串</option>
-    <option value="url">URL 百分号</option>
-    <option value="base64">Base64</option>
+    ${VISIBLE_ESCAPE_STYLES.map(style => '<option value="' + style + '">' + ESCAPE_LABEL[style] + '</option>').join('')}
   </select>
 
   <!-- FR-I5：方向是显式的二选一，常驻可见 -->
