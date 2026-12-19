@@ -141,7 +141,9 @@ export function decodeStringBody(
     } else if (style === 'python' && (n === 'a' || n === 'v')) {
       out += n === 'a' ? '\u0007' : '\u000b';
     } else if ((style === 'python' || style === 'java') && /[0-7]/.test(n)) {
-      const octal = body.slice(i, i + 3).match(/^[0-7]{1,3}/)![0];
+      // Java 八进制字符最多为 377。以 4…7 起始时只能再读取一位。
+      const width = style === 'java' && n >= '4' ? 2 : 3;
+      const octal = body.slice(i, i + width).match(/^[0-7]{1,3}/)![0];
       out += String.fromCharCode(parseInt(octal, 8));
       i += octal.length - 1;
     } else if (n === 'u' || (style === 'python' && (n === 'x' || n === 'U'))) {

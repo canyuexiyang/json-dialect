@@ -248,6 +248,18 @@ function isWrappedByQuotes(text: string, quote: string): boolean {
 }
 
 /**
+ * JSON 内容编码会保留单引号。只在未包裹结果恰好会被默认解码误剥壳时，
+ * 以合法 JSON 的 Unicode 转义明确标出这对内容引号，连同首尾空白一起保留。
+ */
+function protectContentQuotes(output: string): string {
+  const trimmed = output.trim();
+  if (!isWrappedByQuotes(trimmed, "'")) return output;
+  const first = output.length - output.trimStart().length;
+  return output.slice(0, first) + '\\u0027' + trimmed.slice(1, -1)
+    + '\\u0027' + output.slice(first + trimmed.length);
+}
+
+/**
  * 剥离一对配对的外层引号（FR-I6）。
  *
  * 【为什么只在「去除转义」时做】
@@ -316,6 +328,10 @@ export function escapeText(
     if (dir === 'encode' && opts.wrapQuotes) {
       output = '"' + output + '"';
       note = note ? `${note}；已包裹外层引号` : '已包裹外层引号';
+    } else if (dir === 'encode' && (style === 'json' || style === 'java')) {
+      const safe = protectContentQuotes(output);
+      if (safe !== output) note = '首尾单引号已用 \\u0027 保留';
+      output = safe;
     }
     checkOutputSize(output.length);
     return { ok: true, output, note };
