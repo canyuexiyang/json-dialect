@@ -1768,3 +1768,62 @@ export async function verifyPolicy({ browser, base, check }) {
     } finally { await page.close(); }
   }
 }
+
+/** Chromium 模拟浅深两套系统配色。只检查状态辨认和可操作性，不代替 Windows 实机。 */
+export async function verifyForcedColors(ctx) {
+  const { check } = ctx;
+  for (const width of [320, 1080]) {
+    const panel = width === 320;
+    await workflow(ctx, '系统对比度 ' + width, width, async page => {
+      const session = await page.createCDPSession();
+      try {
+        await session.send('Emulation.setEmulatedMedia', { features: [
+          { name: 'forced-colors', value: 'active' },
+          { name: 'prefers-color-scheme', value: panel ? 'light' : 'dark' },
+          { name: 'prefers-reduced-motion', value: 'reduce' },
+        ] });
+        await page.waitForFunction(() => matchMedia('(forced-colors: active)').matches);
+        // 减少动画时仍可能采样到过渡的起始帧，待下一帧布局完成再取激活项颜色。
+        const painted = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+        const highlighted = selector => page.$eval(selector, el => {
+          const style = getComputedStyle(el);
+          const label = el.querySelector('span, strong');
+          // 同色文字背板会完全遮住文字。仅选中项用系统前景/背景配对且单独关闭背板。
+          return style.forcedColorAdjust === 'none' && style.color !== style.backgroundColor &&
+            style.backgroundColor !== 'rgba(0, 0, 0, 0)' && (!label || getComputedStyle(label).color === style.color);
+        });
+        await page.click('[data-example=library]');
+        await page.waitForSelector('.examples input');
+        const first = await page.$eval('.examples [aria-selected=true]', el => el.id);
+        await page.keyboard.press('ArrowDown');
+        await painted();
+        const current = await page.$eval('.examples [aria-selected=true]', el => el.id);
+        check(width + ' · 对比度模式下示例高亮随键盘移动且选项名称不被背板遮挡',
+          current !== first && await highlighted('.examples [aria-selected=true]') &&
+          !await highlighted('.examples [aria-selected=false]'));
+        await screenshot(page, 'contrast-examples-' + width);
+        await page.keyboard.press('Escape');
+        await page.click('#tabEscape');
+        await page.click('#escapeDirDecode');
+        await painted();
+        check(width + ' · 系统色显示当前页和切换后的转义方向',
+          await highlighted('#tabEscape') && !await highlighted('#tabFormat') &&
+          await highlighted('#escapeDirDecode') && !await highlighted('#escapeDirEncode'));
+        await page.click('#stripQuotes');
+        await page.click('#stripQuotes');
+        const native = await page.$eval('#stripQuotes', el => el.checked && getComputedStyle(el).appearance === 'auto');
+        await page.focus('#editorIn .cm-content');
+        await page.waitForSelector('#editorIn .cm-editor.cm-focused');
+        const status = await page.$eval('#editorIn .cm-editor', el => ({
+          outline: getComputedStyle(el).outlineStyle,
+          reduced: matchMedia('(prefers-reduced-motion: reduce)').matches &&
+            document.getAnimations().every(a => a.effect.getTiming().duration <= 1),
+          fits: document.documentElement.scrollWidth <= innerWidth,
+        }));
+        check(width + ' · 复选框使用系统外观，编辑器焦点可见，减少动画且无页面横向溢出',
+          native && status.outline === 'solid' && status.reduced && status.fits, { native, status });
+        await screenshot(page, 'contrast-escape-' + width);
+      } finally { await session.detach(); }
+    }, { panel, height: 720 });
+  }
+}

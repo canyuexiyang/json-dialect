@@ -3190,3 +3190,39 @@ body.theme-dark .cmp__dialog {
   .app .pane__head { gap: 4px; }
   .app .stats { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
+
+/* Windows 对比度主题会移除阴影和自定义背景。为当前工作区、方向和列表光标提供系统高亮色。
+   焦点和激活项分别使用轮廓和填充，系统调色时也能分辨两者。 */
+@media (forced-colors: active) {
+  :is(.app, dialog, .sel__menu) :is(
+    [aria-selected='true']:not(.sel__opt), .sel__opt--active,
+    button[aria-pressed='true'], button[aria-current], .jd-find .cm-button.has-options
+  ):not(:disabled) {
+    /* 仅在系统配色的激活项内停用文字背板，避免 HighlightText 被同色背板盖住。 */
+    forced-color-adjust: none;
+    box-shadow: none;
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+    outline-color: CanvasText;
+  }
+
+  :is(.app, dialog) :is([aria-selected='true'], button[aria-pressed='true'], button[aria-current]):not(:disabled) * {
+    color: HighlightText;
+    background: transparent;
+  }
+
+  .editor .cm-editor.cm-focused,
+  .editor .cm-line.cm-errorLine,
+  .cmp .cmp__row--cursor,
+  .editor .cm-searchMatch-selected {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .editor .cm-errorText { text-decoration-color: CanvasText; }
+  .editor .cm-searchMatch:not(.cm-searchMatch-selected) { outline: 1px dotted CanvasText; }
+
+  .wrapq input[type='checkbox'] { appearance: auto; }
+  .wrapq input[type='checkbox']:checked::after { content: none; }
+  :is(.app, dialog) :is(button:disabled, .wrapq.is-disabled) { opacity: 1; color: GrayText; }
+}

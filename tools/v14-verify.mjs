@@ -22,7 +22,7 @@ import process from 'node:process';
 import { withBrowser, preparePage, selectAll } from './ui-harness.mjs';
 import {
   verifyPolicy, verifyProcessing, verifyTyping, verifyLimits, verifyReview, verifyClipboard, verifyExtraction, verifyTable, verifyRedaction, verifyBatchReview, verifyBatchFiles,
-  verifyComparison, verifyRefresh, verifyStringExplorer, verifyTypeBatch, verifyEscapes, verifyEscapeFlow, verifyKeyboard, verifyFindPanel, verifyExamples, verifyCharacters, verifyTableProfile,
+  verifyComparison, verifyRefresh, verifyStringExplorer, verifyTypeBatch, verifyEscapes, verifyEscapeFlow, verifyKeyboard, verifyForcedColors, verifyFindPanel, verifyExamples, verifyCharacters, verifyTableProfile,
 } from './ui-workflows.mjs';
 
 const OUT = process.env.JSON_DIALECT_UI_SHOTS ?? '.tmp/verify-ui';
@@ -1057,6 +1057,7 @@ await withBrowser(async (browser, base) => {
   await verifyEscapes({ browser, base, check });
   await verifyEscapeFlow({ browser, base, check });
   await verifyKeyboard({ browser, base, check });
+  await verifyForcedColors({ browser, base, check });
   await verifyFindPanel({ browser, base, check });
   await verifyExamples({ browser, base, check });
   await verifyCharacters({ browser, base, check });
