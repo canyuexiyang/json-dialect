@@ -83,6 +83,17 @@ afterEach(() => {
 });
 
 describe('批次审阅与修订', () => {
+  it('批次高亮、出错位置和修订单条时的选区可覆盖整个无效转义', async () => {
+    await open('1\r\n{"🍏":"啊\\u0zzz"}\r3');
+    const row = await expand();
+    expect(row.querySelector('mark')!.textContent).toBe('\\u0zzz');
+    query('.batch-row__edit').click();
+    type('{\n  "🍀": "OK\\q"}');
+    query('.batch-repair__check').click();
+    await vi.waitFor(() => expect(edit().getAttribute('aria-invalid')).toBe('true'));
+    expect(edit().value.slice(edit().selectionStart, edit().selectionEnd)).toBe('\\q');
+  });
+
   it('多值错误提供批量入口，混合换行与非 BMP 字符后的错误可精确定位', async () => {
     app.setInput(original);
     const action = query('#suggestBox button');

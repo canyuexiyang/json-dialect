@@ -1,7 +1,7 @@
 import { decimalIdentity } from './decimal.js';
 import { COMPARE_OVER_LIMIT, MAX_COMPARE_CHARS } from './diff.js';
 import { DiffIgnores, type DiffPathRule } from './diffRules.js';
-import { errAt, ParseError } from './errors.js';
+import { errAt, ParseError, selectionWidth } from './errors.js';
 import { keyToString, type JVal } from './ir.js';
 import { lex } from './lexer.js';
 import { parseJson } from './parse/json.js';
@@ -49,7 +49,7 @@ export interface ArrayFallback extends ArrayMismatch {
 }
 
 export type StructuralResult =
-  | { ok: false; message: string; side?: 'left' | 'right'; line?: number; col?: number }
+  | { ok: false; message: string; side?: 'left' | 'right'; line?: number; col?: number; width?: number }
   | {
       ok: true;
       changes: StructuralChange[];
@@ -155,7 +155,10 @@ export function compareStructure(leftText: string, rightText: string, options: S
     if (!rightText.trim()) return { ok: false, side, message: '请输入 JSON' };
     right = readJson(rightText);
   } catch (error) {
-    if (error instanceof ParseError) return { ok: false, side, message: error.message, line: error.line, col: error.col };
+    if (error instanceof ParseError) return {
+      ok: false, side, message: error.message, line: error.line, col: error.col,
+      ...selectionWidth(error, side === 'left' ? leftText : rightText),
+    };
     throw error;
   }
 

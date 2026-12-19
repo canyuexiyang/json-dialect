@@ -135,6 +135,16 @@ describe('独立对比 · 读取与定位', () => {
     expect(setData).toHaveBeenCalledWith('text/plain', raw.replace('4', '46'));
   });
 
+  it('对比两侧的无效 JSON，精确选中错误字面量，混合换行保持列号', () => {
+    launch('{\r\n  "🍏":"sp\\q"}', '{"ok":\r012}');
+    run().click();
+    expect(selection(left())).toBe('\\q');
+    type(left(), '{}');
+    run().click();
+    expect(selection(right())).toBe('012');
+    expect(remark()).toContain('前导零');
+  });
+
   it('只定位出错一侧，超出比较上限的初始输入明确提示，文件无须加载进编辑器', () => {
     launch('x'.repeat(200001), '{\r\n"🍏":}');
     expect(left().value).toBe('');

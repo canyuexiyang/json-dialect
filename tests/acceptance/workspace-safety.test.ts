@@ -23,6 +23,16 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
+it('Alt+E 精确选中错误转义而不破坏混合换行；已有旧输出仍然不可导出', async () => {
+  const { app, internal, dom } = await setup('{"a":1}');
+  const source = '{\r\n  "a": 1,\r  "🍏":"偏移\\u00z9"}';
+  app.setInput(source);
+  document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', key: 'e', altKey: true, bubbles: true }));
+  expect(internal.in.getSelectedText()).toBe('\\u00z9');
+  expect(app.input).toBe(source);
+  expect(dom.btnCopy.disabled && dom.btnDownload.disabled).toBe(true);
+});
+
 it('格式化页的 Map 覆盖不会污染同路径 JSON，也不会在返回 Map 后复活', async () => {
   const { app, dom } = await setup('{id=00042}');
   const select = dom.typePanel.querySelector<HTMLSelectElement>('select.typedrop')!;

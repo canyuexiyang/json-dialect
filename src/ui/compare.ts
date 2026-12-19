@@ -326,7 +326,7 @@ export function openIndependentCompare(leftInitial: string, rightInitial: string
       const structure = compareStructure(leftText, rightText, compareOptions);
       if (!structure.ok) {
         const target = structure.side === 'left' ? left : structure.side === 'right' ? right : undefined;
-        target?.error(structure.line, structure.col);
+        target?.error(structure.line, structure.col, structure.width);
         const side = structure.side === 'left' ? '左侧输入 · ' : structure.side === 'right' ? '右侧输入 · ' : '';
         announce(side + structure.message, true);
         return;

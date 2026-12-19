@@ -92,7 +92,7 @@ export function showBatchRepair(
           start = index + 1;
         }
         const at = Math.min(value.length, start + checked.error.col);
-        edit.setSelectionRange(at, at + (value.codePointAt(at)! > 0xffff ? 2 : 1));
+        edit.setSelectionRange(at, at + (checked.error.width ?? (value.codePointAt(at)! > 0xffff ? 2 : 1)));
         return;
       }
       if (result.error || result.rows.length !== 1 || checked?.status !== 'success') {

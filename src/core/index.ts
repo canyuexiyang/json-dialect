@@ -20,7 +20,7 @@ import { toJson } from './serialize/toJson.js';
 import { toPython, type TypeOverride } from './serialize/toPython.js';
 import { toJavaEsc } from './serialize/toJavaEsc.js';
 import { marksToFixes, dedupeFixes, type FixEntry, type DuplicateInfo } from './fixLog.js';
-import { Deadline, ParseError, TimeoutError } from './errors.js';
+import { Deadline, ParseError, TimeoutError, selectionWidth } from './errors.js';
 import { findLogPrefix } from './logPrefix.js';
 import { ProcessingLimitError } from './limits.js';
 import { originalPosition, renderDocument, withRendering } from './render.js';
@@ -61,7 +61,7 @@ export interface ConvertResult {
   duplicates?: DuplicateInfo;
   /** 首个由转换引入的键冲突。 */
   keyConflict?: { line: number; col: number; key: string };
-  error?: { kind: string; line: number; col: number; message: string; overridePath?: string };
+  error?: { kind: string; line: number; col: number; message: string; overridePath?: string; width?: number };
   /** 自动判定失败后复用这次打分生成格式建议。 */
   formatScores?: DetectResult['scores'];
   /** FR-D13：解析失败且疑似日志前缀时给出一键剥离入口 */
@@ -309,7 +309,8 @@ function convertWithDeadline(
     prefixHint: hint,
     formatScores,
     error: primaryError
-      ? { kind: primaryError.kind, line: primaryError.line, col: primaryError.col, message: primaryError.message }
+      ? { kind: primaryError.kind, line: primaryError.line, col: primaryError.col, message: primaryError.message,
+        ...selectionWidth(primaryError, text) }
       : { kind: 'unexpected_char', line: 1, col: 0, message: '第 1 行第 0 列：解析失败' },
   };
 }

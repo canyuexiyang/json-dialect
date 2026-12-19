@@ -20,7 +20,7 @@ export interface CompareInput {
   get(): CompareSource;
   set(source: CompareSource): void;
   jump(location: { start: number; end: number; line: number }): void;
-  error(line?: number, col?: number): void;
+  error(line?: number, col?: number, width?: number): void;
 }
 
 /** textarea 会把 CR / CRLF 显示为 LF。保留未编辑的两端及原始粘贴内容，以便报告偏移指向原文件。 */
@@ -182,7 +182,7 @@ export function createCompareInput(side: '左侧' | '右侧', initial: string, h
     if (Number.isFinite(height)) field.scrollTop = height * (line - 1);
   }
 
-  function error(line = 1, col = 0): void {
+  function error(line = 1, col = 0, width?: number): void {
     field.setAttribute('aria-invalid', 'true');
     const text = field.value;
     let start = 0;
@@ -193,7 +193,8 @@ export function createCompareInput(side: '左侧' | '右侧', initial: string, h
     }
     const at = Math.min(start + col, text.length);
     const coords = sourceCoordinates(get().text);
-    jump({ start: coords.toSource(at), end: coords.toSource(at + ((text.codePointAt(at) ?? 0) > 0xffff ? 2 : 1)), line });
+    const size = width ?? ((text.codePointAt(at) ?? 0) > 0xffff ? 2 : 1);
+    jump({ start: coords.toSource(at), end: coords.toSource(at + size), line });
   }
 
   set({ text: initial.length <= MAX_COMPARE_CHARS ? initial : '' });

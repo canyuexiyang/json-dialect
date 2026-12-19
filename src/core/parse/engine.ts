@@ -17,6 +17,7 @@ import { ParseError, TimeoutError, errAt, type Deadline } from '../errors.js';
 import { lineBreakWidth } from '../lines.js';
 import { MAX_DOCUMENT_DEPTH } from '../limits.js';
 import { ValueIndex, type ValueSlot } from './valueIndex.js';
+import { badJsonNumber, readJsonString } from './jsonDiagnostics.js';
 import { stringPrefix } from './pythonSyntax.js';
 import { decimalInteger, isRadixInteger } from '../pythonInteger.js';
 export type { ValueSlot } from './valueIndex.js';
@@ -189,8 +190,8 @@ export function parseValue(
       marks.push(mk('quote_normalized', t, t.raw, '双引号字符串'));
     }
     if (t.marks.length) marks.push(...t.marks);
+    if (strict && !isPy) return readJsonString(t);
     try {
-      if (strict && !isPy) return JSON.parse(t.raw) as string;
       const body = t.body ?? t.raw.slice(t.triple ? 3 : 1, t.closed === false ? undefined : t.triple ? -3 : -1);
       // Python 在词法阶段统一源码换行；字面量中的反斜杠 r 仍需解码成 CR。
       const content = isPy ? body.replace(/\r\n?/g, '\n') : body;
@@ -263,7 +264,7 @@ export function parseValue(
       return normalized;
     }
     if (strict && !isPy && !JSON_NUMBER.test(raw)) {
-      return die('bad_value', t, 'JSON 数字格式无效');
+      throw badJsonNumber(t);
     }
     if (isPy && !PYTHON_NUMBER.test(raw)) return die('bad_value', t, 'Python 数字格式无效');
     const digits = isPy ? raw.replace(/_/g, '') : raw;

@@ -662,8 +662,9 @@ export class AppController {
     }
     const view = this.in.view;
     const line = view.state.doc.line(Math.max(1, Math.min(error.line, view.state.doc.lines)));
-    view.dispatch({ selection: { anchor: Math.min(line.to, line.from + Math.max(0, error.col)) }, scrollIntoView: true });
-    view.focus();
+    const at = Math.min(line.to, line.from + Math.max(0, error.col));
+    this.activePane = 'in';
+    this.in.selectRange(at, Math.min(line.to, at + (error.width ?? 0)));
   }
 
   private openCommands(): void {

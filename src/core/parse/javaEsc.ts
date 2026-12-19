@@ -1,6 +1,7 @@
 /** Java 转义输入：先解码字符串外壳，再解析完整的内部 JSON。 */
 import { lex, type Token } from '../lexer.js';
 import { decodeStringBody } from '../escape.js';
+import { readJsonString } from './jsonDiagnostics.js';
 import { parseJson } from './json.js';
 import type { ParseOptions, ParseOut } from './engine.js';
 import { errAt, ParseError, type Deadline } from '../errors.js';
@@ -22,12 +23,8 @@ export function parseJavaEsc(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): Pa
     if (outer.length !== 1 || token.type !== 'string' || token.quote !== '"' || token.triple || !token.closed) {
       throw errAt('unexpected_char', outer[1] ?? token, '需要一段完整的双引号包裹字符串');
     }
-    try {
-      // Java 目标按 JSON 字符串规则生成外壳，严格回读用同一套语法。
-      inner = JSON.parse(token.raw) as string;
-    } catch {
-      throw errAt('bad_value', token, 'Java 外层字符串转义无效');
-    }
+    // Java 目标按 JSON 字符串规则生成外壳，严格回读用同一套语法。
+    inner = readJsonString(token);
     wrapper = token;
   } else {
     const raw = opts.rawText ?? toks.map((t) => t.raw).join('');
@@ -38,13 +35,20 @@ export function parseJavaEsc(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): Pa
     return parseJson(innerToks, { ...opts, rawText: inner });
   } catch (error) {
     if (!(error instanceof ParseError) || !wrapper || !error.span) throw error;
+    const { raw, start: origin, line } = wrapper;
     let offset = 1;
-    for (let i = 0; i < error.span.start && offset < wrapper.raw.length - 1; i++) {
-      opts.deadline?.check();
-      offset += wrapper.raw[offset] !== '\\' ? 1 : wrapper.raw[offset + 1] === 'u' ? 6 : 2;
-    }
+    let consumed = 0;
+    const advance = (limit: number) => {
+      while (consumed < limit && offset < raw.length - 1) {
+        opts.deadline?.check();
+        offset += raw[offset] !== '\\' ? 1 : raw[offset + 1] === 'u' ? 6 : 2;
+        consumed++;
+      }
+      return origin + offset;
+    };
+    const start = advance(error.span.start);
     const col = wrapper.col + offset;
-    const start = wrapper.start + offset;
-    throw new ParseError(error.kind, wrapper.line, col, error.detail, { line: wrapper.line, col, start, end: start });
+    const end = advance(error.span.end);
+    throw new ParseError(error.kind, line, col, error.detail, { line, col, start, end });
   }
 }

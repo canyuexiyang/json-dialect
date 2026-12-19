@@ -38,7 +38,7 @@ export function batchErrorOffset(input: string, row: BatchRow): number | undefin
   return offset;
 }
 
-function snippet(details: HTMLElement, label: string, text: string, from: number, to: number, mark?: number): void {
+function snippet(details: HTMLElement, label: string, text: string, from: number, to: number, mark?: number, width?: number): void {
   const limit = 10000;
   let start = Math.max(from, Math.min(to - limit, (mark ?? from) - 5000));
   if (start > from && text.charCodeAt(start) >= 0xdc00 && text.charCodeAt(start) <= 0xdfff) start--;
@@ -47,7 +47,7 @@ function snippet(details: HTMLElement, label: string, text: string, from: number
   heading.textContent = label + (to - from > limit ? '（节选）' : '');
   const pre = document.createElement('pre');
   if (mark !== undefined && mark < to && mark >= start && mark < start + limit) {
-    const end = Math.min(to, mark + ((text.codePointAt(mark) ?? 0) > 0xffff ? 2 : 1));
+    const end = Math.min(to, mark + (width ?? ((text.codePointAt(mark) ?? 0) > 0xffff ? 2 : 1)));
     const error = document.createElement('mark');
     error.textContent = text.slice(mark, end);
     pre.append((start > from ? '…' : '') + text.slice(start, mark), error, preview(text, end, to, Math.max(0, start + limit - end)));
@@ -95,7 +95,8 @@ export function renderBatchRow(input: string, row: BatchRow, actions: RowActions
   details.addEventListener('toggle', () => {
     if (!details.open || details.children.length > 1) return;
     const errorAt = batchErrorOffset(input, row);
-    snippet(details, '原文', input, row.start, row.end, errorAt);
+    const width = row.status === 'error' ? row.error.width : undefined;
+    snippet(details, '原文', input, row.start, row.end, errorAt, width);
     if (row.status === 'success') snippet(details, '导出内容', row.json, 0, row.json.length);
     const buttons = document.createElement('div');
     buttons.className = 'batch-row__actions';
@@ -108,7 +109,7 @@ export function renderBatchRow(input: string, row: BatchRow, actions: RowActions
       add('定位原文', () => actions.reveal!(row.start, row.end));
       if (errorAt !== undefined && errorAt < row.end) {
         const at = errorAt;
-        const end = Math.min(row.end, at + ((input.codePointAt(at) ?? 0) > 0xffff ? 2 : 1));
+        const end = Math.min(row.end, at + (width ?? ((input.codePointAt(at) ?? 0) > 0xffff ? 2 : 1)));
         add('定位错误', () => actions.reveal!(at, end), 'batch-row__locate-error');
       }
     }

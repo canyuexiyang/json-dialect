@@ -79,6 +79,14 @@ export function errAt(kind: ErrorKind, t: Token | undefined, detail?: string): P
   return new ParseError(kind, s.line, s.col, detail, s);
 }
 
+/** 仅为短且在同一行的实际片段扩选。未闭合的长字符串、缺失项等只定位到起点。 */
+export function selectionWidth(error: ParseError, text: string): { width?: number } {
+  if (!error.span || error.kind === 'unclosed_quote' || error.kind === 'missing_colon') return {};
+  const { start, end } = error.span;
+  if (end <= start || end - start > 80 || end > text.length || /[\r\n]/.test(text.slice(start, end))) return {};
+  return { width: end - start };
+}
+
 /** 分类名 → 展示文案（供 UI 直接取用） */
 export function kindText(kind: ErrorKind): string {
   return KIND_TEXT[kind];
