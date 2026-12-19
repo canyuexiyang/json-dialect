@@ -15,6 +15,7 @@
     "bench": "vitest run tests/bench --reporter=basic",
     "bench:browser": "node tools/bench-browser.mjs",
     "bench:typing": "node tools/bench-typing.mjs",
+    "bench:entry": "node tools/bench-entry.mjs",
     "check:privacy": "node tools/check-privacy.mjs",
     "check:package": "python3 tools/package_release.py --check",
     "package": "npm run check:notices && npm run build && npm run check:privacy && python3 tools/package_release.py",

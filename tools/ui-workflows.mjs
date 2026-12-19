@@ -1640,6 +1640,40 @@ export async function verifyBatchFiles(ctx) {
 
 export async function verifyTyping(ctx) {
   const { check } = ctx;
+  await workflow(ctx, '整段键入', 1140, async page => {
+    const editor = '#editorIn .cm-content';
+    await page.focus(editor);
+    const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+    const undo = async () => {
+      await page.keyboard.down(mod);
+      try { await page.keyboard.press('z'); } finally { await page.keyboard.up(mod); }
+    };
+    const text = Array(25_000).fill('{"id":9007199254740993,"ok":true}').join('\n');
+    await page.keyboard.sendCharacter(text);
+    check('一次键入 25,000 行后复制可得完整原始记录', await editorClipboardEvent(page) === text);
+    await page.waitForFunction(() => document.querySelector('#statusMsg').dataset.phase === 'error');
+    check('单值处理正确拒绝多行数据并禁用复制', await page.$eval('#btnCopy', el => el.disabled));
+    await page.evaluate(() => {
+      document.querySelector('#btnBatch').click();
+      document.querySelector('.batch-dialog [data-start]').click();
+    });
+    await page.waitForFunction(() => !document.querySelector('.batch-dialog [data-results]').hidden);
+    const summary = await page.$eval('.batch-dialog [data-summary]', el => el.textContent.replaceAll(',', ''));
+    check('继续按行处理 25,000 条全部成功', summary.includes('成功 25000 · 失败 0'), summary);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.batch-dialog', { hidden: true });
+    await page.focus(editor);
+    await selectAll(page);
+    const replacement = '{\r\n  "数据": "' + '🍏'.repeat(1030) + '"\r     }';
+    await page.keyboard.sendCharacter(replacement);
+    const changed = await editorClipboardEvent(page);
+    check('整段替换选区保留混合换行、代理对和末行缩进', changed === replacement,
+      [changed.length, changed.slice(0, 10), changed.slice(-10)]);
+    await undo();
+    check('单次撤销恢复被替换的 25,000 行', await editorClipboardEvent(page) === text);
+    await undo();
+    check('再撤销一次即回到空文档', await page.$eval('#statsIn', el => el.textContent.includes('字符 0')));
+  });
   await workflow(ctx, '大文档连续输入', 1150, async page => {
     const suffix = 'z'.repeat(1000012);
     const mod = process.platform === 'darwin' ? 'Meta' : 'Control';

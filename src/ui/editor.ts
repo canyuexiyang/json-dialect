@@ -172,30 +172,36 @@ function skipParser(doc: { lines: number; length: number }): boolean {
 }
 
 /**
- * Chrome 为普通单字符键入给出精确插入点时直接提交 CM 事务，避免从超长整行的 DOM
- * 反推一次编辑。选区、组合输入、自动更正、粘贴及位置不确定时沿用原生处理。
+ * Chrome 对多行 insertText 可能逐行改写 contenteditable，再让 CM 从 DOM 还原编辑。
+ * 大段插入直接形成一次可单独撤销的事务。超长单行上的单字符输入也可跳过整行反推。
+ * 仅接受明确的原生插入，DOM、事件范围与编辑器选区必须一致。组合输入、自动更正、
+ * 原生粘贴和多选仍分别走原有处理，确保输入法和剪贴板语义不变。
  */
-function insertOnLongLine(event: InputEvent, view: EditorView): boolean {
+function insertDirectly(event: InputEvent, view: EditorView): boolean {
   const { state } = view;
   const text = event.data;
-  if (!skipParser(state.doc) || !text || event.inputType !== 'insertText' || !event.cancelable ||
-      event.defaultPrevented || event.isComposing || view.compositionStarted || state.readOnly ||
-      !view.hasFocus || state.selection.ranges.length !== 1 || !state.selection.main.empty ||
-      text.length > 2 || !/^[^\r\n]$/u.test(text)) return false;
-  if (!event.isTrusted || event.dataTransfer || !event.getTargetRanges) return false;
+  if (!text || event.inputType !== 'insertText' || !event.cancelable || event.defaultPrevented ||
+      event.isComposing || view.compositionStarted || state.readOnly || !view.hasFocus ||
+      state.selection.ranges.length !== 1 || !event.isTrusted || event.dataTransfer || !event.getTargetRanges) return false;
+  const { from, to } = state.selection.main;
+  const bulk = text.length >= 2048;
+  if (!bulk && (!skipParser(state.doc) || from !== to || text.length > 2 || !/^[^\r\n]$/u.test(text))) return false;
   const ranges = event.getTargetRanges();
   const native = view.contentDOM.ownerDocument.getSelection();
-  if (ranges.length > 1 || native?.rangeCount !== 1 || !native.isCollapsed) return false;
-  const { startContainer, startOffset } = native.getRangeAt(0);
-  if (ranges.length && (!ranges[0].collapsed || ranges[0].startContainer !== startContainer ||
-      ranges[0].startOffset !== startOffset)) return false;
-  const pos = state.selection.main.head;
-  if (!view.contentDOM.contains(startContainer)) return false;
+  if (ranges.length > 1 || native?.rangeCount !== 1) return false;
+  const { startContainer, startOffset, endContainer, endOffset } = native.getRangeAt(0);
+  if (ranges.length && (ranges[0].startContainer !== startContainer || ranges[0].startOffset !== startOffset ||
+      ranges[0].endContainer !== endContainer || ranges[0].endOffset !== endOffset)) return false;
+  if (!view.contentDOM.contains(startContainer) || !view.contentDOM.contains(endContainer)) return false;
   try {
-    if (view.posAtDOM(startContainer, startOffset) !== pos) return false;
+    if (view.posAtDOM(startContainer, startOffset) !== from || view.posAtDOM(endContainer, endOffset) !== to) return false;
   } catch { return false; }
-  const insert = () => state.update(state.replaceSelection(text), { userEvent: 'input.type', scrollIntoView: true });
-  if (!state.facet(EditorView.inputHandler).some(handler => handler(view, pos, pos, text, insert))) {
+  const insert = () => state.update(state.replaceSelection(text), {
+    // 大段文字保留末行缩进。input.type 会触发 CM 自动修正行尾的右括号。
+    userEvent: bulk ? 'input' : 'input.type', scrollIntoView: true,
+    annotations: bulk ? [isolateHistory.of('full'), originalInsertions.of([{ from, to, insert: text }])] : [],
+  });
+  if (!state.facet(EditorView.inputHandler).some(handler => handler(view, from, to, text, insert))) {
     view.dispatch(insert());
   }
   return true;
@@ -390,7 +396,7 @@ export function createEditor(
         const before = tr.startState.field(endings);
         return before || tr.state.field(endings) ? [restoreEndings.of(before)] : [];
       }),
-      EditorView.domEventHandlers({ beforeinput: insertOnLongLine }),
+      EditorView.domEventHandlers({ beforeinput: insertDirectly }),
       EditorView.domEventObservers({
         paste(event) {
           pasted = event.clipboardData?.getData('text/plain') ?? '';
