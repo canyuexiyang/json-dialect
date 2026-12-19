@@ -20,10 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { withBrowser, preparePage, selectAll } from './ui-harness.mjs';
-import {
-  verifyPolicy, verifyProcessing, verifyTyping, verifyLimits, verifyReview, verifyClipboard, verifyExtraction, verifyTable, verifyRedaction, verifyBatchReview, verifyBatchFiles,
-  verifyComparison, verifyRefresh, verifyStringExplorer, verifyTypeBatch, verifyEscapes, verifyEscapeFlow, verifyKeyboard, verifyForcedColors, verifyFindPanel, verifyExamples, verifyCharacters, verifyTableProfile,
-} from './ui-workflows.mjs';
+import * as workflows from './ui-workflows.mjs';
 
 const OUT = process.env.JSON_DIALECT_UI_SHOTS ?? '.tmp/verify-ui';
 fs.mkdirSync(OUT, { recursive: true });
@@ -1035,39 +1032,35 @@ async function verifyApp(browser, BASE) {
   await page.close();
 }
 
+// 不带参数运行全部用例。局部调试显式列出名称，拒绝拼错的名称或空集合。
+const suites = {
+  verifyPanel: async ({ browser, base }) => {
+    for (const width of WIDTHS) await verifyPanel(browser, base, width);
+  },
+  verifyDark: ({ browser, base }) => verifyDark(browser, base),
+  verifyApp: ({ browser, base }) => verifyApp(browser, base),
+  ...workflows,
+};
+const args = process.argv.slice(2);
+if (args.length === 1 && args[0] === '--list') {
+  console.log(Object.keys(suites).join('\n'));
+  process.exit(0);
+}
+const chosen = args.length ? [...new Set(args.slice(1))] : Object.keys(suites);
+if ((args.length && args[0] !== '--only') || !chosen.length || chosen.some(name => !Object.hasOwn(suites, name))) {
+  console.error('选择指定用例请用 npm run verify:ui -- --only verifyTyping verifyPolicy，--list 列出全部名称');
+  process.exit(2);
+}
+if (args.length) console.log('局部回归 · ' + chosen.join(' '));
 await withBrowser(async (browser, base) => {
-  for (const width of WIDTHS) await verifyPanel(browser, base, width);
-  await verifyDark(browser, base);
-  await verifyApp(browser, base);
-  await verifyPolicy({ browser, base, check });
-  await verifyProcessing({ browser, base, check });
-  await verifyTyping({ browser, base, check });
-  await verifyLimits({ browser, base, check });
-  await verifyReview({ browser, base, check });
-  await verifyClipboard({ browser, base, check });
-  await verifyExtraction({ browser, base, check });
-  await verifyTable({ browser, base, check });
-  await verifyRedaction({ browser, base, check });
-  await verifyBatchReview({ browser, base, check });
-  await verifyBatchFiles({ browser, base, check });
-  await verifyComparison({ browser, base, check });
-  await verifyRefresh({ browser, base, check });
-  await verifyStringExplorer({ browser, base, check });
-  await verifyTypeBatch({ browser, base, check });
-  await verifyEscapes({ browser, base, check });
-  await verifyEscapeFlow({ browser, base, check });
-  await verifyKeyboard({ browser, base, check });
-  await verifyForcedColors({ browser, base, check });
-  await verifyFindPanel({ browser, base, check });
-  await verifyExamples({ browser, base, check });
-  await verifyCharacters({ browser, base, check });
-  await verifyTableProfile({ browser, base, check });
+  for (const name of chosen) await suites[name]({ browser, base, check });
 });
 
 const okCount = report.filter((r) => r.ok).length;
 for (const r of report) console.log(`${r.ok ? '✅' : '❌'} ${r.name}${r.ok ? '' : '  ' + JSON.stringify(r.detail)}`);
 for (const e of errors) console.log('⚠️  ' + e);
 console.log(`\n${okCount}/${report.length} 通过`);
+if (!report.length) fail.push('本次没有执行断言，请检查环境和用例选择');
 if (fail.length || errors.length) {
   console.log('失败项：\n' + [...fail, ...errors].join('\n'));
   process.exit(1);
