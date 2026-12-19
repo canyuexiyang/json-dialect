@@ -232,3 +232,139 @@ describe('表格查看', () => {
     expect(table()).toBeNull();
   });
 });
+
+describe('字段分布与组合条件', () => {
+  const pinned = () => Array.from(table().querySelectorAll<HTMLButtonElement>('.record-table__pinned button'));
+  const profile = () => document.querySelector<HTMLDialogElement>('dialog.profile[open]')!;
+  const options = () => Array.from(profile().querySelectorAll<HTMLElement>('.profile__list [role=option]'));
+  const filterValue = (text: string) => {
+    search().value = text;
+    search().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  };
+  const setProfile = (selector: string, value: string) => {
+    const el = profile().querySelector<HTMLInputElement | HTMLSelectElement>(selector)!;
+    el.value = value;
+    el.dispatchEvent(new Event(el instanceof HTMLInputElement ? 'input' : 'change', { bubbles: true }));
+  };
+  const clickProfile = (selector: string) => profile().querySelector<HTMLButtonElement>(selector)!.click();
+
+  it('固定两个条件继续筛选，逐个移除并恢复焦点。无效条件既不能提取也不能分析旧值', () => {
+    open('[{"id":9007199254740992,"state":"ok"},{"id":9007199254740993,"state":"ok"},' +
+      '{"id":9007199254740994,"state":"no"},{"id":9007199254740995,"state":"ok"}]');
+    expect(action('pin').disabled).toBe(true);
+    setFilter('column', '1');
+    filterValue('OK');
+    action('pin').click();
+    expect(pinned()).toHaveLength(1);
+    expect(field('column').value).toBe('');
+    expect(document.activeElement).toBe(field('column'));
+    expect(search().value).toBe('');
+    expect(action('extract').textContent).toContain('3 行');
+    setFilter('column', '0');
+    setFilter('match', 'gt');
+    expect(field('kind').value).toBe('number');
+    filterValue('1e-');
+    expect(search().getAttribute('aria-invalid')).toBe('true');
+    expect(action('extract').disabled).toBe(true);
+    expect(action('profile').disabled).toBe(true);
+    expect(action('pin').disabled).toBe(true);
+    expect(table().querySelector('.table-grid__cell')).toBeNull();
+    filterValue('9007199254740992');
+    expect(action('extract').textContent).toContain('2 行');
+    action('pin').click();
+    expect(pinned()).toHaveLength(2);
+    setFilter('column', '0');
+    setFilter('match', 'lt');
+    filterValue('9007199254740995');
+    expect(selected()).toBe('9007199254740993');
+    action('extract').click();
+    expect(preview()).toBe('[\n  {"id":9007199254740993,"state":"ok"}\n]\n');
+    document.querySelector<HTMLDialogElement>('.records')!.close();
+    pinned()[0].click();
+    expect(document.activeElement).toBe(pinned()[0]);
+    expect(action('extract').textContent).toContain('2 行');
+    pinned()[0].click();
+    expect(document.activeElement).toBe(field('column'));
+    expect(action('extract').textContent).toContain('3 行');
+    action('reset').click();
+    expect(action('extract').textContent).toContain('4 行');
+    expect(search().hasAttribute('aria-invalid')).toBe(false);
+    expect(field('match').value).toBe('contains');
+  });
+
+  it('分布基于当前行，数字范围按精确值比较，点类型只作用于所选的同名字段', () => {
+    open('[{"x":0,"x":9007199254740993},{"x":0,"x":9007199254740992},{"x":0},' +
+      '{"x":0,"x":null},{"x":0,"x":""},{"x":1,"x":9999999999999999}]');
+    setFilter('column', '0');
+    filterValue('0');
+    action('profile').click();
+    setProfile('.profile__head select', '1');
+    expect(profile().querySelector('.profile__head span')!.textContent).toContain('当前 5 行');
+    expect(profile().querySelector('.profile__range')!.textContent).toContain('最小 9007199254740992');
+    expect(profile().querySelector('.profile__range')!.textContent).toContain('最大 9007199254740993');
+    expect(profile().querySelector('[data-kind=missing]')!.textContent).toBe('缺失 1');
+    expect(profile().querySelector('[data-kind=empty]')!.textContent).toBe('其中空串 1');
+    expect(options()).toHaveLength(4);
+    clickProfile('[data-kind=null]');
+    expect(profile()).toBeNull();
+    expect(pinned()[0].textContent).toContain('x #2');
+    expect(search().value).toBe('0');
+    expect(action('extract').textContent).toContain('1 行');
+    expect(cell(1, 2).textContent).toBe('null');
+    action('reset').click();
+    expect(pinned()).toHaveLength(0);
+    expect(action('extract').textContent).toContain('6 行');
+  });
+
+  it('取值按频次筛选，换行和超长文本从原始值反查，不依赖预览控件', () => {
+    const text = 'a'.repeat(1500) + '\r\n<img src=x>\u202e';
+    open(JSON.stringify([{ x: 'other' }, { x: text }, { x: text }, { x: 'OTHER' }, { x: text.replace('\r', '') }]));
+    action('profile').click();
+    expect(profile().querySelector('img')).toBeNull();
+    expect(profile().textContent).not.toContain('\u202e');
+    setProfile('.profile__filters select', 'single');
+    expect(options()).toHaveLength(3);
+    setProfile('.profile__filters input', 'OtHer');
+    expect(options()).toHaveLength(2);
+    setProfile('.profile__filters select', 'repeated');
+    expect(profile().querySelector<HTMLButtonElement>('.profile__apply')!.disabled).toBe(true);
+    setProfile('.profile__filters input', 'img');
+    expect(options()).toHaveLength(1);
+    expect(profile().querySelector('pre')!.textContent).toContain('截短');
+    options()[0].textContent = '"other"';
+    profile().querySelector('pre')!.textContent = '"other"';
+    clickProfile('.profile__apply');
+    expect(pinned()).toHaveLength(1);
+    expect(action('extract').textContent).toContain('2 行');
+    action('extract').click();
+    expect(JSON.parse(preview())).toEqual([{ x: text }, { x: text }]);
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it('值列表分页有界，键盘反查最后一项并可回到原始行', () => {
+    open(JSON.stringify(Array.from({ length: 77 }, (_, key) => ({ key }))));
+    action('profile').click();
+    expect(options()).toHaveLength(32);
+    const list = profile().querySelector<HTMLElement>('.profile__list')!;
+    list.dispatchEvent(new KeyboardEvent('keydown', { key: 'End' }));
+    expect(options()).toHaveLength(13);
+    expect(profile().querySelector('nav span')!.textContent).toBe('3 / 3');
+    expect(list.getAttribute('aria-activedescendant')).toBe('profile-value-76');
+    list.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    expect(selected()).toBe('76');
+    action('locate').click();
+    expect(editorSelection()).toBe('76');
+  });
+
+  it('仅有容器时可以按类型查看。原文切换后不再向旧表格叠加条件', () => {
+    open('[{"x":{"ok":true}},{"x":[]},{}]');
+    action('profile').click();
+    expect(options()).toHaveLength(0);
+    expect(profile().querySelector('.profile__empty')!.textContent).toContain('容器');
+    app.setInput('[{"x":1}]');
+    clickProfile('[data-kind=object]');
+    expect(pinned()).toHaveLength(0);
+    expect(profile().querySelector('.profile__hint')!.textContent).toContain('变化');
+    expect(action('extract').disabled).toBe(true);
+  });
+});

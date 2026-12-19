@@ -1377,3 +1377,96 @@ export async function verifyCharacters(ctx) {
     }, { panel: width < 500, height, dark });
   }
 }
+
+export async function verifyTableProfile(ctx) {
+  const { check } = ctx;
+  for (const width of [320, 1120]) {
+    const panel = width < 500;
+    await workflow(ctx, '字段分布 ' + width, width, async page => {
+      const records = Array.from({ length: 140 }, (_, i) => ({
+        id: String(9007199254740990n + BigInt(i)), amount: i % 4 ? i + 0.6 : 12300,
+        state: i % 3 ? 'payment failed' : 'completed',
+        owner: i % 6 ? ['小周', '小李', '小刚', '王晓', '王兵', '小张', '小毛', '小杨', '小杨', '王佳', '小周', '小王', ''][i % 13] : null,
+      }));
+      const raw = row => '{"id":' + row.id + ',"state":"' + row.state + '","金额":' +
+        (row.amount === 12300 ? '1.2300e4' : row.amount) + ',"人员":' + JSON.stringify(row.owner) + '}';
+      await pasteIntoEmpty(page, '[\n' + records.map(raw).join(',\n') + '\n]');
+      await enterExplorer(page, panel);
+      await page.click('.structure-explorer__table');
+      await page.waitForSelector('.record-table__profile:enabled');
+      await watchWrites(page);
+      const filter = (selector, value) => page.select('.record-table [data-' + selector + ']', value);
+      const enter = async text => {
+        await page.type('.record-table input[type=search]', text);
+        await page.keyboard.press('Enter');
+      };
+      const total = () => page.$eval('.record-table__summary strong', el => el.textContent);
+      await filter('column', '1');
+      await enter('fail');
+      await page.click('.record-table__pin');
+      await filter('column', '2');
+      await filter('match', 'gte');
+      await enter('1e');
+      const invalid = await page.$eval('.record-table', el => ({
+        gridEmpty: !el.querySelector('.table-grid__cell'),
+        disabled: ['profile', 'extract', 'pin'].every(name => el.querySelector('.record-table__' + name).disabled),
+        invalid: el.querySelector('input[type=search]').getAttribute('aria-invalid'),
+      }));
+      check(width + ' · 未完成的指数不展示旧行，不可固定、统计和提取',
+        invalid.gridEmpty && invalid.disabled && invalid.invalid === 'true', invalid);
+      await enter('2');
+      const rows = records.filter(row => row.state.includes('fail') && row.amount >= 100);
+      await page.click('.record-table__profile');
+      await page.waitForSelector('.profile__apply:enabled');
+      const numeric = await page.$eval('.profile', el => ({
+        count: el.querySelector('.profile__head span').textContent,
+        range: el.querySelector('.profile__range').textContent,
+        first: el.querySelector('.profile__list strong').textContent,
+        fits: el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1,
+      }));
+      check(width + ' · 分布仅统计同时满足状态和金额的行，范围保留指数写法',
+        numeric.count === '当前 ' + rows.length + ' 行' && numeric.fits && numeric.range.includes('最小 101.6') &&
+        numeric.range.includes('最大 1.2300e4') && +numeric.first === rows.filter(row => row.amount === 12300).length, numeric);
+      await screenshot(page, 'profile-numeric-' + width);
+      await page.select('.profile__head select', '3');
+      await page.select('.profile__filters select', 'repeated');
+      await screenshot(page, 'profile-owner-' + width);
+      await page.focus('.profile__filters input');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      const subset = rows.filter(row => row.owner === '小杨');
+      const state = await page.$eval('.record-table', el => {
+        const chips = [...el.querySelectorAll('.record-table__pinned button')];
+        return {
+          visible: [...chips, el.querySelector('.record-table__extract')].every(button => {
+            const box = button.getBoundingClientRect();
+            return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+          }),
+          text: chips.map(button => button.textContent), writes: window.__writeCounts,
+          count: el.querySelector('.record-table__summary strong').textContent,
+          first: el.querySelector('.table-grid__cell').textContent,
+        };
+      });
+      check(width + ' · 键盘按重复值进一步筛选，多条条件和导出按钮均可直接访问，无自动写入',
+        state.visible && state.text.length === 2 && state.text[1].includes('小杨') &&
+        state.count === subset.length + ' / 140 行' && state.first === subset[0].id &&
+        Object.values(state.writes).every(n => n === 0), state);
+      await screenshot(page, 'table-filtered-' + width);
+      await page.click('.record-table__extract');
+      const file = await downloaded(page, '.records__download');
+      const expected = '[\n  ' + subset.map(raw).join(',\n  ') + '\n]\n';
+      check(width + ' · 三个条件求交，下载行、顺序与数字原文全部相符', file.text === expected, file.file);
+      await page.keyboard.press('Escape');
+      await page.click('.record-table__pinned button:last-child');
+      const restored = await total();
+      await page.click('.record-table__reset');
+      await filter('column', '0');
+      await filter('match', 'gt');
+      await enter('9007199254740992');
+      const big = await page.$eval('.table-grid__cell', el => el.textContent);
+      check(width + ' · 移除最后一条恢复 43 行，重置后可精确比较超过安全整数的 id',
+        restored === rows.length + ' / 140 行' && big === '9007199254740993' &&
+        await total() === '137 / 140 行', { restored, big });
+    }, { panel, dark: !panel, height: panel ? 640 : 780 });
+  }
+}

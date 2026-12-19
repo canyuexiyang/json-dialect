@@ -1,4 +1,5 @@
 import type { CellKind, TableColumn } from '../core/table.js';
+import { describeSpecial } from '../core/unicode.js';
 import { createDialog, makeButton } from './dialogs.js';
 import { previewText, TYPE_LABEL } from './nodeText.js';
 
@@ -10,7 +11,7 @@ export const CELL_LABELS: Record<CellKind, string> = {
 export function columnLabel(column: TableColumn): string {
   const key = previewText(column.key, 96);
   const display = /^[\p{L}\p{N}_$.-]+$/u.test(key) ? key : JSON.stringify(key);
-  return display + (column.repeated ? ' #' + (column.occurrence + 1) : '');
+  return describeSpecial(display) + (column.repeated ? ' #' + (column.occurrence + 1) : '');
 }
 
 export function description(column: TableColumn): string {

@@ -18,7 +18,15 @@ export function renderTableGrid(
   selectedColumn: number | undefined,
   onColumn: (column: TableColumn) => void,
   onCell: (cell?: SelectedCell) => void,
+  emptyMessage = '没有匹配行，请调整筛选条件。',
 ): void {
+  if (!rows.length) {
+    const empty = document.createElement('p');
+    empty.textContent = emptyMessage;
+    host.replaceChildren(empty);
+    onCell();
+    return;
+  }
   const table = document.createElement('table');
   table.setAttribute('aria-label', '记录明细');
   const header = table.createTHead().insertRow();
@@ -124,10 +132,4 @@ export function renderTableGrid(
   host.replaceChildren(table);
   host.scrollTop = 0;
   host.scrollLeft = 0;
-  if (!rows.length) {
-    const empty = document.createElement('p');
-    empty.textContent = '没有匹配行，请调整筛选条件。';
-    host.appendChild(empty);
-    onCell();
-  }
 }

@@ -162,6 +162,12 @@ async function exercise(browser, base, { width, height, dark = false }) {
   await open('#btnExplorer');
   await page.click('.structure-explorer__table');
   await audit('table', '.record-table__extract:enabled');
+  await page.click('.record-table__profile');
+  await audit('profile', '.profile__list [role=option]');
+  await page.click('.profile__apply');
+  await audit('pinned', '.record-table__pinned button');
+  await page.select('.record-table [data-match]', 'gte');
+  await audit('invalid-number', '.record-table [aria-invalid=true]');
   await esc();
   await esc();
   assert.deepEqual(errors, []);
