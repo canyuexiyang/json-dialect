@@ -30,6 +30,16 @@ it('Map 较长的中文值保留原文，JSON 非法字符仍指向开头', () =
   expect(convert('{"a":中文}', { force: 'json', strictOnly: true }).error?.col).toBe(5);
 });
 
+it('Map 不依赖共用词法层的注释判断来限制结构规模', () => {
+  const options = { force: 'map', strictOnly: true, target: 'json', compact: true } as const;
+  expect(convert('[#a,b,c]', options).output).toBe('["#a", "b", "c"]');
+  expect(convert('{a=#a=b=c=d=e=f=g}', options).output).toBe('{"a": "#a=b=c=d=e=f=g"}');
+  for (const text of ['[#a,b,c,d]', '{a=#a,b=b}', '[#a,[],[],[],[]]']) {
+    expect(lex(text).tokens.length).toBeLessThan(7);
+    expect(convert(text, options)).toMatchObject({ status: 'error', output: '', values: [], error: { kind: 'token_limit' } });
+  }
+});
+
 it('先检查累计长度，再决定能否生成整份结果', () => {
   const writer = new OutputBuilder();
   const chunk = ' '.repeat(4096);

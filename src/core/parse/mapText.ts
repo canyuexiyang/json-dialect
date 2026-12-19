@@ -7,7 +7,7 @@ import type { ParseOptions, ParseOut } from './engine.js';
 import { ValueIndex } from './valueIndex.js';
 import { ParseError } from '../errors.js';
 import { lineBreakWidth } from '../lines.js';
-import { MAX_DOCUMENT_DEPTH } from '../limits.js';
+import { MAX_DOCUMENT_DEPTH, MAX_DOCUMENT_TOKENS, ProcessingLimitError } from '../limits.js';
 
 export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseOut {
   opts.deadline?.check(true);
@@ -89,13 +89,25 @@ export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseO
     while (end > start && /\s|\uFEFF/.test(text[end - 1])) { opts.deadline?.check(); end--; }
     return [start, end];
   }
-  /** 返回顶层分隔符，且验证所有嵌套括号/引号。 */
+  // 共用 lexer 中的 # 注释、引号与裸值边界不一定符合 Map。
+  // 独立核算会实际生成的结构，防止大量 Map 条目隐藏在同一个 lexer token 中。
+  let budget = MAX_DOCUMENT_TOKENS;
+  function tooMany(at: number): never {
+    const point = span(at, at);
+    throw new ProcessingLimitError('token_limit', point.line, point.col);
+  }
+  function consume(count: number, at: number): void {
+    budget -= count;
+    if (budget < 0) tooMany(at);
+  }
+  const closeAt = new Map<number, number>();
+  const closes: Record<string, string> = { '}': '{', ']': '[', ')': '(' };
+  /** 首次扫描验证并记录所有括号配对。进入子容器后只需检查本层的分隔符。 */
   function separators(start: number, end: number, sep: string): number[] {
-    const stack: string[] = [];
+    const stack: number[] = [];
     const found: number[] = [];
     let q = '';
     let canQuote = true;
-    const closes: Record<string, string> = { '}': '{', ']': '[', ')': '(' };
     for (let i = start; i < end; i++) {
       opts.deadline?.check();
       const ch = text[i];
@@ -106,11 +118,25 @@ export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseO
       }
       if (canQuote && (ch === '"' || ch === "'")) q = ch;
       else if ('{[('.includes(ch)) {
-        stack.push(ch);
+        const paired = closeAt.get(i);
+        if (paired !== undefined) {
+          i = paired;
+          canQuote = false;
+          continue;
+        }
+        stack.push(i);
         if (stack.length > (opts.maxDepth ?? MAX_DOCUMENT_DEPTH)) fail(i, 'unexpected_token', '嵌套过深');
       } else if ('}])'.includes(ch)) {
-        if (stack.pop() !== closes[ch]) fail(i, 'unexpected_token', '括号不匹配或存在尾部内容');
-      } else if (ch === sep && stack.length === 0) found.push(i);
+        const open = stack.pop();
+        if (open === undefined || text[open] !== closes[ch]) fail(i, 'unexpected_token', '括号不匹配或存在尾部内容');
+        if (closeAt.size >= MAX_DOCUMENT_TOKENS / 2) tooMany(i);
+        closeAt.set(open, i);
+      } else if (ch === sep && stack.length === 0) {
+        // 条目整体已经由逗号扫描验证。只按第一个等号拆分，其余等号全是值的一部分。
+        if (sep === '=') return [i];
+        consume(1, i);
+        found.push(i);
+      }
       if (!/\s/.test(ch)) canQuote = '{[(,='.includes(ch);
     }
     if (q) fail(end, 'unclosed_quote', 'Map 字符串引号未闭合');
@@ -127,6 +153,7 @@ export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseO
     const raw = text.slice(start, end);
     const location = span(start, end);
     if (raw.startsWith('{') || raw.startsWith('[')) {
+      consume(2, start);
       const close = raw[0] === '{' ? '}' : ']';
       if (!raw.endsWith(close)) fail(end, 'missing_bracket', 'Map 括号未闭合或尾部有多余内容');
       // 去掉外壳后若遇到负深度，则是并列根结构或尾部残留。
@@ -161,6 +188,7 @@ export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseO
         }
         const eq = separators(a, b, '=')[0];
         if (eq === undefined) fail(a, 'missing_colon', '键值分隔符缺失');
+        consume(2, a);
         const [keyStart, keyEnd] = trim(a, eq);
         const keyText = unquote(text.slice(keyStart, keyEnd));
         const occurrence = counts.get(keyText) ?? 0;
@@ -172,6 +200,7 @@ export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseO
       }
       return raw[0] === '{' ? { k: 'obj', entries, span: location } : { k: 'arr', items, span: location };
     }
+    consume(1, start);
     let value: JVal;
     if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw)) {
       const normalized = normalizeNumber(raw);
