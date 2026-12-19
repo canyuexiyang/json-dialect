@@ -1468,7 +1468,7 @@
 | AC-243 | FR-AJ3 | 普通与正则查找处理转义、分组、零宽命中和原始换行。输出只读，一次撤销整批替换 | `find.test.ts`、`find-panel.test.ts`、`verifyFindPanel` |
 | AC-244 | FR-AK1 | 同名文件、边界残缺、末尾换行、超额、停止或坏编码不会跨文件拼接或覆盖已有输入 | `batch-files.test.ts`、`batch-boundaries.test.ts`、`verifyBatchFiles` |
 | AC-245 | FR-AK2 | 过滤后只剥离选中前缀。修订校验失败保留本批，成功可撤销。问题清单带回各自的来源 | `batch-review.test.ts`、`batch-job.test.ts`、`verifyBatchReview`、`verifyBatchFiles` |
-| AC-246 | FR-AK3 | 批次存在错误时限制导出与查询。多文件的成功项可按对象身份跨页返回对应文件和行 | `batch-review.test.ts`、`batch-files.test.ts`、`verifyBatchFiles` |
+| AC-246 | FR-AK3 | 批次存在错误时限制导出与查询。多文件的成功项可按对象身份跨页返回对应文件和行 | `batch-review.test.ts`、`batch-files.test.ts`、`batch-transfer.test.ts`、`verifyBatchFiles`、`bench:batch` |
 | AC-247 | FR-AL1 | 对比文件的原始换行与选中位置一致，过期读取失效，文本变化有行内提示 | `compare-review.test.ts`、`diff.test.ts`、`verifyComparison` |
 | AC-248 | FR-AL2 | 数字写法开关、数组唯一值配对、首处失败原因、任一侧的精确忽略路径均可验证 | `decimal.test.ts`、`diff-rules.test.ts`、`structuralDiff.test.ts`、`verifyComparison` |
 | AC-249 | FR-AL3 | 左右路径与原文可追溯。按类型、路径、值筛选后复制或下载所示范围。重新编辑使旧结果失效 | `diff-report.test.ts`、`compare-review.test.ts`、`verifyComparison` |

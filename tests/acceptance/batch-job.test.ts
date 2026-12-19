@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBatchJob, type BatchRequest } from '../../src/core/batch.js';
+import { prepareBatch } from '../../src/ui/batchTransfer.js';
 import { runBatchJob } from '../../src/ui/batchJob.js';
 
 const request: BatchRequest = { input: '{"id":9007199254740993}\n\n2', mode: 'ndjson' };
@@ -29,11 +30,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function start() {
+function start(input: BatchRequest = request) {
   const progress = vi.fn();
   const finish = vi.fn();
   const fail = vi.fn();
-  const cancel = runBatchJob(request, progress, finish, fail);
+  const cancel = runBatchJob(input, progress, finish, fail);
   return { progress, finish, fail, cancel, worker: workers.at(-1)! };
 }
 
@@ -54,6 +55,25 @@ describe('本地批量任务的生命周期', () => {
     expect(job.finish.mock.calls[0][0].rows[0].json).toBe('{"id":9007199254740993}');
     expect(job.worker.terminate).toHaveBeenCalledOnce();
     expect(job.fail).not.toHaveBeenCalled();
+  });
+
+  it('大批次仅在完整还原后发布一次，损坏或已取消的任务不会发布', () => {
+    const input = { input: '1.2300\n'.repeat(4200), mode: 'ndjson' } as const;
+    const source = createBatchJob(input);
+    source.step();
+    const message = prepareBatch(source.result);
+    if (message.type !== 'packed') throw new Error('应使用大批次消息');
+    for (const state of ['ok', 'broken', 'cancelled']) {
+      const job = start(input);
+      if (state === 'cancelled') job.cancel();
+      const data = state === 'broken' ? { ...message, text: [] } : message;
+      job.worker.dispatchEvent(new MessageEvent('message', { data }));
+      job.worker.dispatchEvent(new MessageEvent('message', { data: message }));
+      vi.runAllTimers();
+      expect(job.finish).toHaveBeenCalledTimes(state === 'ok' ? 1 : 0);
+      expect(job.fail).toHaveBeenCalledTimes(state === 'broken' ? 1 : 0);
+      if (state === 'ok') expect(job.finish.mock.calls[0][0].rows.at(-1)).toMatchObject({ json: '1.2300', line: 4200 });
+    }
   });
 
   it('长时间无响应、消息不可读或仅收到半批时失败，不返回残留结果', () => {

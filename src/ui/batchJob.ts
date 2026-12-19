@@ -1,4 +1,5 @@
-import { createBatchJob, type BatchMessage, type BatchRequest, type BatchResult } from '../core/batch.js';
+import { createBatchJob, type BatchRequest, type BatchResult } from '../core/batch.js';
+import { unpackBatch, type BatchResponse } from './batchTransfer.js';
 
 const BATCH_SILENCE_MS = 12_000;
 
@@ -71,11 +72,16 @@ export function runBatchJob(
 
   try {
     worker = new Worker(new URL('./batch.worker.ts', import.meta.url), { type: 'module' });
-    worker.addEventListener('message', ({ data }: MessageEvent<BatchMessage>) => {
+    worker.addEventListener('message', ({ data }: MessageEvent<BatchResponse>) => {
       if (!worker || stopped) return;
       if (data?.type === 'progress') {
         watchdog();
         onProgress(data.processed);
+      } else if (data?.type === 'packed') {
+        let result;
+        try { result = unpackBatch(data, request.input.length); }
+        catch { fail('批量结果不完整，请重试。'); return; }
+        done(result);
       } else if (data?.type === 'complete') done(data.result);
       else fail('无法读取批量结果，请重试。');
     });

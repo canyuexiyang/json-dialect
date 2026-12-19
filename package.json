@@ -16,6 +16,7 @@
     "bench:browser": "node tools/bench-browser.mjs",
     "bench:typing": "node tools/bench-typing.mjs",
     "bench:entry": "node tools/bench-entry.mjs",
+    "bench:batch": "node tools/bench-batch.mjs",
     "check:privacy": "node tools/check-privacy.mjs",
     "check:background": "node --test tests/tools/background.test.mjs",
     "check:package": "npm run check:background && python3 tools/package_release.py --check",

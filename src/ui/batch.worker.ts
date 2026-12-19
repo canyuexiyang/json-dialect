@@ -1,8 +1,9 @@
-import { createBatchJob, type BatchMessage, type BatchRequest } from '../core/batch.js';
+import { createBatchJob, type BatchRequest } from '../core/batch.js';
+import { prepareBatch, type BatchResponse } from './batchTransfer.js';
 
 const scope = self as unknown as {
   addEventListener(type: 'message', listener: (event: MessageEvent<BatchRequest>) => void): void;
-  postMessage(message: BatchMessage): void;
+  postMessage(message: BatchResponse, transfer?: Transferable[]): void;
 };
 
 scope.addEventListener('message', ({ data }) => {
@@ -13,5 +14,6 @@ scope.addEventListener('message', ({ data }) => {
     scope.postMessage({ type: 'progress', processed: job.result.rows.length });
     progressAt = performance.now() + 100;
   }
-  scope.postMessage({ type: 'complete', result: job.result });
+  const response = prepareBatch(job.result);
+  scope.postMessage(response, response.type === 'packed' ? [response.records.buffer] : []);
 });
