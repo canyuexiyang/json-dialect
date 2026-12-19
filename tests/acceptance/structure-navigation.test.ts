@@ -174,4 +174,16 @@ describe('结构导航与复制', () => {
       expect(selected?.selectionEnd).toBe('full value'.length);
     });
   });
+  it('超长路径仅裁剪显示窗口，完整路径仍可复制且不拆分代理对', () => {
+    const name = 'a'.repeat(5000) + '🧭' + 'z'.repeat(4093);
+    app.setInput(JSON.stringify({ [name]: 0 }));
+    cursor(2);
+    const visible = element('pathText').textContent!;
+    expect(visible.startsWith('$…')).toBe(true);
+    expect(visible.length).toBeLessThanOrEqual(4098);
+    expect(visible).not.toMatch(/^\$…[\udc00-\udfff]/);
+    navigate('pathCopy');
+    expect(writeText).toHaveBeenLastCalledWith("$['" + name + "']");
+  });
+
 });

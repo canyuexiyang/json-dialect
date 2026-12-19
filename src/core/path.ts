@@ -95,20 +95,62 @@ export function valueKindOf(node: JVal): ValueKind {
 type ObjectNode = Extract<JVal, { k: 'obj' }>;
 type KeySegment = Extract<PathSegment, { kind: 'key' }>;
 
-const objectSegments = new WeakMap<ObjectNode, KeySegment[]>();
+interface MemberIndex {
+  segments: KeySegment[];
+  // 普通字段只需要一个序号。出现重复键后才为它分配数组。
+  positions?: Map<string, number | number[]>;
+}
+
+const objectIndexes = new WeakMap<ObjectNode, MemberIndex>();
+
+function memberIndex(node: ObjectNode): MemberIndex {
+  const cached = objectIndexes.get(node);
+  if (cached) return cached;
+  const positions = new Map<string, number | number[]>();
+  const segments = node.entries.map(({ key: entryKey }, index): KeySegment => {
+    const key = keyToString(entryKey);
+    const current = positions.get(key);
+    if (current === undefined) {
+      positions.set(key, index);
+      return { kind: 'key', key };
+    }
+    if (typeof current === 'number') {
+      positions.set(key, [current, index]);
+      return { kind: 'key', key, occurrence: 1 };
+    }
+    const occurrence = current.length;
+    current.push(index);
+    return { kind: 'key', key, occurrence };
+  });
+  // 大量小记录（如日志数组）只保留路径段，避免每行都驻留一份 Map。
+  const result = { segments, positions: segments.length >= 32 ? positions : undefined };
+  objectIndexes.set(node, result);
+  return result;
+}
 
 function keySegments(node: ObjectNode): KeySegment[] {
-  const cached = objectSegments.get(node);
-  if (cached) return cached;
-  const counts = new Map<string, number>();
-  const segments = node.entries.map(({ key: entryKey }): KeySegment => {
-    const key = keyToString(entryKey);
-    const occurrence = counts.get(key) ?? 0;
-    counts.set(key, occurrence + 1);
-    return occurrence ? { kind: 'key', key, occurrence } : { kind: 'key', key };
-  });
-  objectSegments.set(node, segments);
-  return segments;
+  return memberIndex(node).segments;
+}
+
+/** 指定名称在同一对象中的所有出现位置，不混淆文字相同的不同成员。 */
+export function memberPositions(node: ObjectNode, key: string): readonly number[] {
+  const { positions, segments } = memberIndex(node);
+  if (positions) {
+    const entry = positions.get(key);
+    return typeof entry === 'number' ? [entry] : entry ?? [];
+  }
+  const matches: number[] = [];
+  for (let i = 0; i < segments.length; i++) if (segments[i].key === key) matches.push(i);
+  return matches;
+}
+
+function memberPosition(node: ObjectNode, segment: KeySegment): number {
+  const { positions, segments } = memberIndex(node);
+  if (!positions) return segments.findIndex(candidate => samePathSegment(candidate, segment));
+  const entry = positions.get(segment.key);
+  const occurrence = segment.occurrence ?? 0;
+  if (typeof entry === 'number') return occurrence === 0 ? entry : -1;
+  return entry?.[occurrence] ?? -1;
 }
 
 export function samePathSegment(a: PathSegment, b: PathSegment): boolean {
@@ -126,68 +168,41 @@ function hit(
 }
 
 /**
- * 在 IR 中定位光标所在的**最深的键或值**（不返回容器）。
- *
- * 复杂度：每层只扫描兄弟节点直到命中包含者，正常路径是 O(深度 × 兄弟数)，
- * 远小于全量遍历；500k 文档远低于一帧预算（AC-102）。
+ * 子节点区间按源码顺序排列且不交叠，二分寻找首个结束偏移大于光标的位置。
+ * 同次下降判断键、值和括号，点击深层括号无需再次从根开始扫描。
  */
-function descend(node: JVal, segments: PathSegment[], off: number): PathHit | null {
-  if (off < node.span.start || off >= node.span.end) return null;
-
-  if (node.k === 'obj') {
-    for (const [i, entry] of node.entries.entries()) {
-      if (off < entry.key.span.start) return null;
-      // 键命中：与该成员的值**同一条路径**，只把 target 标成 key（FR-P 决策 D-4）
-      if (off < entry.key.span.end) {
-        return hit([...segments, keySegments(node)[i]], 'key', entry.val, entry.key.span);
+function descend(root: JVal, off: number, bracket: boolean): PathHit | null {
+  const segments: PathSegment[] = [];
+  let node = root;
+  while (off >= node.span.start && off < node.span.end) {
+    if (node.k !== 'obj' && node.k !== 'arr') return hit(segments, 'value', node);
+    const count = node.k === 'obj' ? node.entries.length : node.items.length;
+    let lo = 0;
+    let hi = count;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      const child = node.k === 'obj' ? node.entries[mid].val : node.items[mid];
+      if (child.span.end <= off) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo < count && node.k === 'obj') {
+      const entry = node.entries[lo];
+      if (off >= entry.key.span.start && off < entry.key.span.end) {
+        segments.push(keySegments(node)[lo]);
+        return hit(segments, 'key', entry.val, entry.key.span);
       }
-      if (off >= entry.val.span.start && off < entry.val.span.end) {
-        return descend(entry.val, [...segments, keySegments(node)[i]], off);
+      if (off >= entry.val.span.start) {
+        segments.push(keySegments(node)[lo]);
+        node = entry.val;
+        continue;
       }
+    } else if (lo < count && node.k === 'arr' && off >= node.items[lo].span.start) {
+      segments.push({ kind: 'index', index: lo });
+      node = node.items[lo];
+      continue;
     }
+    if (bracket && (off === node.span.start || off === node.span.end - 1)) return hit(segments, 'container', node);
     return null;
-  }
-
-  if (node.k === 'arr') {
-    for (let i = 0; i < node.items.length; i++) {
-      const item = node.items[i];
-      if (off < item.span.start) return null;
-      if (off < item.span.end) return descend(item, [...segments, { kind: 'index', index: i }], off);
-    }
-    return null;
-  }
-
-  return hit(segments, 'value', node, node.span);
-}
-
-/**
- * 找光标所在的**最内层容器**，仅当其开/闭括号正好在光标下。
- * 字符串里的括号（`{"a":"{"}`）不会走到这里 —— descend 已优先命中字符串。
- */
-function bracketAt(node: JVal, segments: PathSegment[], off: number): PathHit | null {
-  if (node.k !== 'obj' && node.k !== 'arr') return null;
-
-  if (off === node.span.start || off === node.span.end - 1) {
-    return hit(segments, 'container', node, node.span);
-  }
-
-  if (node.k === 'obj') {
-    for (const [i, entry] of node.entries.entries()) {
-      const span = entry.val.span;
-      if (off < span.start) return null;
-      if (off < span.end) {
-        return bracketAt(entry.val, [...segments, keySegments(node)[i]], off);
-      }
-    }
-    return null;
-  }
-
-  for (let i = 0; i < node.items.length; i++) {
-    const span = node.items[i].span;
-    if (off < span.start) return null;
-    if (off < span.end) {
-      return bracketAt(node.items[i], [...segments, { kind: 'index', index: i }], off);
-    }
   }
   return null;
 }
@@ -203,14 +218,7 @@ export function locate(ir: JVal | null | undefined, text: string, offset: number
   if (!ir) return null;
   if (offset < 0 || offset >= text.length) return null;
 
-  const ch = text[offset];
-
-  // 先进 IR：字符串/键内可能包含 `{` `,` 等字符，它们属于元素而非结构
-  const leaf = descend(ir, [], offset);
-  if (leaf) return leaf;
-
-  if (BRACKET.has(ch)) return bracketAt(ir, [], offset);
-  return null;
+  return descend(ir, offset, BRACKET.has(text[offset]));
 }
 
 /**
@@ -233,7 +241,7 @@ export function siblingPath(segments: PathSegment[], dir: -1 | 1, ir: JVal): Pat
   const last = segments[segments.length - 1];
   if (parent.k === 'obj' && last.kind === 'key') {
     const siblings = keySegments(parent);
-    const i = siblings.findIndex((seg) => samePathSegment(seg, last));
+    const i = memberPosition(parent, last);
     if (i < 0) return null;
     const next = siblings[i + dir];
     if (!next) return null;
@@ -252,7 +260,7 @@ export function resolveSegments(ir: JVal, segments: readonly PathSegment[]): JVa
   for (const seg of segments) {
     if (seg.kind === 'key') {
       if (node.k !== 'obj') return null;
-      const i = keySegments(node).findIndex((candidate) => samePathSegment(candidate, seg));
+      const i = memberPosition(node, seg);
       if (i < 0) return null;
       node = node.entries[i].val;
     } else {
@@ -377,7 +385,7 @@ export function pathNodeAt(ir: JVal, segments: readonly PathSegment[]): PathNode
     const children = pathNodeChildren(node);
     const next = segment.kind === 'index'
       ? (node.node.k === 'arr' ? children[segment.index] : undefined)
-      : children.find((child) => samePathSegment(child.segment!, segment));
+      : (node.node.k === 'obj' ? children[memberPosition(node.node, segment)] : undefined);
     if (!next) return null;
     node = next;
   }

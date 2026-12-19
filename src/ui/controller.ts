@@ -1340,9 +1340,17 @@ export class AppController {
   private setPathText(text: string, empty: boolean): void {
     const el = this.dom.pathText;
     if (!el) return;
-    this.pathShown = text;
+    // 只对可见尾部做布局测量，复制始终取 hit.path 全文。
+    if (text.length > 4096) {
+      let start = text.length - 4096;
+      if (text.charCodeAt(start) >= 0xdc00 && text.charCodeAt(start) <= 0xdfff) start++;
+      this.pathShown = this.pathHead + '…' + text.slice(start);
+      el.title = '路径过长，点击复制可获取完整路径';
+    } else {
+      this.pathShown = text;
+      el.title = text;
+    }
     el.classList.toggle('pathbar__path--empty', empty);
-    el.title = text;
     this.fitPath();
   }
 
