@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { decimalIdentity } from '../../src/core/decimal.js';
+import { compareDecimals, decimalIdentity, decimalOrder } from '../../src/core/decimal.js';
 import { compareStructure } from '../../src/core/structuralDiff.js';
 
 describe('精确十进制标识', () => {
@@ -43,5 +43,44 @@ describe('精确十进制标识', () => {
       const expected = significant ? sign + String(significant) + 'e' + String(position) : '0';
       expect(decimalIdentity(text)).toBe(expected);
     }), { numRuns: 1500 });
+  });
+});
+
+describe('精确十进制大小比较', () => {
+  const compare = (a: string, b: string) => compareDecimals(decimalOrder(a), decimalOrder(b));
+
+  it('不损失小数、整数、接近零的值或超长指数，绝对值跨数量级时正确排序', () => {
+    const zeros = '0'.repeat(12000);
+    const nines = '9'.repeat(12000);
+    const ordered = [
+      '-1e1' + zeros, '-1e' + nines, '-9007199254740993', '-9007199254740992',
+      '-1.200000000000000001', '-1.2', '-1.11', '-1.01', '-1', '-1e-100000', '-1e-1' + zeros,
+      '-0.0', '1e-1' + zeros, '1e-' + nines, '1e-100000', '0.00000001',
+      '0.99999', '1', '1.000000000000000001', '1.1', '1.2', '1.2000000000001',
+      '9.99', '10', '9007199254740992', '9007199254740993', '1e' + nines, '1e1' + zeros,
+    ];
+    const parts = ordered.map(decimalOrder);
+    parts.forEach((a, i) => parts.forEach((b, j) => expect(compareDecimals(a, b)).toBe(Math.sign(i - j))));
+    expect(compare('-0e' + nines, '0')).toBe(0);
+    expect(compare('-1.200e-1', '-0.12')).toBe(0);
+    expect(compare('1000e' + nines, '1e1' + zeros.slice(0, -1) + '2')).toBe(0);
+  });
+
+  it('随机小数与独立 BigInt 比例换算结果一致，反向比较和等价标识一致', () => {
+    const entry = fc.tuple(
+      fc.bigInt({ min: -(10n ** 85n), max: 10n ** 85n }),
+      fc.integer({ min: 0, max: 90 }), fc.integer({ min: -200, max: 200 }),
+    ).map(([value, point, power]) => {
+      const digits = (value < 0n ? -value : value).toString().padStart(point + 1, '0');
+      const mantissa = point ? digits.slice(0, -point) + '.' + digits.slice(-point) : digits;
+      const raw = (value < 0n ? '-' : '') + mantissa + 'e' + power;
+      return { raw, units: value * 10n ** BigInt(power - point + 290) };
+    });
+    fc.assert(fc.property(entry, entry, (a, b) => {
+      const order = a.units < b.units ? -1 : a.units > b.units ? 1 : 0;
+      expect(compare(a.raw, b.raw)).toBe(order);
+      expect(compare(b.raw, a.raw)).toBe(order ? -order : 0);
+      expect(decimalIdentity(a.raw) === decimalIdentity(b.raw)).toBe(order === 0);
+    }), { numRuns: 2000 });
   });
 });

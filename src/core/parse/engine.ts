@@ -21,6 +21,7 @@ import { ValueIndex, type ValueSlot } from './valueIndex.js';
 import { markControlRuns, markInvalidEscapes, validateTrivia } from './literalRepairs.js';
 import { badJsonNumber, readJsonString } from './jsonDiagnostics.js';
 import { stringPrefix } from './pythonSyntax.js';
+import { JSON_NUMBER } from '../decimal.js';
 import { decimalInteger, isRadixInteger } from '../pythonInteger.js';
 export type { ValueSlot } from './valueIndex.js';
 
@@ -77,7 +78,6 @@ const NULL_WORDS = new Set(['null', 'Null', 'NULL', 'none', 'None', 'NONE', 'nil
 const NAN_WORDS = new Set(['nan', 'NaN', 'NAN', 'inf', 'Inf', 'INF', 'Infinity', 'infinity', 'INFINITY']);
 /** 带符号的非 JSON 数值：-inf / +nan 等（FR-A15） */
 const SIGNED_NAN = /^[+-](nan|inf|infinity)$/i;
-const JSON_NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
 const PYTHON_NUMBER = /^[+-]?(?:\d(?:_?\d)*(?:\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:[eE][+-]?\d(?:_?\d)*)?$/;
 
 function hashableKey(node: JVal): boolean {

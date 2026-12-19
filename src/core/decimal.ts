@@ -1,8 +1,28 @@
+export const JSON_NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+
+export interface DecimalOrder {
+  sign: -1 | 0 | 1;
+  /** 去掉前后零的小数有效位。 */
+  digits: string;
+  /** decimalOrder 以第一位有效数字为基准，decimalIdentity 以最后一位为基准。 */
+  power: string;
+}
+
 /**
  * 标准 JSON 数字的精确十进制标识。输入已经过严格词法检查。
  * 用于数值等价比较及对象数组配对，不改变展示、序列化或 Python 的浮点键规则。
  */
 export function decimalIdentity(raw: string): string {
+  const parts = normalized(raw, false);
+  return !parts.sign ? '0' : (parts.sign < 0 ? '-' : '') + parts.digits + 'e' + parts.power;
+}
+
+/** 用首位的幂比较数量级，不对齐小数点或按指数分配补零空间。 */
+export function decimalOrder(raw: string): DecimalOrder {
+  return normalized(raw, true);
+}
+
+function normalized(raw: string, leading: boolean): DecimalOrder {
   const negative = raw[0] === '-';
   const start = negative ? 1 : 0;
   const e = raw.search(/[eE]/);
@@ -11,15 +31,33 @@ export function decimalIdentity(raw: string): string {
   const digits = point < 0 ? raw.slice(start, end) : raw.slice(start, point) + raw.slice(point + 1, end);
   let first = 0;
   while (digits[first] === '0') first++;
-  if (first === digits.length) return '0';
+  if (first === digits.length) return { sign: 0, digits: '', power: '0' };
 
   // 正向查找尾零的表达式会在大段零后接一位非零数字时重复回扫。
   let last = digits.length;
   while (digits[last - 1] === '0') last--;
   const fraction = point < 0 ? 0 : end - point - 1;
   const exponent = e < 0 ? '0' : raw.slice(e + 1);
-  const scale = shiftExponent(exponent, digits.length - last - fraction);
-  return (negative ? '-' : '') + digits.slice(first, last) + 'e' + scale;
+  const power = shiftExponent(exponent, digits.length - (leading ? first + 1 : last) - fraction);
+  return { sign: negative ? -1 : 1, digits: digits.slice(first, last), power };
+}
+
+function comparePowers(a: string, b: string): number {
+  if (a === b) return 0;
+  const negative = a[0] === '-';
+  if (negative !== (b[0] === '-')) return negative ? -1 : 1;
+  const less = a.length === b.length ? a < b : a.length < b.length;
+  return negative === less ? 1 : -1;
+}
+
+export function compareDecimals(a: DecimalOrder, b: DecimalOrder): number {
+  if (a.sign !== b.sign) return a.sign < b.sign ? -1 : 1;
+  if (!a.sign) return 0;
+  const cmp = comparePowers(a.power, b.power);
+  if (cmp) return a.sign * cmp;
+  // 有效位末尾没有零，若一方是另一方的前缀，则更长的一方绝对值更大。
+  if (a.digits === b.digits) return 0;
+  return a.digits < b.digits ? -a.sign : a.sign;
 }
 
 /** 带符号十进制整数加上小数点的位移。即使指数有几万位，也只操作已有数字。 */
