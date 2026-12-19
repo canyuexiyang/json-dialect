@@ -8,6 +8,9 @@
     "storage",
     "sidePanel"
   ],
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+  },
   "side_panel": {
     "default_path": "panel.html"
   },

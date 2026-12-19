@@ -1697,3 +1697,37 @@ export async function verifyTyping(ctx) {
     check('输入大括号后保留单个开闭对', await read() === '{}' + expected);
   });
 }
+
+/** 仅在自建本地站点上执行反向检查。目标是本地清单，无用户数据、无外网地址。 */
+export async function verifyPolicy({ browser, base, check }) {
+  if (process.env.JSON_DIALECT_UI_URL) return;
+  const policy = JSON.parse(fs.readFileSync('dist/manifest.json', 'utf8')).content_security_policy?.extension_pages;
+  for (const file of ['panel.html', 'app.html']) {
+    const page = await browser.newPage();
+    try {
+      const external = await preparePage(page, base);
+      const response = await page.goto(base + '/' + file);
+      await page.waitForSelector('#editorIn .cm-content');
+      const header = response.headers()['content-security-policy'];
+      check(file + ' · 测试页面沿用构建清单的安全策略', !!policy && header === policy, header);
+      const sent = [];
+      page.on('request', req => sent.push(req.url()));
+      const denied = await page.evaluate(async () => {
+        const blocked = new Promise(resolve => {
+          const timer = setTimeout(() => resolve('未收到策略事件'), 1500);
+          document.addEventListener('securitypolicyviolation', event => {
+            clearTimeout(timer);
+            resolve(event.effectiveDirective);
+          }, { once: true });
+        });
+        try {
+          await fetch('/manifest.json?policy-check', { cache: 'no-store' });
+          return '未拦截';
+        } catch { return blocked; }
+      });
+      check(file + ' · 浏览器在网络请求发出前拒绝同源连接',
+        denied === 'connect-src' && !sent.some(url => url.includes('policy-check')) && !external.length,
+        { denied, sent, external });
+    } finally { await page.close(); }
+  }
+}

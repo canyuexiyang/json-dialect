@@ -6,6 +6,7 @@
  */
 
 import fs from 'node:fs';
+import { manifestProblems } from './extension-policy.mjs';
 import path from 'node:path';
 
 const src = path.resolve('manifest.json');
@@ -19,19 +20,12 @@ if (!fs.existsSync(src)) {
 const raw = fs.readFileSync(src, 'utf8');
 // 顺手做一次权限白名单断言，避免产物里混进越权声明（AC-34）
 const manifest = JSON.parse(raw);
-const allowed = new Set(['storage', 'sidePanel']);
-const perms = manifest.permissions ?? [];
-const bad = perms.filter((p) => !allowed.has(p));
-if (bad.length > 0) {
-  console.error(`manifest 声明了非白名单权限：${bad.join(', ')}`);
+const problems = manifestProblems(manifest);
+if (problems.length) {
+  console.error(problems.join('\n'));
   process.exit(1);
 }
-for (const key of ['host_permissions']) {
-  if (manifest[key]) {
-    console.error(`manifest 不应包含 ${key}（AC-34）`);
-    process.exit(1);
-  }
-}
+const perms = manifest.permissions;
 
 // 顺带拷贝 icons/（FR-J1）。Vite 同样不会带它们 —— 只拷 manifest 而漏掉图标，
 // Chrome 加载时会在扩展管理页报「无法加载图标」，而任何测试都测不出来。

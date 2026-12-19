@@ -26,10 +26,16 @@ export async function withBrowser(run) {
       for (const file of ['panel.html', 'app.html']) {
         if (!fs.existsSync(path.join('dist', file))) throw new Error('缺少 dist/' + file + '，请先运行 npm run build');
       }
+      // 在 loopback 上还原构建后的扩展页面策略，避免验收时误放宽 Worker、字体或联网限制。
+      const manifest = JSON.parse(fs.readFileSync('dist/manifest.json', 'utf8'));
+      const policy = manifest.content_security_policy?.extension_pages;
       server = await preview({
         configFile: false,
         logLevel: 'error',
-        preview: { host: '127.0.0.1', port: 0, open: false },
+        preview: {
+          host: '127.0.0.1', port: 0, open: false,
+          headers: policy ? { 'Content-Security-Policy': policy } : {},
+        },
       });
       base = 'http://127.0.0.1:' + server.httpServer.address().port;
     }

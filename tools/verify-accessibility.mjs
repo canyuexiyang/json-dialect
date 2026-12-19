@@ -55,7 +55,8 @@ async function exercise(browser, base, { width, height, dark = false }) {
   await page.setViewport({ width, height });
   await page.goto(base + (panel ? '/panel.html' : '/app.html'));
   await page.waitForSelector('#editorIn .cm-content');
-  await page.addScriptTag({ path: axeScript });
+  // 测试驱动直接执行本地检查器，页面自身的 script-src 仍然禁止内联脚本。
+  await page.evaluate(fs.readFileSync(axeScript, 'utf8'));
   const audit = async (id, selector) => {
     if (selector) await page.waitForSelector(selector, { visible: true });
     await scan(page, [id, width, dark ? 'dark' : 'light'].join('-'));

@@ -10,6 +10,7 @@
     "test:unit": "vitest run tests/unit",
     "test:prop": "vitest run tests/prop",
     "test:ac": "vitest run tests/acceptance",
+    "test:tools": "node --test tests/tools/extension-policy.test.mjs",
     "verify:python": "python3 tools/verify_with_python.py",
     "bench": "vitest run tests/bench --reporter=basic",
     "bench:browser": "node tools/bench-browser.mjs",
@@ -18,7 +19,7 @@
     "notices": "node tools/gen-third-party-notices.mjs",
     "check:notices": "node tools/gen-third-party-notices.mjs --check",
     "typecheck": "tsc --noEmit",
-    "verify:all": "npm run typecheck && npm run check:notices && npm run test && npm run verify:python && npm run build && npm run check:privacy",
+    "verify:all": "npm run typecheck && npm run check:notices && npm run test:tools && npm run test && npm run verify:python && npm run build && npm run check:privacy",
     "verify:ui": "node tools/v14-verify.mjs",
     "verify:a11y": "node tools/verify-accessibility.mjs"
   },
