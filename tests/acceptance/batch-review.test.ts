@@ -445,3 +445,117 @@ describe('多文件批次', () => {
     expect(app.input).toBe('42');
   });
 });
+
+describe('查询成功行与回到来源', () => {
+  const metadata = () => query('.structure-explorer__fields').textContent;
+  const locate = () => query<HTMLButtonElement>('.structure-explorer__primary .btn--primary');
+  const active = () => document.activeElement?.closest('tr');
+  function search(expression: string) {
+    const box = query<HTMLInputElement>('#structure-query');
+    box.value = expression;
+    box.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  }
+
+  it('未确认部分导出前无法进入查询，查询和提取使用全部成功行而非当前视图', async () => {
+    await open(original);
+    expect(button('explore').disabled).toBe(true);
+    partial().click();
+    choose('filter', 'error');
+    button('explore').click();
+    expect(locate().disabled).toBe(true);
+    search('$..id');
+    expect(metadata()).toContain('第 1 行');
+    query('.structure-explorer__extract').click();
+    expect(query<HTMLTextAreaElement>('.records textarea').value).toBe('[\n  9007199254740993,\n  3\n]\n');
+    expect(query('.records__notice').textContent).toContain('已排除 1 条');
+    expect(query('.records__reuse').hidden).toBe(true);
+    query('.records [role="group"] button:last-child').click();
+    expect(query('.records__reuse').hidden).toBe(true);
+    query('.records__copy').click();
+    expect(writeText).toHaveBeenLastCalledWith('9007199254740993\n3\n');
+    escape('.records');
+    search('/1/id');
+    expect(metadata()).toContain('第 3 行');
+    locate().click();
+    expect(active()?.getAttribute('data-line')).toBe('3');
+    expect(active()?.querySelector('details')?.open).toBe(true);
+    expect(status()).toContain('已清除列表筛选');
+    expect(app.input).toBe(original);
+    expect(partial().checked).toBe(true);
+  });
+
+  it('跨页定位按原记录身份而非内容查找，相同记录仍能选中同名日志中的指定一条', async () => {
+    app.setInput('true');
+    const same = '{"id":9007199254740993}';
+    const files = [
+      new File([('bad\r' + same + '\r\n').repeat(21)], '分片.jsonl'),
+      new File(['\r\n' + same + '\n' + same], '分片.jsonl'),
+    ];
+    const input = query('#fileInput');
+    Object.defineProperty(input, 'files', { value: files });
+    input.dispatchEvent(new Event('change'));
+    query('.batch-files__start').click();
+    await vi.waitFor(() => expect(stats()).toContain('成功 23'));
+    partial().click();
+    button('explore').click();
+    search('/22/id');
+    expect(metadata()).toContain('#2 分片.jsonl · 第 3 行');
+    locate().click();
+    expect(query('[data-page]').textContent).toBe('2 / 2');
+    expect(active()?.getAttribute('data-file')).toBe('2');
+    expect(active()?.getAttribute('data-line')).toBe('3');
+    expect(app.input).toBe('true');
+  });
+
+  it('修订行可在表格中提取与回查，未导出修订仍受离开保护', async () => {
+    await open();
+    await repair();
+    choose('filter', 'repaired');
+    button('explore').click();
+    query('.structure-explorer__table').click();
+    query('.table-grid tbody tr:nth-child(2) td:nth-of-type(2) button').click();
+    expect(query('.record-table__detail pre').textContent).toBe('-0');
+    expect(query('.record-table__detail code').textContent).toContain('第 2 行（已修订）');
+    query('.record-table__extract').click();
+    expect(query('.records__reuse').hidden).toBe(true);
+    query('.records__copy').click();
+    escape('.records');
+    query('.record-table__locate').click();
+    expect(active()?.getAttribute('data-line')).toBe('2');
+    expect(records()).toEqual(['2']);
+    expect(query('.structure-explorer')).toBeNull();
+    button('close').click();
+    expect(query('.discard-dialog').textContent).toContain('1 条修订');
+    expect(app.input).toBe(original);
+  });
+
+  it('内层字符串与子数组也能定位回原文件的同一条记录，不提供替换输入', async () => {
+    const text = 'null\n' + JSON.stringify({ s: '[{"id":2},{"id":3}]' });
+    await open(text);
+    button('explore').click();
+    search('/1/s');
+    query('.structure-explorer__inspect').click();
+    search('/0/id');
+    expect(metadata()).toContain('第 2 行');
+    expect(query('.structure-explorer__reuse').hidden).toBe(true);
+    expect(locate().textContent).toBe('返回记录');
+    locate().click();
+    expect(active()?.getAttribute('data-line')).toBe('2');
+    expect(app.input).toBe(text);
+  });
+
+  it('批次查询不接受已经失效的输入，不允许复制、导出或误定位', async () => {
+    await open('{"id":1}\n{"id":2}');
+    button('explore').click();
+    search('/1/id');
+    app.setInput('{"changed":true}');
+    query('.structure-explorer__extract').click();
+    query('.structure-explorer__pointer').click();
+    locate().click();
+    expect(query('.records')).toBeNull();
+    expect(writeText).not.toHaveBeenCalled();
+    expect(query('.structure-explorer__status').textContent).toContain('文档已变更');
+    expect(status()).toContain('输入已更新');
+    expect(app.input).toBe('{"changed":true}');
+  });
+});

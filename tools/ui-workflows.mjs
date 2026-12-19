@@ -1473,6 +1473,48 @@ export async function verifyTableProfile(ctx) {
 
 export async function verifyBatchFiles(ctx) {
   const { check } = ctx;
+  await workflow(ctx, '批次到表格的后台查询', 1120, async (page, workers) => {
+    // 下标、物理行号与分页号故意不同。共 4100 条数据，查询最后一条。
+    const first = '{"id":12,"status":"active","amount":26.50}\n'.repeat(4099);
+    const last = '{"id":9007199254740993,"status":"missing","amount":-0}';
+    await page.$eval('#editorIn .cm-content', (editor, first, last) => {
+      const data = new DataTransfer();
+      data.items.add(new File([first], '处理完成.jsonl'));
+      data.items.add(new File(['\r\n' + last], '需复核.jsonl'));
+      editor.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+    }, first, last);
+    await page.click('.batch-files__start');
+    await page.waitForSelector('.batch-dialog [data-explore]:enabled', { visible: true });
+    const stopped = await page.$eval('.batch-dialog', dialog => {
+      dialog.querySelector('[data-explore]').click();
+      const pending = !dialog.querySelector('[data-stop]').hidden && dialog.querySelector('[data-download]').disabled;
+      dialog.querySelector('[data-stop]').click();
+      return pending && !dialog.querySelector('[data-download]').disabled && !document.querySelector('.structure-explorer');
+    });
+    check('停止读取大批次时完整保留原始可导出的成功行', stopped);
+    await page.click('.batch-dialog [data-explore]');
+    await page.waitForSelector('.structure-explorer__table', { visible: true });
+    await page.click('.structure-explorer__table');
+    await page.waitForSelector('.record-table input[type=search]:enabled', { visible: true });
+    await page.type('.record-table input[type=search]', 'missing');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('.record-table__summary strong')?.textContent === '1 / 4100 行');
+    await page.click('.table-grid__cell');
+    const metadata = await page.$eval('.record-table__detail code', node => node.textContent);
+    check('大批次由独立 Worker 解析，表格筛选后仍显示原始路径与文件来源',
+      workers.some(file => file.includes('process.worker-')) && metadata === '$[4099].id · #2 需复核.jsonl · 第 2 行',
+      { workers, metadata });
+    await screenshot(page, 'batch-table-1120');
+    await page.click('.record-table__locate');
+    await page.waitForSelector('.batch-records details[open] pre');
+    const location = await page.$eval('.batch-dialog', el => ({
+      page: el.querySelector('[data-page]').textContent,
+      raw: el.querySelector('details[open] pre').textContent,
+      focus: document.activeElement.closest('tr')?.dataset.file,
+    }));
+    check('从单元格返回原批次第 103 页，焦点与原文均对应第 2 份文件',
+      location.page === '103 / 103' && location.raw === last && location.focus === '2', location);
+  });
   const base = path.resolve('.tmp', 'batch-input');
   fs.mkdirSync(base, { recursive: true });
   const files = fs.mkdtempSync(path.join(base, 'case-'));
@@ -1552,6 +1594,39 @@ export async function verifyBatchFiles(ctx) {
       check(width + ' · 明确选择仅导出成功行后按调整后的文件顺序下载，保留数字写法',
         text === '{"id":44}\n{"id":55}\n{"id":56}\n{"id":57}\n[1,2]\n{"id":23.50}\n' &&
         workers.filter(file => file.includes('batch.worker-')).length === 2, { text, workers });
+      await page.click('.batch-dialog [data-explore]');
+      await page.waitForSelector('#structure-query:focus');
+      await page.type('#structure-query', '$..id');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.structure-explorer__extract:enabled', { visible: true });
+      const details = await page.$eval('.structure-explorer', el => ({
+        path: el.querySelector('.structure-explorer__fields').textContent,
+        matched: el.querySelector('.structure-explorer__position').textContent,
+        fits: el.scrollWidth <= el.clientWidth,
+      }));
+      check(width + ' · 跨文件查询全部成功行，选中结果能看到原文件编号和行号',
+        details.matched === '1 / 5' && details.path.includes('#1 订单服务.log · 第 2 行') && details.fits, details);
+      await screenshot(page, 'batch-query-' + width);
+      await page.click('.structure-explorer__extract');
+      await page.waitForSelector('.records__copy:enabled');
+      const extracted = await page.$eval('.records', el => ({
+        text: el.querySelector('textarea').value, readOnly: el.querySelector('.records__reuse').hidden,
+      }));
+      check(width + ' · 提取视图保留 23.50，查询成功行无法误替换编辑器',
+        extracted.readOnly && extracted.text === '[\n  44,\n  55,\n  56,\n  57,\n  23.50\n]\n', extracted);
+      await page.keyboard.press('Escape');
+      await page.click('.structure-explorer__redact');
+      await page.waitForSelector('.redact__copy:enabled');
+      const masked = await page.$eval('.redact__preview', el => el.value);
+      check(width + ' · 从批次查询脱敏，仅对成功行中的匹配值生成副本',
+        masked.split('[已脱敏]').length === 6 && !masked.includes('9007199254740993') &&
+        !masked.includes('23.50') && JSON.parse(masked)[4][1] === 2, masked);
+      await page.keyboard.press('Escape');
+      await page.click('.structure-explorer__primary .btn--primary');
+      await page.waitForSelector('.batch-records tr[data-file="1"][data-line="2"] summary:focus');
+      await page.waitForSelector('.batch-records details[open] pre');
+      check(width + ' · 跨文件回查自动清除遮挡原记录的筛选并展开原文',
+        await page.$eval('.batch-records details[open] pre', el => el.textContent) === '{"id":44}');
       await page.click('.batch-dialog [data-return]');
       await page.click('.batch-dialog [data-close]');
       const focus = await page.evaluate(() => document.activeElement.id);

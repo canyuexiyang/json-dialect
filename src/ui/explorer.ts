@@ -28,14 +28,16 @@ export interface StructureSource {
   previous: boolean;
   notice?: string;
   current(): boolean;
-  replace(text: string, kind?: 'document'): void;
+  replace?(text: string, kind?: 'document'): void;
+  /** 批次中的节点可追溯到整条记录，根数组则没有对应原文。 */
+  recordLabel?(node: PathNode): string | undefined;
   initialPath?: readonly PathSegment[];
   selection: string;
   nodeText(node: JVal, limit?: number): string;
   reveal(node: PathNode): boolean;
   revealRange?(from: number, to: number): boolean;
   outerOnly?: boolean;
-  focusEditor(): void;
+  focusOrigin(node: PathNode): void;
 }
 
 const ROW_HEIGHT = 32;
@@ -55,7 +57,8 @@ export function showStructureExplorer(
 ): StructureDialog {
   const dialog = createDialog('structure-explorer', '结构浏览', trigger);
   const header = element('header', 'structure-explorer__header');
-  const heading = element('h2', '', '结构浏览');
+  const batch = sources.length === 1 && !!sources[0].recordLabel;
+  const heading = element('h2', '', batch ? sources[0].label : '结构浏览');
   const sourceSelect = element('select', 'structure-explorer__field');
   sourceSelect.setAttribute('aria-label', '结构文档');
   sources.forEach(({ label }, index) => {
@@ -64,6 +67,7 @@ export function showStructureExplorer(
     sourceSelect.append(option);
   });
   sourceSelect.value = String(initialSource);
+  sourceSelect.hidden = batch;
   const close = makeButton('关闭', 'btn btn--ghost structure-explorer__close');
   close.addEventListener('click', dialog.close);
   const table = makeButton('表格', 'btn structure-explorer__table');
@@ -271,6 +275,8 @@ export function showStructureExplorer(
       ['路径', path],
       ['指针', pointer.ok ? previewText(pointer.copyText, 600) : pointer.reason],
     ];
+    const origin = source.recordLabel?.(selection);
+    if (origin) metadata.push(['来源', origin]);
     if (occurrences) metadata.push(['同名', `${occurrences} 处`]);
     fields.replaceChildren(...metadata.flatMap(([term, definition]) => [
       element('dt', '', term),
@@ -280,10 +286,11 @@ export function showStructureExplorer(
     const preview = source.nodeText(selection.node, previewLimit);
     value.textContent = preview + (selection.node.span.end - selection.node.span.start > previewLimit ? '\n…' : '');
     matching.disabled = occurrences < 2;
-    goTo.textContent = source.outerOnly ? '定位外层' : '定位原文';
-    goTo.title = source.outerOnly ? '无法精确还原转义位置，只能定位到包含本层的原始字符串。' : '';
+    goTo.disabled = !!source.recordLabel && !origin;
+    goTo.textContent = source.recordLabel ? '返回记录' : source.outerOnly ? '定位外层' : '定位原文';
+    goTo.title = source.recordLabel ? origin ?? '请先选择一条成功记录或其字段。' : source.outerOnly ? '无法精确还原转义位置，只能定位到包含本层的原始字符串。' : '';
     inspect.hidden = selection.node.k !== 'str' || source.previous;
-    copySelection.hidden = !!layers.length;
+    copySelection.hidden = !!layers.length || !!source.recordLabel;
     copySelection.disabled = !source.selection;
     redact.disabled = source.previous || !source.current();
     redact.textContent = results ? '脱敏匹配项' : selection.parent ? '按路径脱敏' : '脱敏预览';
@@ -400,10 +407,10 @@ export function showStructureExplorer(
     input.removeAttribute('aria-invalid');
     status.textContent = '';
     layerBar.hidden = !layers.length;
-    sourceSelect.hidden = !!layers.length;
+    sourceSelect.hidden = batch || !!layers.length;
     location.textContent = source.label;
     location.title = source.label + '。路径从本层的 $ 开始。';
-    reuseLayer.hidden = source.ir.k !== 'arr' && source.ir.k !== 'obj';
+    reuseLayer.hidden = !source.replace || (source.ir.k !== 'arr' && source.ir.k !== 'obj');
     reuseLayer.disabled = source.previous || !source.current();
   }
 
@@ -461,7 +468,7 @@ export function showStructureExplorer(
     const current = layers.at(-1);
     if (!current || source.previous || reuseLayer.hidden || !source.current()) return;
     dialog.close();
-    source.replace(current.text, 'document');
+    source.replace?.(current.text, 'document');
   });
 
   function applyQuery(): void {
@@ -504,13 +511,13 @@ export function showStructureExplorer(
   }
 
   function locateSelected(): void {
-    if (selectedIndex < 0) return;
+    if (selectedIndex < 0 || goTo.disabled) return;
     if (!source.reveal(selection)) {
       status.textContent = '文档已变更，请重新打开结构浏览';
       return;
     }
     dialog.close();
-    source.focusEditor();
+    source.focusOrigin(selection);
   }
 
   async function copy(text: string, label: string, trigger: HTMLButtonElement): Promise<void> {
@@ -583,6 +590,20 @@ export function showStructureExplorer(
       else returnToOuter();
     }
   }, true);
+  // 批次已在对话框内，提取结果只可复制或下载，避免递归打开批次或覆盖主编辑器。
+  function reuseActions(current: () => boolean) {
+    const replace = source.replace;
+    if (!replace) return {};
+    return {
+      replace(text: string) {
+        if (!current()) return;
+        dialog.close();
+        replace(text);
+      },
+      batch(text: string) { if (current()) openBatch(text, { label: '提取结果', current }); },
+    };
+  }
+
   table.addEventListener('click', () => {
     if (queryTimer !== undefined || table.hidden || source.previous || selectedIndex < 0) return;
     const array = tableArray();
@@ -595,20 +616,16 @@ export function showStructureExplorer(
     showRecordTable({
       records,
       outerOnly: source.outerOnly,
+      recordLabel: source.recordLabel,
       label: source.label + ' · ' + (array ? previewPath(array) : previewText(input.value)),
       notice: source.notice,
       nodeText: source.nodeText,
       current,
-      replace: text => {
-        if (!current()) return;
-        dialog.close();
-        source.replace(text);
-      },
-      batch: text => { if (current()) openBatch(text, { label: '提取结果', current }); },
+      ...reuseActions(current),
       inspect: (node, locate) => {
         if (!current()) return;
         if (locate) {
-          if (source.reveal(node)) { dialog.close(); source.focusEditor(); }
+          if (source.reveal(node)) { dialog.close(); source.focusOrigin(node); }
           return;
         }
         input.value = '';
@@ -632,12 +649,7 @@ export function showStructureExplorer(
       fileStem: 'matches',
       records,
       current,
-      replace: text => {
-        if (!current()) return;
-        dialog.close();
-        source.replace(text);
-      },
-      batch: text => { if (current()) openBatch(text, { label: '提取结果', current }); },
+      ...reuseActions(current),
     }, extract);
   });
   form.addEventListener('submit', (event) => {
@@ -736,7 +748,7 @@ export function showStructureExplorer(
   }, { once: true });
 
   chooseTreeNode(selection);
-  dialog.show(viewport);
+  dialog.show(source.recordLabel ? input : viewport);
   renderSelection(true, false);
   if (guide) {
     input.value = guide.query;

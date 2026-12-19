@@ -141,6 +141,12 @@ async function exercise(browser, base, { width, height, dark = false }) {
   await audit('batch-list', '.batch-files__start:enabled');
   await page.click('.batch-files__start');
   await audit('batch-multi', '.batch-records tr[data-file="2"]');
+  await page.click('.batch-dialog [data-partial]');
+  await page.click('.batch-dialog [data-explore]');
+  await page.type('#structure-query', '/0/id');
+  await page.keyboard.press('Enter');
+  await audit('batch-query', '.structure-explorer__extract:enabled');
+  await esc();
   await esc();
   await open('#btnIndependent', true);
   await audit('compare', '.cmp__inputs');

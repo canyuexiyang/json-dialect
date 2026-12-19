@@ -14,8 +14,8 @@ export interface RecordSelection {
   fileStem: string;
   records: readonly { node: JVal }[];
   current(): boolean;
-  replace(text: string): void;
-  batch(text: string): void;
+  replace?(text: string): void;
+  batch?(text: string): void;
 }
 
 const PREVIEW_UNITS = 12_000;
@@ -71,7 +71,7 @@ export function showRecordExport(selection: RecordSelection, trigger: HTMLElemen
     const warnings = selection.notice ? [selection.notice] : [];
     if (shape.duplicateKeys) warnings.push('保留了 ' + shape.duplicateKeys + ' 个重复键，其他工具读取时可能覆盖前面的值。');
     if (shape.tuples) warnings.push(shape.tuples + ' 个 Python 元组将按 JSON 数组输出。');
-    if (data.replaceBlocked) warnings.push(data.replaceBlocked);
+    if (!reuse.hidden && data.replaceBlocked) warnings.push(data.replaceBlocked);
     notice.hidden = !warnings.length;
     notice.textContent = warnings.join(' ');
     const clipped = text.length > PREVIEW_UNITS;
@@ -81,7 +81,7 @@ export function showRecordExport(selection: RecordSelection, trigger: HTMLElemen
     preview.scrollTop = 0;
     note.textContent = clipped ? '仅预览开头，复制和下载均包含全部 ' + data.count + ' 项' : '已展示全部 ' + data.count + ' 项';
     copy.disabled = download.disabled = false;
-    reuse.disabled = !!data.replaceBlocked;
+    reuse.disabled = reuse.hidden || !!data.replaceBlocked;
     el.removeAttribute('aria-busy');
   }
 
@@ -91,9 +91,10 @@ export function showRecordExport(selection: RecordSelection, trigger: HTMLElemen
     freeze('');
     json.setAttribute('aria-pressed', String(array));
     ndjson.setAttribute('aria-pressed', String(!array));
+    reuse.hidden = array ? !selection.replace : !selection.batch;
     reuse.textContent = array ? '替换输入' : '批量处理';
     download.textContent = array ? '下载 .json' : '下载 .ndjson';
-    hint.textContent = array
+    hint.textContent = reuse.hidden ? '可复制或下载本次提取结果。批量记录与编辑器保持不变。' : array
       ? '每个匹配项占一个元素。替换会重置来源锁定和类型调整，原文可撤销恢复。'
       : '每项独占一行。可送到批量处理，当前输入保持不变。';
     el.setAttribute('aria-busy', 'true');
@@ -130,11 +131,11 @@ export function showRecordExport(selection: RecordSelection, trigger: HTMLElemen
     }
   });
   reuse.addEventListener('click', () => {
-    if (!valid() || !result || result.replaceBlocked) return;
+    if (reuse.hidden || !valid() || !result || result.replaceBlocked) return;
     const { text } = result;
     dialog.close();
-    if (format === 'json') selection.replace(text);
-    else selection.batch(text);
+    if (format === 'json') selection.replace?.(text);
+    else selection.batch?.(text);
   });
   el.addEventListener('close', () => { task.cancel(); result = undefined; }, { once: true });
   dialog.show(json);

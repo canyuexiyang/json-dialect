@@ -53,6 +53,7 @@ import { decorateSelect, bindHiddenClose, closeOpenSelect, type SelectHandle } f
 import { activeMenuTrigger, setupMoreMenu } from './moreMenu.js';
 import { ActionRegistry, regionOf, type ActionRegion } from './actions.js';
 import { openBatch } from './batch.js';
+import { showBatchExplorer } from './batchExplorer.js';
 import { showRedaction, type RedactionSource } from './redaction.js';
 import { openExamples } from './examples.js';
 import { quickExamples } from './sampleData.js';
@@ -597,7 +598,7 @@ export class AppController {
     openExamples(tab, canLoad, (example, guided) => {
       const { input, action } = example;
       if (action?.kind === 'batch') {
-        openBatch(input, { label: '示例数据', mode: action.mode });
+        openBatch(input, { label: '示例数据', mode: action.mode, explore: showBatchExplorer });
         return;
       }
       if (action?.kind === 'compare') {
@@ -1201,7 +1202,7 @@ export class AppController {
     const current = () => version === this.inputVersion && tab === this.tab;
     const trigger = activeMenuTrigger(this.dom.root);
     openBatch(this.input, {
-      trigger, current, initialFiles,
+      trigger, current, initialFiles, explore: showBatchExplorer,
       reveal: (from, to) => {
         if (!current()) return;
         const coordinates = sourceCoordinates(this.input);
@@ -1310,7 +1311,7 @@ export class AppController {
           this.selectPathHit(document, pathNodeHit(node), false);
           return true;
         },
-        focusEditor: () => handle.view.focus(),
+        focusOrigin: () => handle.view.focus(),
       });
     }
     if (!sources.length) {
@@ -1342,7 +1343,7 @@ export class AppController {
       notice: input && result?.fixes.length ? '包含已提示的修正。' : undefined,
       selection: handle.getSelectedText(),
       replace: (value, kind) => { if (current()) this.useJsonInput(value, kind); },
-      focusEditor: () => handle.view.focus(),
+      focusOrigin: () => handle.view.focus(),
     }, (start, end) => {
       if (!current()) return false;
       this.activePane = pane;

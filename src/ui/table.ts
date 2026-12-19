@@ -18,6 +18,7 @@ const ROWS_PER_PAGE = 40;
 const COLUMNS_PER_PAGE = 12;
 interface TableSource extends Pick<RecordSelection, 'current' | 'notice' | 'label' | 'replace' | 'batch'> {
   outerOnly?: boolean;
+  recordLabel?(node: PathNode): string | undefined;
   records: readonly PathNode[];
   nodeText(node: JVal, limit?: number): string;
   inspect(node: PathNode, locate: boolean): void;
@@ -113,12 +114,14 @@ export function showRecordTable(source: TableSource, trigger: HTMLElement): void
     const { row, ref, column: field } = cell;
     const nested = ref?.node.k === 'obj' || ref?.node.k === 'arr';
     const repeated = field?.repeated ? ' #' + (field.occurrence + 1) : '';
-    path.textContent = previewPath(ref ?? row.ref) + repeated;
+    const origin = source.recordLabel?.(ref ?? row.ref);
+    path.textContent = previewPath(ref ?? row.ref) + repeated + (origin ? ' · ' + origin : '');
+    path.title = path.textContent;
     type.textContent = ref ? TYPE_LABEL[valueKindOf(ref.node)] : '字段缺失';
     copy.textContent = nested ? '复制节点' : '复制值';
     copy.disabled = !ref;
     inspect.textContent = ref ? '查看节点' : '查看整行';
-    locate.textContent = source.outerOnly ? '定位外层' : ref ? '定位原文' : '定位整行';
+    locate.textContent = origin ? '返回记录' : source.outerOnly ? '定位外层' : ref ? '定位原文' : '定位整行';
     if (ref) {
       const text = source.nodeText(ref.node, 800);
       preview.textContent = text + (ref.node.span.end - ref.node.span.start > 800 ? '…' : '');
@@ -249,7 +252,7 @@ export function showRecordTable(source: TableSource, trigger: HTMLElement): void
       notice: warnings.join(' '),
       records: all ? rows : selectColumns(rows, ids),
       current: () => token === revision && !grid.inert && current(),
-      replace: text => { dialog.close(); source.replace(text); },
+      replace: source.replace && (text => { dialog.close(); source.replace!(text); }),
       batch: source.batch,
     }, extract);
   });

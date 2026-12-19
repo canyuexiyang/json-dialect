@@ -1,43 +1,19 @@
-import { computeStats, type ConvertResult, type JVal } from '../core/index.js';
+import { computeStats, type JVal } from '../core/index.js';
 import { pathIrFor, type PathNode } from '../core/path.js';
-import { processText, type TextRequest } from '../core/process.js';
 import { stringOrigin, unwrapString } from '../core/stringSource.js';
 import type { StructureSource } from './explorer.js';
 import { previewPath } from './nodeText.js';
-import { startProcessJob } from './processJob.js';
+import { readJsonDocument, type LoadResult } from './jsonDocument.js';
 
 export const MAX_STRING_LAYERS = 6;
 
-type LoadResult = { ok: true; ir: JVal } | { ok: false; message: string };
-
 /** 用户显式查看一层。只接受完整的严格 JSON，不推断来源、不修正、不替换原字段。 */
 export function readEmbeddedJson(text: string, done: (result: LoadResult) => void): (() => void) | undefined {
-  const size = computeStats(text).chars;
-  const fail = (message: string) => done({ ok: false, message });
-  if (size > 1_000_000) {
-    fail('字符串超过 100 万字符，请先复制值，在格式化工作区手动处理。');
+  if (text.length > 1_000_000 && computeStats(text).chars > 1_000_000) {
+    done({ ok: false, message: '字符串超过 100 万字符，请先复制值，在格式化工作区手动处理。' });
     return;
   }
-  const request: TextRequest = {
-    kind: 'convert', text,
-    options: { force: 'json', strictOnly: true, target: 'json', minify: true, collectValues: false, noPrefixHint: true },
-  };
-  const finish = (result: ConvertResult) => {
-    if (!result.ir || result.status === 'error' || result.status === 'timeout') {
-      fail('本层无法按严格 JSON 解析。' + (result.error?.message ?? '字符串内容为空。'));
-      return;
-    }
-    done({ ok: true, ir: result.ir });
-  };
-  if (size > 100_000) {
-    const cancel = startProcessJob(request, response => {
-      if (response.kind === 'convert') finish(response.result);
-      else fail('读取失败，请重试。');
-    }, fail);
-    if (cancel) return cancel;
-  }
-  const response = processText(request);
-  if (response.kind === 'convert') finish(response.result);
+  return readJsonDocument(text, done);
 }
 
 /** 每层位置相对自己的 JSON 正文。精确映射不可用时仅选中包含它的外层字段。 */
@@ -56,14 +32,15 @@ export function embeddedSource(
     revealRange,
     outerOnly: !revealRange,
     reveal: node => revealRange ? revealRange(node.node.span.start, node.node.span.end) : parent.reveal(selected),
-    focusEditor: parent.focusEditor,
+    recordLabel: parent.recordLabel && (() => parent.recordLabel!(selected)),
+    focusOrigin: () => parent.focusOrigin(selected),
   };
 }
 
 /** Java 原始窗格保留独立的路径提示。只对可精确回溯的双引号外壳提供解码视图。 */
 export function decodedSource(
   raw: string, original: JVal | undefined,
-  base: Pick<StructureSource, 'label' | 'notice' | 'current' | 'replace' | 'focusEditor' | 'selection' | 'previous'>,
+  base: Pick<StructureSource, 'label' | 'notice' | 'current' | 'replace' | 'focusOrigin' | 'selection' | 'previous'>,
   select: (from: number, to: number) => boolean,
 ): StructureSource | null {
   if (raw.length > 1_000_000 && computeStats(raw).chars > 1_000_000) return null;

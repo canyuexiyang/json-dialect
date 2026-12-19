@@ -9,7 +9,8 @@ export function createBatchLayout(trigger?: HTMLElement) {
     '<button type="button" class="btn" data-files title="载入一份或多份本地文件">选择文件…</button>' +
     '<button type="button" class="btn btn--ghost" data-close>关闭</button></header>' +
     '<div class="batch-controls batch-mode">' +
-      '<label>读取方式 <select class="tool-field" data-mode><option value="ndjson">NDJSON</option><option value="logs">逐行日志</option></select></label>' +
+      '<label><span>读取方式</span> <select class="tool-field" aria-label="读取方式" data-mode><option value="ndjson">NDJSON</option><option value="logs">逐行日志</option></select></label>' +
+      '<button type="button" class="btn" data-explore hidden title="在全部成功记录中查询、查看表格、提取或脱敏">查询成功行</button>' +
       '<button type="button" class="btn btn--primary" data-start>开始处理</button>' +
       '<button type="button" class="btn" data-stop hidden>停止处理</button></div>' +
     '<div class="batch-controls batch-source-filter" hidden>' +
@@ -53,7 +54,7 @@ export function createBatchLayout(trigger?: HTMLElement) {
   return {
     dialog, el,
     source: el.querySelector<HTMLElement>('.batch-source')!,
-    files: button('files'), back: button('return'),
+    files: button('files'), back: button('return'), explore: button('explore'),
     fileScope: el.querySelector<HTMLElement>('.batch-source-filter')!,
     file: el.querySelector<HTMLSelectElement>('[data-source-filter]')!,
     mode: el.querySelector<HTMLSelectElement>('[data-mode]')!,

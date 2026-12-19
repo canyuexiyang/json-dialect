@@ -1,7 +1,9 @@
 import { batchOutputParts, type BatchCandidate, type BatchMode, type BatchRequest, type BatchResult, type BatchRow } from '../core/batch.js';
 import {
-  acceptPrefixes, batchArrayProblem, batchIssues, repairBatchRow, searchBatch, undoBatchRepair, type BatchChange, type BatchFilter,
+  acceptPrefixes, batchArrayProblem, batchIssues, repairBatchRow, searchBatch, undoBatchRepair, type BatchChange, type BatchFilter, type SuccessfulRow,
 } from '../core/batchReview.js';
+import type { BatchExploration } from './batchExplorer.js';
+import { readJsonDocument } from './jsonDocument.js';
 import { copyText } from './clipboard.js';
 import { downloadFile, timestamp } from './download.js';
 import { openStructureCopy } from './copyDialog.js';
@@ -19,6 +21,7 @@ export interface BatchOptions {
   label?: string;
   mode?: BatchMode;
   initialFiles?: readonly File[];
+  explore?(batch: BatchExploration): void;
   current?(): boolean;
   reveal?(from: number, to: number): void;
   replace?(text: string): void;
@@ -104,7 +107,8 @@ export function openBatch(original: string, options: BatchOptions = {}): void {
     ui.confirm.textContent = selected.size ? '确认剥离 ' + selected.size + ' 条前缀' : '确认剥离所选前缀';
     ui.partialBox.hidden = ui.partialLabel.hidden = !incomplete;
     ui.issues.disabled = partial.disabled = busy;
-    ui.copy.disabled = ui.download.disabled = ui.replace.disabled = blocked;
+    ui.explore.hidden = !options.explore || !counts?.success || processing;
+    ui.copy.disabled = ui.download.disabled = ui.replace.disabled = ui.explore.disabled = blocked;
     ui.transfer.hidden = transfer === undefined;
     ui.exportBar.hidden = !ui.transfer.hidden;
     ui.apply.disabled = blocked;
@@ -296,6 +300,64 @@ export function openBatch(original: string, options: BatchOptions = {}): void {
     if (!current() || !result || active || pending || reportingIssues) return null;
     return batchOutputParts(result, format, partial.checked);
   }
+
+  function focusRow(row: SuccessfulRow): void {
+    if (!result || !current()) return;
+    let index = displayed.indexOf(row);
+    const hidden = index < 0;
+    if (hidden) {
+      index = result.rows.indexOf(row);
+      if (index < 0) return;
+      filter.value = 'all';
+      ui.file.value = search.value = '';
+      selected.clear();
+      displayed = result.rows;
+      candidates = displayed.filter((item): item is BatchCandidate => item.status === 'candidate');
+    }
+    page = Math.floor(index / ROWS_PER_PAGE);
+    renderPage();
+    const details = ui.table.rows[index % ROWS_PER_PAGE].querySelector('details')!;
+    details.open = true;
+    const summary = details.querySelector('summary')!;
+    summary.focus();
+    summary.scrollIntoView?.({ block: 'nearest' });
+    status.textContent = hidden ? '已清除列表筛选，定位到对应记录。' : '已定位到对应记录。';
+  }
+
+  ui.explore.addEventListener('click', () => {
+    const array = parts('json');
+    const source = result;
+    const explore = options.explore;
+    if (!source || !array || !explore || ui.explore.disabled) return;
+    const text = array.join('');
+    const problem = batchArrayProblem(text);
+    if (problem) { status.textContent = problem; return; }
+    const token = ++version;
+    const valid = () => token === version && source === result && current();
+    status.textContent = '正在读取全部成功记录…';
+    transfer = undefined;
+    const job = readJsonDocument(text, data => {
+      if (!valid()) return;
+      active = undefined;
+      controls();
+      status.textContent = '';
+      if (!data.ok || data.ir.k !== 'arr' || data.ir.items.length !== source.stats.success) {
+        status.textContent = data.ok ? '成功记录与查询文档不一致，请重新处理。' : data.message;
+        ui.explore.focus();
+        return;
+      }
+      explore({
+        trigger: ui.explore, text, ir: data.ir, names: files?.names, current: valid, focusRow,
+        rows: source.rows.filter((row): row is SuccessfulRow => row.status === 'success'),
+        omitted: source.stats.error + source.stats.candidate,
+      });
+    });
+    if (job) {
+      active = job;
+      controls();
+      ui.stop.focus();
+    }
+  });
 
   function selectSource(next?: BatchFiles): void {
     if (!current()) return;

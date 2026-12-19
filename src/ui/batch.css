@@ -28,6 +28,7 @@
   padding-block-start: 10px;
 }
 
+.batch-mode [data-explore],
 .batch-mode > :last-child,
 .batch-mode [data-start] {
   margin-inline-start: auto;
@@ -337,6 +338,7 @@
 }
 
 @media (max-width: 420px) {
+  .batch-mode:has([data-explore]:not([hidden])) label span { display: none; }
   .batch-dialog .btn,
   .batch-repair .btn {
     font-size: 11.5px;
