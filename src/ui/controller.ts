@@ -167,13 +167,6 @@ const SPLIT_MIN = 0.2;
 const SPLIT_MAX = 0.8;
 /** 键盘单次微调步长 */
 const SPLIT_STEP = 0.05;
-/**
- * 单个 pane 的最小高度兜底（px）。
- * `.pane` 是 flex:1 1 0，可以被压到 0 —— 一旦输入区被压没，
- * 用户连撤销都够不到，且窄侧边栏下高度紧张时最容易触发。
- */
-const PANE_MIN_PX = 72;
-
 /** 三个功能 tab（FR-L1：顺序固定 ① 格式化 · ② 转义 · ③ 转换） */
 export type TabId = 'format' | 'escape' | 'convert';
 
@@ -2871,15 +2864,7 @@ export class AppController {
     hint.hidden = !show;
   }
 
-  /**
-   * 按比例设置输入区高度。
-   *
-   * 两个要点：
-   *  - 用 `setProperty` 而不是 `style.flex = ...`：内联样式的优先级高于样式表，
-   *    形态切换时若不显式清除就会残留（v1.2 的隐患）。
-   *  - 同时写 minHeight 兜底：`.pane` 是 flex:1 1 0，窄侧边栏下高度紧张时
-   *    会被压到 0，输出区随之消失。
-   */
+  /** 只调整比例。最小空间由当前可见的工具和编辑器共同决定，随窗口大小实时重排。 */
   private applySplit(ratio: number): void {
     const splitter = this.dom.splitter;
     if (!splitter) return;
@@ -2887,7 +2872,6 @@ export class AppController {
     const inPane = container?.querySelector('.pane--in') as HTMLElement | null;
     if (!inPane) return;
     const clamped = Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, ratio));
-    const containerH = container?.clientHeight || this.dom.root?.clientHeight || 0;
     this.splitRatio = clamped;
     container?.style.setProperty('--split-columns', `${clamped}fr 7px ${1 - clamped}fr`);
     inPane.style.setProperty('flex', String(clamped));
@@ -2896,13 +2880,6 @@ export class AppController {
     splitter.setAttribute('aria-valuemin', String(SPLIT_MIN * 100));
     splitter.setAttribute('aria-valuemax', String(SPLIT_MAX * 100));
     splitter.setAttribute('aria-valuenow', String(clamped * 100));
-    // 容器高度未知（jsdom / 首帧）时不写死 minHeight，避免 0 高度锁死布局
-    if (containerH > 0) {
-      inPane.style.setProperty(
-        'min-height',
-        `${Math.min(PANE_MIN_PX, Math.round(containerH * clamped * 0.5))}px`,
-      );
-    }
   }
 
   private startDrag(e: PointerEvent): void {

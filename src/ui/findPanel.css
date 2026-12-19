@@ -7,10 +7,10 @@
 }
 
 .pane:has(.jd-find) :is(.empty-out, .emptyhints) { display: none; }
-.pane:has(.jd-find) { min-height: 128px; }
-.pane:has(.jd-find__edit:not([hidden]), .jd-find__options:not([hidden])) { min-height: 212px; }
-.app:not(.is-wide) .workspace-panes:has(.jd-find) { min-height: 282px; }
-.app:not(.is-wide) .workspace-panes:has(.jd-find__edit:not([hidden]), .jd-find__options:not([hidden])) { min-height: 438px; }
+.workspace-panes:has(.pane--in .jd-find) { --editor-in-floor: 128px; }
+.workspace-panes:has(.pane--out .jd-find) { --editor-out-floor: 128px; }
+.workspace-panes:has(.pane--in :is(.jd-find__edit, .jd-find__options):not([hidden])) { --editor-in-floor: 212px; }
+.workspace-panes:has(.pane--out .jd-find__options:not([hidden])) { --editor-out-floor: 212px; }
 
 .editor .cm-panel.jd-find {
   display: block;

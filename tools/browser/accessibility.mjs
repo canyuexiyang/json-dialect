@@ -215,3 +215,74 @@ export async function verifyForcedColors(ctx) {
     }, { panel, height: 720 });
   }
 }
+
+/** 展开类型、错误和查找后重新计算最小空间，不能让工具栏盖住末行或使编辑器消失。 */
+export async function verifyShortWorkspace(ctx) {
+  const { check } = ctx;
+  for (const [width, height, panel] of [[320, 500, true], [640, 360, false], [1140, 400, false]]) {
+    const title = width + ' × ' + height;
+    await workflow(ctx, '低高度工作区 ' + title, width, async page => {
+      await page.click('#tabConvert');
+      await pasteIntoEmpty(page, '{"id":1,"id":2,"items":[' + Array.from({ length: 51 }, (_, i) => i).join(',') + ']}');
+      await page.waitForSelector('#btnCopy:enabled');
+      await page.click('.typepanel__head');
+      const measure = () => page.evaluate(async () => {
+        // 入场动画会短暂移动底栏，但不会改变布局本身。
+        await Promise.all(document.getAnimations()
+          .filter(animation => animation.effect?.getTiming().iterations !== Infinity)
+          .map(animation => animation.finished.catch(() => {})));
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        const query = s => document.querySelector(s);
+        const height = s => query(s).getBoundingClientRect().height;
+        const extra = s => query(s).scrollHeight - query(s).clientHeight;
+        return {
+          input: height('#editorIn .cm-scroller'), output: height('#editorOut .cm-scroller'),
+          clipped: Math.max(extra('#paneIn'), extra('#paneOut')),
+          list: height('#typePanel') - height('.typepanel__summary'),
+          pageOverflow: document.documentElement.scrollWidth - innerWidth,
+          actions: query('.toolbar').getBoundingClientRect().bottom - innerHeight,
+        };
+      });
+      const fit = box => box.input >= 24 && box.output >= 24 && box.clipped <= 1 && box.pageOverflow <= 1;
+      const opened = await measure();
+      check(title + ' · 类型列表、输入和输出都有操作空间', fit(opened) && opened.list >= 30, opened);
+      if (panel) check(title + ' · 初次展开后底栏仍然可见', opened.actions <= 1, opened);
+      const last = '.typepanel__row:last-child .sel__trigger';
+      const ready = await page.$eval(last, button => {
+        button.scrollIntoView({ block: 'center' });
+        const rect = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+      });
+      check(title + ' · 能滚动到当前页末行并直接点选', ready);
+      if (!ready) return;
+      await page.click(last);
+      const box = await page.$eval('.typepanel__row:last-child .sel__menu', menu => {
+        const rect = menu.getBoundingClientRect();
+        return { visible: !menu.hidden && rect.height > 0 && rect.top >= 0 && rect.bottom <= innerHeight + 1 };
+      });
+      check(title + ' · 末行类型菜单在视口内', box.visible, box);
+      await page.keyboard.press('Escape');
+      await page.focus('#splitter');
+      await page.keyboard.press('Home');
+      await page.click('.fixbar__summary');
+      await page.focus('#editorIn .cm-content');
+      const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+      await page.keyboard.down(mod);
+      try { await page.keyboard.press('f'); } finally { await page.keyboard.up(mod); }
+      await page.click('.jd-find button[name=edit]');
+      const expanded = await measure();
+      check(title + ' · 极限分栏同时显示修正明细和查找时仍能读写', fit(expanded), expanded);
+      await page.keyboard.press('Escape');
+      await page.click('.fixbar__summary');
+      await page.click('.typepanel__head');
+      await page.focus('#splitter');
+      await page.keyboard.press('End');
+      const collapsed = await measure();
+      check(title + ' · 收起后反向调整仍保留输入、输出和类型入口', fit(collapsed), collapsed);
+      await page.focus('#splitter');
+      for (let n = 0; n < 6; n++) await page.keyboard.press('ArrowUp');
+      await page.click('.typepanel__head');
+      await screenshot(page, 'short-workspace-' + width);
+    }, { height, dark: !panel, panel });
+  }
+}

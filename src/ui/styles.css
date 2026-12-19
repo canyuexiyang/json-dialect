@@ -1339,7 +1339,7 @@ body.theme-dark .seg__btn--on {
   color: var(--dsw-alias-state-warn-label);
   border-bottom: var(--rule) solid var(--dsw-alias-border-l1);
   cursor: pointer;
-  max-height: 150px;
+  max-height: min(150px, 100% - var(--editor-in-floor, 72px));
   overflow: auto;
   animation: bar-in 0.18s ease-out;
 }
@@ -1435,8 +1435,9 @@ body.theme-dark .seg__btn--on {
 .typepanel {
   order: 3;
   flex: none;
-  max-height: 164px;
+  max-height: min(var(--type-limit, 164px), 100% - var(--editor-out-floor, 72px), max(106px, 50%));
   overflow: auto;
+  scroll-padding-block-start: 34px;
   border-top: var(--rule) solid var(--dsw-alias-border-l1);
   background: var(--bg-inset);
 }
@@ -2727,7 +2728,7 @@ body.theme-dark .cmp__dialog {
 }
 
 :is(.app--panel, .app--large.is-narrow) .typepanel {
-  max-height: 150px;
+  --type-limit: 150px;
 }
 
 :is(.app--panel, .app--large.is-narrow) .typepanel__head {
@@ -3048,14 +3049,29 @@ body.theme-dark .cmp__dialog {
 }
 
 /* 只有编辑窗格参与分栏。状态、导航和提示保持正常文档顺序。 */
+/* 最小空间包含标题和至少一行可读正文。空间不足时整页纵向滚动，不能让
+   overflow:hidden 的窗格吃掉正文、修正明细或类型列表。左右布局只取较高一侧。 */
 .workspace-panes {
+  --editor-in-floor: 72px;
+  --editor-out-floor: 72px;
+  --fixbar-space: 0px;
+  --type-space: 0px;
+  --pane-in-floor: calc(var(--editor-in-floor) + var(--fixbar-space));
+  --pane-out-floor: calc(var(--editor-out-floor) + var(--type-space));
   flex: 1 1 0;
-  min-height: 184px;
+  min-height: max(184px, var(--pane-in-floor) + 7px + var(--pane-out-floor));
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
+.workspace-panes:has(.fixbar:not([hidden])) { --fixbar-space: 36px; }
+.workspace-panes:has(.fixbar--open:not([hidden])) { --fixbar-space: 106px; }
+.workspace-panes:has(.typepanel.is-collapsed:not([hidden])) { --type-space: 36px; }
+.workspace-panes:has(.typepanel:not([hidden], .is-collapsed)) { --type-space: 106px; }
+.workspace-panes > .pane--in { min-height: var(--pane-in-floor); }
+.workspace-panes > .pane--out { min-height: var(--pane-out-floor); }
 .app--large.is-wide .workspace-panes {
+  min-height: max(184px, var(--pane-in-floor), var(--pane-out-floor));
   display: grid;
   grid-template-columns: var(--split-columns, 1fr 7px 1fr);
   grid-template-rows: minmax(0, 1fr);
@@ -3121,7 +3137,6 @@ body.theme-dark .cmp__dialog {
 .toolbar__actions { max-width: 100%; }
 .status__led[data-phase="processing"],
 .status__led[data-phase="pending"] { background: var(--warn); }
-.typepanel { max-height: min(164px, 50%); }
 .typepanel__note { padding-inline: 12px; color: var(--text-dim); }
 .typepanel.is-collapsed > :not(.typepanel__summary) { display: none; }
 .typepanel.is-collapsed .typepanel__summary { border-bottom: 0; }
@@ -3166,6 +3181,17 @@ body.theme-dark .cmp__dialog {
 .snippetbar__row .btn { padding-inline: 4px; }
 .snippetbar__chip, .snippetbar__row input { flex: 1 1 68px; min-width: 0; text-align: left; }
 .snippetbar pre { flex: 1 1 100%; max-height: 140px; overflow: auto; }
+/* 首次打开仍显示宽度引导。在矮窗中展开工具时优先给编辑器和操作行留空间。 */
+@media (max-height: 560px) {
+  .app--panel:has(.typepanel:not([hidden], .is-collapsed), .fixbar--open, .jd-find) .widthhint {
+    display: none;
+  }
+  :is(.app--panel, .app--large.is-narrow) .toolbar {
+    row-gap: 4px;
+    padding-block: 4px;
+  }
+}
+
 @media (max-width: 1130px) {
   .app--large .toolbar { padding-block: 7px; }
   .app--large .toolbar__actions { flex-wrap: wrap; }

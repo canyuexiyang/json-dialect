@@ -310,14 +310,17 @@ it('方向键可微调输入区高度（tabindex 早已存在但此前无监听�
     expect(readFlexGrow(inPane)).toBeCloseTo(0.2, 5);
   });
 
-  it('容器高度已知时写入 min-height 兜底', async () => {
+  it('极限比例不写死窗格高度，保留 CSS 按可见工具重排的空间', async () => {
     const app = new AppController(dom, { surface: 'panel' });
  // jsdom 的 clientHeight 恒为 0，用 defineProperty 造一个真实高度
     Object.defineProperty(rootOf(dom), 'clientHeight', { value: 400, configurable: true });
     await app.init();
     const inPane = inPaneOf(dom);
     dom.splitter!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
-    expect(inPane.style.getPropertyValue('min-height')).toMatch(/px$/);
+    expect(inPane.style.getPropertyValue('min-height')).toBe('');
+    const styles = read('src/ui/styles.css');
+    expect(styles).toContain('min-height: var(--pane-in-floor)');
+    expect(styles).toContain('min-height: var(--pane-out-floor)');
   });
 
   it('拖拽期间挂上 is-dragging 高亮（CSS 早有此规则但此前从不触发）', async () => {
