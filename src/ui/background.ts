@@ -22,12 +22,13 @@
  * 放进回调或 await 之后会漏事件（项目已有同类教训：坑 9 初始化被 await 拖死）。
  */
 
-function registerPanelBehavior(): void {
-  if (typeof chrome === 'undefined' || !chrome.sidePanel) return;
-  // 属性名逐字核对：openPanelOnActionClick
-  chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {
-    // 上下文失效（如扩展更新中）时静默失败，下次 onInstalled/onStartup 会补上
-  });
+async function registerPanelBehavior(): Promise<void> {
+  try {
+    // 某些浏览器提供 sidePanel 但没有行为设置接口，仍能从侧栏菜单手动选择。
+    await chrome.sidePanel?.setPanelBehavior?.({ openPanelOnActionClick: true });
+  } catch {
+    // 扩展更新期间同步抛错或异步拒绝时，保留启动监听器以便下一次事件重试。
+  }
 }
 
 chrome.runtime.onInstalled.addListener(registerPanelBehavior);
@@ -35,4 +36,4 @@ chrome.runtime.onStartup.addListener(registerPanelBehavior);
 
 // 兜底：worker 被浏览器随时唤醒（不只 install/startup）时补注册一次。
 // setPanelBehavior 幂等，重复调用无副作用。
-registerPanelBehavior();
+void registerPanelBehavior();
