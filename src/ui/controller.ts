@@ -478,8 +478,7 @@ export class AppController {
    *
    * app.ts 现在先同步建 DOM + 编辑器，再异步 consumeSession()；
    * 交接态到位后走这里重放，界面在此期间始终可用。
-   * 递增 prefsRevision 是为了让「迟到的历史偏好」不覆盖刚继承的会话态
-   *（applyPrefsWhenReady 的守卫语义：显式状态变更优先）。
+   * 递增输入版本，迟到的历史偏好不能覆盖刚继承的工作区内容与处理选项。
    */
   inheritFromSession(input: string, inherited: InheritedState): boolean {
     if (this.inputVersion !== this.handoffBaseVersion || this.prefsRevision !== 0) {
@@ -2528,14 +2527,19 @@ export class AppController {
     if (this.enlarging) return;
     this.enlarging = true;
     if (this.dom.enlarge) this.dom.enlarge.disabled = true;
-    const sessionId = crypto.randomUUID();
+    let sessionId: string | undefined;
+    const confirmation = new AbortController();
     const version = this.autoRunSeq;
+    const prefs = this.prefsRevision;
+    const current = () => version === this.autoRunSeq && prefs === this.prefsRevision;
+    const changed = '交接期间输入或模式已更新，侧边栏已保留';
     const workspaces: Record<string, WorkspaceState> = {};
     for (const [id, workspace] of Object.entries(this.workspaces)) {
       if (id === this.tab) continue;
       workspaces[id] = { input: workspace.input, source: workspace.locked ?? undefined, locked: !!workspace.locked, overrides: workspace.overrides, strippedPrefix: workspace.strippedPrefix };
     }
     try {
+      sessionId = crypto.randomUUID();
       const written = await writeSession({
         workspaces,
         strippedPrefix: this.strippedPrefix,
@@ -2556,9 +2560,15 @@ export class AppController {
         wrapQuotes: this.wrapQuotes,
       }, sessionId);
       if (!written) {
-        this.setStatus('会话交接失败，请重试；当前输入已保留', 'error');
+        this.setStatus('会话交接失败，当前输入已保留。大文件可先下载原文。', 'error');
         return;
       }
+      if (!current()) {
+        await discardSession(sessionId);
+        this.setStatus(changed, 'error');
+        return;
+      }
+      const receipt = waitForReceiver(sessionId, confirmation.signal);
       const opened = window.open(chrome.runtime.getURL('app.html') + '#' + sessionId, '_blank');
       if (!opened) {
         await discardSession(sessionId);
@@ -2569,17 +2579,21 @@ export class AppController {
       // v1.3.1：新开标签页后必须关掉侧边栏，否则屏幕上同时存在两个扩展实例，
       // 侧边栏那份还白占 320~360px（用户实测反馈的问题 2）。
       // tab 形态本来就是整屏，没有面板可关。
-      const received = await waitForReceiver(sessionId);
-      if (!received || version !== this.autoRunSeq) {
+      const received = await receipt;
+      if (!received || !current()) {
         await discardSession(sessionId);
-        this.setStatus(received ? '交接期间输入或模式已更新，侧边栏已保留' : '未收到标签页接收确认，当前输入已保留', 'error');
+        this.setStatus(received ? changed : '未收到标签页接收确认，当前输入已保留', 'error');
         return;
       }
-      if (this.opts.surface === 'panel') await closeSidePanel();
+      if (this.opts.surface === 'panel') {
+        await closeSidePanel(current);
+        if (!current()) this.setStatus(changed, 'error');
+      }
     } catch {
-      await discardSession(sessionId);
+      if (sessionId) await discardSession(sessionId);
       this.setStatus('标签页交接失败，当前输入已保留', 'error');
     } finally {
+      confirmation.abort();
       this.enlarging = false;
       if (this.dom.enlarge) this.dom.enlarge.disabled = false;
     }

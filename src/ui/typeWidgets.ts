@@ -14,12 +14,8 @@ import { keyToString, type JVal } from '../core/ir.js';
 import type { ConvertResult, ValueSlot } from '../core/index.js';
 import { closeOpenSelect, decorateSelect, releaseSelect } from './select.js';
 
-export type OverrideType = 'string' | 'number' | 'boolean' | 'null';
-
-/** SessionState 里的 override 是 string，需收窄 */
-export function isOverrideType(v: string): v is OverrideType {
-  return v === 'string' || v === 'number' || v === 'boolean' || v === 'null';
-}
+import type { OverrideType } from './stateValidation.js';
+export { isOverrideType, type OverrideType } from './stateValidation.js';
 
 export interface TypePanelHandle {
   overrides(): Map<string, OverrideType>;

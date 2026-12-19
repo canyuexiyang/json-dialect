@@ -5,6 +5,8 @@
  * 读取后立即清除。绝不使用 URL query（长度限制）或 storage.local（违反 FR-H4）。
  */
 
+import { safeHandoff, safePrefs } from './stateValidation.js';
+
 export interface WorkspaceState {
   input: string;
   source?: string;
@@ -40,9 +42,11 @@ const KEY = 'json-dialect-session';
 export async function writeSession(state: SessionState, id?: string): Promise<boolean> {
   try {
     if (!chrome?.storage?.session) return false;
+    const safe = safeHandoff(state);
+    if (!safe) return false;
     const key = id ? `${KEY}:${id}` : KEY;
     let abandoned = false;
-    const pending = chrome.storage.session.set({ [key]: state }).then(async () => {
+    const pending = chrome.storage.session.set({ [key]: safe }).then(async () => {
       if (abandoned) { await discardSession(id); return false; }
       return true;
     });
@@ -97,8 +101,9 @@ export async function consumeSession(id?: string): Promise<SessionState | null> 
     const got = await withTimeout(chrome.storage.session.get(key), 1500, null);
     const val = (got as Record<string, SessionState | undefined> | null)?.[key];
     if (val) {
-      await withTimeout(chrome.storage.session.remove(key), 1000, undefined);
-      return val;
+      const removed = await withTimeout(chrome.storage.session.remove(key).then(() => true), 1000, false);
+      if (!removed) return null;
+      return safeHandoff(val);
     }
   } catch {
     // ignore
@@ -145,6 +150,7 @@ export interface Prefs {
 }
 
 const PREF_KEY = 'json-dialect-prefs';
+let prefsWrite = 0;
 
 /**
  * 读取界面偏好。
@@ -158,21 +164,24 @@ export async function loadPrefs(): Promise<Prefs> {
     if (!chrome?.storage?.local) return {};
     const got = await withTimeout(chrome.storage.local.get(PREF_KEY), 1500, null);
     if (!got) return {};
-    return (got[PREF_KEY] as Prefs) ?? {};
+    return safePrefs(got[PREF_KEY]);
   } catch {
     return {};
   }
 }
 
 export async function savePrefs(p: Prefs): Promise<void> {
+  const version = ++prefsWrite;
   try {
     if (!chrome?.storage?.local) return;
+    const safe = safePrefs(p);
     // 侧边栏不掌管独立页的分栏偏好，保留其最新值。
-    if (p.wideLayout === undefined) {
+    if (safe.wideLayout === undefined) {
       const { wideLayout } = await loadPrefs();
-      if (typeof wideLayout === 'boolean') p.wideLayout = wideLayout;
+      if (version !== prefsWrite) return;
+      if (typeof wideLayout === 'boolean') safe.wideLayout = wideLayout;
     }
-    await withTimeout(chrome.storage.local.set({ [PREF_KEY]: p }), 1500, undefined);
+    await withTimeout(chrome.storage.local.set({ [PREF_KEY]: safe }), 1500, undefined);
   } catch {
     // ignore
   }
@@ -180,19 +189,34 @@ export async function savePrefs(p: Prefs): Promise<void> {
 
 /** 只在同源扩展页间传递接收回执，正文仍仅通过 storage.session 交接。 */
 export function acknowledgeSession(id: string): void {
-  const channel = new BroadcastChannel(`json-dialect-received:${id}`);
-  channel.postMessage('received');
-  channel.close();
+  let channel: BroadcastChannel | undefined;
+  try {
+    channel = new BroadcastChannel('json-dialect-received:' + id);
+    channel.postMessage('received');
+  } catch {
+    // 未送达时侧栏保留，接收页已经加载的内容仍可正常使用。
+  } finally { channel?.close(); }
 }
 
-export async function waitForReceiver(id: string): Promise<boolean> {
-  const channel = new BroadcastChannel(`json-dialect-received:${id}`);
-  try {
-    const received = new Promise<boolean>(resolve => {
-      channel.onmessage = event => { if (event.data === 'received') resolve(true); };
-    });
-    return await withTimeout(received, 4500, false);
-  } finally {
-    channel.close();
-  }
+/** 必须在 window.open 之前订阅，以免快速接收页已发送唯一一次回执。 */
+export function waitForReceiver(id: string, signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) return Promise.resolve(false);
+  return new Promise<boolean>(resolve => {
+    let channel: BroadcastChannel | undefined;
+    const cancel = () => finish(false);
+    const timeout = setTimeout(cancel, 4500);
+    function finish(received: boolean): void {
+      clearTimeout(timeout);
+      signal?.removeEventListener('abort', cancel);
+      channel?.close();
+      resolve(received);
+    }
+    signal?.addEventListener('abort', cancel, { once: true });
+    try {
+      channel = new BroadcastChannel('json-dialect-received:' + id);
+      channel.onmessage = event => { if (event.data === 'received') finish(true); };
+    } catch {
+      // 回执通道不可用时也为接收方留出读取窗口，侧栏不会因此自动关闭。
+    }
+  });
 }

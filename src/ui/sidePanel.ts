@@ -19,7 +19,7 @@
 import { withTimeout } from './sessionState.js';
 
 /** 官方路径：Chrome 141+ */
-async function closeViaApi(): Promise<boolean> {
+async function closeViaApi(current: () => boolean): Promise<boolean> {
   try {
     // 旧版 Chrome 根本没有 close()，判存在再调 —— 否则同步抛错会漏掉兜底
     const closeFn = chrome?.sidePanel?.close;
@@ -29,7 +29,7 @@ async function closeViaApi(): Promise<boolean> {
     // 传 tabId 反而关不掉，故只取 windowId。
     const win = await withTimeout(chrome.windows?.getCurrent?.() ?? Promise.resolve(null), 1200, null);
     const windowId = win?.id;
-    if (!windowId) return false;
+    if (!windowId || !current()) return false;
 
     return await withTimeout(chrome.sidePanel.close({ windowId }).then(() => true), 1200, false);
   } catch {
@@ -55,8 +55,9 @@ function closeViaWindow(): void {
  * 尽力关闭侧边栏。
  * @returns 是否走了官方 API 成功关闭（false 表示只尝试了兜底，不保证关掉）
  */
-export async function closeSidePanel(): Promise<boolean> {
-  const ok = await closeViaApi();
-  if (!ok) closeViaWindow();
+export async function closeSidePanel(current: () => boolean = () => true): Promise<boolean> {
+  if (!current()) return false;
+  const ok = await closeViaApi(current);
+  if (!ok && current()) closeViaWindow();
   return ok;
 }
