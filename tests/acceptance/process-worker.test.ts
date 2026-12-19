@@ -190,3 +190,25 @@ it('数据不完整时不提交部分结果', () => {
   expect(dom.btnCopy.disabled).toBe(true);
   expect(app.output).toBe('');
 });
+
+it('路径预算耗尽时完整转换并提示，保留的覆盖须由用户主动清除', () => {
+  app.switchTab('convert');
+  app.setTarget('json');
+  app.setInput('{"id":1}');
+  const select = dom.typePanel.querySelector<HTMLSelectElement>('select.typedrop')!;
+  select.value = 'string';
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+  expect(app.output).toContain('"id": "1"');
+  const key = 'a'.repeat(4096);
+  const source = '{"id":1,"' + key + '":[' + '0,'.repeat(4999) + '9007199254740993]}';
+  app.setInput(source);
+  expect(app.output).toBe('');
+  expect(dom.btnCopy.disabled).toBe(true);
+  const button = document.querySelector<HTMLButtonElement>('#suggestBox button')!;
+  expect(button.textContent).toContain('清除类型覆盖');
+  button.click();
+  expect(app.output.replace(/\s/g, '')).toBe(source);
+  expect(dom.fixbar.textContent).toContain('本次不提供类型调整');
+  expect(dom.typePanel.hidden).toBe(true);
+  expect(dom.btnCopy.disabled).toBe(false);
+});

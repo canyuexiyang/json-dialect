@@ -434,7 +434,7 @@ export function pathIrFor(text: string, lang: PathLang): JVal | null {
   if (!text.trim()) return null;
   try {
     const tokens = lex(text, { decodeStrings: false }).tokens;
-    const opts = { strict: true, rawText: text };
+    const opts = { strict: true, rawText: text, collectValues: false };
     return (lang === 'python' ? parsePython(tokens, opts) : parseJson(tokens, opts)).ir;
   } catch {
     // 显示中的文本理论上一定合法；万一不合法（旧结果/异常），安静地不提供路径

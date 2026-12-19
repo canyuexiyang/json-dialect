@@ -59,7 +59,7 @@ function readJson(text: string): JVal {
       throw errAt('unexpected_char', tokens.at(-1), 'JSON 值后不能含 BOM');
     }
   }
-  return parseJson(tokens, { strict: true }).ir;
+  return parseJson(tokens, { strict: true, collectValues: false }).ir;
 }
 
 // 对十进制数做精确比较，避开 IEEE 754 的舍入和指数溢出。

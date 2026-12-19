@@ -4,6 +4,7 @@
  * 按先序传递固定宽度的元数据，并把原始数字与字符串单独保存。不经过 UTF-8 转码。
  */
 import type { ConvertResult, JVal, ValueSlot } from '../core/index.js';
+import { inferredType } from '../core/parse/valueIndex.js';
 
 const enum Tag { Object, Array, Tuple, String, Number, True, False, Null }
 const WIDTH = 6; // 节点类型、起止偏移、行、列、子项数
@@ -102,7 +103,7 @@ export function unpackConversion({ records, text, result }: PackedConversion): C
       default: throw new Error('未知的节点类型');
     }
     if (records[at] & HAS_SLOT) {
-      const inferred = node.k === 'str' ? 'string' : node.k === 'num' ? 'number' : node.k === 'bool' ? 'boolean' : 'null';
+      const inferred = inferredType(node);
       values.push({ node, inferred, path: text[stringAt++], raw: text[stringAt++] });
     }
     return node;

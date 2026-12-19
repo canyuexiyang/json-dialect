@@ -5,10 +5,6 @@ self.addEventListener('message', ({ data }: MessageEvent<TextRequest>) => {
   try {
     const response = processText(data);
     if (response.kind === 'convert' && response.result.ir) {
-      // 格式化非 Map 时不显示类型面板，无须跨线程传递每个值的路径与原文。
-      if (response.result.source !== 'map' && data.kind === 'convert' && data.options.mapOverridesOnly) {
-        response.result.values = [];
-      }
       const packed = packConversion(response.result);
       self.postMessage(packed, { transfer: [packed.records.buffer] });
     } else {

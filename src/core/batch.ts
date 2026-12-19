@@ -150,6 +150,7 @@ function convertLine(input: string, range: LogRange, ndjson: boolean, prefixLeng
     ...(ndjson ? { force: 'json', strictOnly: true, noPrefixHint: true } : {}),
     target: 'json',
     minify: true,
+    collectValues: false,
     strippedPrefix: prefixLength ? text.slice(0, prefixLength) : undefined,
   });
   if (result.keyConflict) {

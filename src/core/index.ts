@@ -32,7 +32,7 @@ import {
   type SourceFormat,
   type TargetFormat,
 } from './types.js';
-import type { ValueSlot } from './parse/engine.js';
+import type { ParseOptions, ParseOut, ValueSlot } from './parse/engine.js';
 
 /** 日志前缀剥离尝试（FR-D13）：解析失败时附带，供 UI 提供一键入口 */
 export interface PrefixHint {
@@ -54,6 +54,8 @@ export interface ConvertResult {
   outputLang: OutputLang;
   ir?: JVal;
   values: ValueSlot[];
+  /** 路径重复展开会超出预算。本次不提供类型调整，IR 本身完整。 */
+  valueIndexOmitted?: boolean;
   fixes: FixEntry[];
   duplicates?: DuplicateInfo;
   /** 首个由转换引入的键冲突。 */
@@ -86,6 +88,8 @@ export interface ConvertOptions {
   overrides?: TypeOverride;
   /** 格式化页只允许 Map 值覆盖。 */
   mapOverridesOnly?: boolean;
+  /** 批处理等不展示类型面板的调用可跳过值索引。指定有效类型覆盖时仍构建。 */
+  collectValues?: boolean;
   /**
    * FR-A17：目标格式。默认 'auto'（沿用 v1.0 的「由来源推导」规则，行为不变）。
    * 该选择**不得**影响来源格式判定（AC-66）。
@@ -109,17 +113,7 @@ export interface ConvertOptions {
   noPrefixHint?: boolean;
 }
 
-interface ParserOpts {
-  strict: boolean;
-  deadline?: Deadline;
-  /** 原始输入文本（Map parser 需要，见 engine.ts ParseOptions.rawText 说明） */
-  rawText?: string;
-}
-
-const PARSERS: Record<
-  SourceFormat,
-  (t: Token[], o: ParserOpts) => { ir: JVal; marks: Mark[]; values: ValueSlot[] }
-> = {
+const PARSERS: Record<SourceFormat, (t: Token[], o: Omit<ParseOptions, 'fmt'>) => ParseOut> = {
   json: parseJson,
   python: parsePython,
   map: parseMap,
@@ -324,9 +318,11 @@ function convertWithDeadline(
   parseFormats: for (const fmt of order) {
     for (const strict of strictModes) {
       try {
-        const r = PARSERS[fmt](tokens, { strict, deadline, rawText: text });
+        const collectValues = (!opts.mapOverridesOnly || fmt === 'map')
+          && (opts.collectValues !== false || !!opts.overrides?.size);
+        const r = PARSERS[fmt](tokens, { strict, deadline, rawText: text, collectValues });
         const result = buildResult(
-          r.ir, r.marks, r.values, fmt, locked, opts, stats,
+          r, fmt, locked, opts, stats,
           fmt !== primary ? primary : undefined,
           fmt !== 'map' ? [...lexMarks, ...commentMarks] : lexMarks,
           deadline,
@@ -374,9 +370,7 @@ function convertWithDeadline(
 }
 
 function buildResult(
-  ir: JVal,
-  marks: Mark[],
-  values: ValueSlot[],
+  parsed: ParseOut,
   fmt: SourceFormat,
   locked: boolean,
   opts: ConvertOptions,
@@ -385,6 +379,7 @@ function buildResult(
   lexMarks: Mark[],
   deadline: Deadline,
 ): ConvertResult {
+  const { ir, marks, values, valueIndexOmitted } = parsed;
   const sameFallback = opts.target === 'same' && sameTarget(fmt) === 'auto';
   const resolved: TargetFormat | 'auto' = sameFallback ? 'auto' : opts.target === 'same' ? sameTarget(fmt) : (opts.target ?? 'auto');
   const outLang = outputLangFor(fmt, resolved);
@@ -394,6 +389,13 @@ function buildResult(
     (mark) => mark.type !== 'optional_comma' || !(opts.strictOnly || outLang === 'python'),
   )));
   const overrides = !opts.mapOverridesOnly || fmt === 'map' ? opts.overrides : undefined;
+  if (valueIndexOmitted && overrides?.size) {
+    return {
+      status: 'error', source: fmt, locked, output: '', outputLang: outLang, fixes, stats,
+      ir, values, valueIndexOmitted,
+      error: { kind: 'value_index_limit', line: 1, col: 0, message: '字段路径总长超限，无法应用类型调整。请拆分文档或清除覆盖后重试' },
+    };
+  }
   let output: string;
   try {
     output = serialize(applyOverrides(ir, values, overrides, deadline, outLang), outLang, fmt, opts, deadline);
@@ -418,6 +420,7 @@ function buildResult(
     sameTargetFallback: sameFallback || undefined,
     ir,
     values,
+    ...(valueIndexOmitted ? { valueIndexOmitted } : {}),
     fixes,
     duplicates,
     keyConflict: conflict && { line: conflict.line, col: conflict.col, key: conflict.before },

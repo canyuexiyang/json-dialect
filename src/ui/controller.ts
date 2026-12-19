@@ -2027,7 +2027,7 @@ export class AppController {
       this.setButtons(false);
       const e = result.error;
       this.setStatus(e ? e.message : '解析失败', 'error');
-      if (e) this.in.highlightLine(e.line);
+      if (e && !result.valueIndexOmitted) this.in.highlightLine(e.line);
       this.setFixbar(null, result);
       this.renderSuggestion(text, result);
       // FR-D13：疑似日志前缀 → 给一键剥离入口（只在报错时建议，绝不自动剥）
@@ -2157,6 +2157,7 @@ export class AppController {
     if (full.duplicates && full.duplicates.count > 0) {
       parts.push(`存在重复键 ${full.duplicates.count} 个，目标语言求值时后者将覆盖前者`);
     }
+    if (r?.valueIndexOmitted) parts.push('字段路径总长超限，本次不提供类型调整');
     if (parts.length === 0) {
       this.dom.fixbar.hidden = true;
       this.dom.fixbar.textContent = '';
@@ -2179,7 +2180,7 @@ export class AppController {
     this.dom.fixbar.innerHTML =
       FIX_ICON +
       `<span class="fixbar__summary">${escapeHtml(parts.join(' · '))} <span class="fixbar__caret">▾</span></span>` +
-      `<pre class="fixbar__detail">${escapeHtml(dupRows + rows)}</pre>`;
+      `<pre class="fixbar__detail">${escapeHtml((r?.valueIndexOmitted ? '转换结果已完整保留，拆分文档后可调整类型。\n' : '') + dupRows + rows)}</pre>`;
   }
 
   /**
@@ -2199,6 +2200,20 @@ export class AppController {
     box.setAttribute('role', 'status');
     box.innerHTML = SUGGEST_ICON;
     let hasAny = false;
+
+    if (r.error?.kind === 'value_index_limit') {
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn btn--ghost suggest__btn';
+      retry.textContent = '清除类型覆盖并重试';
+      retry.addEventListener('click', () => {
+        this.panel.clear();
+        this.requestAutoRun();
+      });
+      box.appendChild(retry);
+      this.mountBar(box);
+      return;
+    }
 
     if (this.tab === 'format' && this.strict) {
       const tip = document.createElement('span');

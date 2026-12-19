@@ -15,6 +15,8 @@ import type { Mark, Token } from '../lexer.js';
 import type { SourceFormat } from '../types.js';
 import { ParseError, TimeoutError, errAt, type Deadline } from '../errors.js';
 import { lineBreakWidth } from '../lines.js';
+import { ValueIndex, type ValueSlot } from './valueIndex.js';
+export type { ValueSlot } from './valueIndex.js';
 
 export interface ParseOptions {
   strict: boolean;
@@ -22,6 +24,8 @@ export interface ParseOptions {
   deadline?: Deadline;
   /** 最大嵌套深度（防栈溢出） */
   maxDepth?: number;
+  /** 仅需要 IR（路径、对比、批量）时跳过值路径索引。 */
+  collectValues?: boolean;
   /**
    * 原始输入文本。
    *
@@ -37,16 +41,7 @@ export interface ParseOut {
   marks: Mark[];
   /** 结构路径 → 值，供类型覆盖与下拉定位（FR-C8 / D-2） */
   values: ValueSlot[];
-}
-
-/** 序列化器产出的「值位置索引」（评审 D-2） */
-export interface ValueSlot {
-  path: string;
-  node: JVal;
-  /** Map 模式下推断自文本的类型 */
-  inferred: 'string' | 'number' | 'boolean' | 'null';
-  /** 原始文本（Map 模式用于类型切换） */
-  raw: string;
+  valueIndexOmitted?: boolean;
 }
 
 const MAX_DEPTH_DEFAULT = 200;
@@ -111,7 +106,7 @@ export function parseValue(
   }
   const c = new Cursor(toks.filter((t) => t.type !== 'ws' && t.type !== 'comment'));
   const marks: Mark[] = [];
-  const values: ValueSlot[] = [];
+  const index = new ValueIndex(opts.collectValues);
   const maxDepth = opts.maxDepth ?? MAX_DEPTH_DEFAULT;
   const strict = opts.strict;
   const isPy = opts.fmt === 'python';
@@ -144,37 +139,20 @@ export function parseValue(
     opts.deadline?.check();
     if (node.k === 'obj') {
       const counts = new Map<string, number>();
-      node.entries.forEach((e) => {
+      for (const e of node.entries) {
+        if (!index.enabled) break;
         const key = keyToString(e.key, opts.deadline);
         const occurrence = counts.get(key) ?? 0;
         counts.set(key, occurrence + 1);
         collect(e.val, makePath(path, key, occurrence));
-      });
-      return;
+      }
+    } else if (node.k === 'arr') {
+      for (let i = 0; i < node.items.length && index.enabled; i++) {
+        collect(node.items[i], makePath(path, i));
+      }
+    } else {
+      index.add(node, path);
     }
-    if (node.k === 'arr') {
-      node.items.forEach((it, idx) => collect(it, makePath(path, idx)));
-      return;
-    }
-    values.push({
-      path,
-      node,
-      inferred:
-        node.k === 'num'
-          ? 'number'
-          : node.k === 'bool'
-            ? 'boolean'
-            : node.k === 'null'
-              ? 'null'
-              : 'string',
-      // v1.5.1 / N06：bool / null 也必须给出可用文本。原先只有 num/str 有 raw，
-      // 类型覆盖把 true 强制转字符串会得到空串，bool→boolean 反而报「不能转换为布尔值」。
-      raw:
-        node.k === 'num' ? node.raw
-          : node.k === 'str' ? node.value
-            : node.k === 'bool' ? (node.value ? 'true' : 'false')
-              : 'null',
-    });
   }
 
   function stringValue(t: Token): string {
@@ -495,7 +473,7 @@ export function parseValue(
     die('trailing_content', rest, `多余内容「${clipSnippet(rest.raw)}」`);
   }
 
-  collect(root, '');
+  if (index.enabled) collect(root, '');
   opts.deadline?.check(true);
-  return { ir: root, marks, values };
+  return { ir: root, marks, ...index.finish() };
 }

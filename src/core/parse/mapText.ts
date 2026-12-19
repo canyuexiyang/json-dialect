@@ -3,7 +3,8 @@ import type { JVal, ObjEntry, Span } from '../ir.js';
 import { makePath } from '../ir.js';
 import type { Mark, Token } from '../lexer.js';
 import { normalizeNumber } from '../escape.js';
-import type { ParseOptions, ParseOut, ValueSlot } from './engine.js';
+import type { ParseOptions, ParseOut } from './engine.js';
+import { ValueIndex } from './valueIndex.js';
 import { ParseError } from '../errors.js';
 import { lineBreakWidth } from '../lines.js';
 
@@ -34,12 +35,13 @@ export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseO
     throw new ParseError(kind, p.line, p.col, detail, p);
   }
   const marks: Mark[] = [];
-  const values: ValueSlot[] = [];
+  const index = new ValueIndex(opts.collectValues);
   // 以等长空白替换注释，保留原文偏移；裸值中的 # 不当作注释。
-  const chars = original.split('');
+  const parts: string[] = [];
+  let cursor = 0;
   let quote = '';
   let canQuote = true;
-  for (let i = 0; i < chars.length; i++) {
+  for (let i = 0; i < original.length; i++) {
     opts.deadline?.check();
     const ch = original[i];
     if (quote) {
@@ -50,14 +52,16 @@ export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseO
       canQuote = false;
     } else if (ch === '#' && (i === 0 || /\s/.test(original[i - 1]))) {
       const start = i;
-      while (i < chars.length && !lineBreakWidth(original, i)) { opts.deadline?.check(); chars[i++] = ' '; }
+      while (i < original.length && !lineBreakWidth(original, i)) { opts.deadline?.check(); i++; }
+      parts.push(original.slice(cursor, start), ' '.repeat(i - start));
+      cursor = i;
       const p = span(start, i);
       marks.push({ type: 'comment_stripped', line: p.line, col: p.col, before: original.slice(start, i), after: '' });
     } else if (!/\s/.test(ch)) {
       canQuote = '{[(,='.includes(ch);
     }
   }
-  const text = chars.join('');
+  const text = cursor ? parts.join('') + original.slice(cursor) : original;
   function trim(start: number, end: number): [number, number] {
     while (start < end && /\s|\uFEFF/.test(text[start])) { opts.deadline?.check(); start++; }
     while (end > start && /\s|\uFEFF/.test(text[end - 1])) { opts.deadline?.check(); end--; }
@@ -130,7 +134,7 @@ export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseO
           continue;
         }
         if (raw[0] === '[') {
-          items.push(node(a, b, makePath(path, items.length), depth + 1));
+          items.push(node(a, b, index.enabled ? makePath(path, items.length) : '', depth + 1));
           continue;
         }
         const eq = separators(a, b, '=')[0];
@@ -138,10 +142,10 @@ export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseO
         const [keyStart, keyEnd] = trim(a, eq);
         const keyText = unquote(text.slice(keyStart, keyEnd));
         const occurrence = counts.get(keyText) ?? 0;
-        counts.set(keyText, occurrence + 1);
+        if (index.enabled) counts.set(keyText, occurrence + 1);
         entries.push({
           key: { k: 'str', value: keyText, span: span(keyStart, keyEnd) },
-          val: node(eq + 1, b, makePath(path, keyText, occurrence), depth + 1),
+          val: node(eq + 1, b, index.enabled ? makePath(path, keyText, occurrence) : '', depth + 1),
         });
       }
       return raw[0] === '{' ? { k: 'obj', entries, span: location } : { k: 'arr', items, span: location };
@@ -158,12 +162,12 @@ export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseO
     } else {
       value = { k: 'str', value: unquote(raw), span: location };
     }
-    values.push({ path, node: value, raw: unquote(raw), inferred: value.k === 'num' ? 'number' : value.k === 'bool' ? 'boolean' : value.k === 'null' ? 'null' : 'string' });
+    if (index.enabled) index.add(value, path, unquote(raw));
     return value;
   }
   const [start, end] = trim(0, text.length);
   if (text[start] !== '{' && text[start] !== '[') fail(start, 'unexpected_token', '不是有效的 Map.toString() 结构');
   const ir = node(start, end, '', 0);
   opts.deadline?.check(true);
-  return { ir, marks, values };
+  return { ir, marks, ...index.finish() };
 }
