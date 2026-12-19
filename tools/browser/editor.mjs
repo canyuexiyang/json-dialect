@@ -280,3 +280,41 @@ export async function verifyCharacters(ctx) {
     }, { panel: width < 500, height, dark });
   }
 }
+
+/** 文件落在正文区时必须由应用在捕获阶段接管，否则 CM 也会异步读取、插入并选中整段。 */
+export async function verifyFileDrop(ctx) {
+  const { check } = ctx;
+  await workflow(ctx, '编辑器内拖入文件', 360, async page => {
+    const editor = '#editorIn .cm-content';
+    const original = '{"previous":9007199254740993}';
+    const input = '{\r\n  "events": [\r    "🍵",\n    "第二条"\r\n  ]\n}';
+    await pasteIntoEmpty(page, original);
+    await page.waitForSelector('#btnCopy:enabled');
+    const drop = source => page.$eval(editor, (el, source) => {
+      const data = new DataTransfer();
+      data.items.add(new File([source ?? new Uint8Array([123, 0xff, 125])], '本地.json'));
+      let received = 0;
+      const inner = () => { received++; };
+      el.addEventListener('drop', inner, true);
+      const event = new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true });
+      el.dispatchEvent(event);
+      el.removeEventListener('drop', inner, true);
+      return event.defaultPrevented && !received;
+    }, source);
+    const rejected = await drop(null);
+    await page.waitForFunction(() => document.querySelector('#statusMsg').textContent.includes('UTF-8'));
+    await page.focus(editor);
+    check('无效 UTF-8 在正文区被拦截，未替换原有记录', rejected && await editorClipboardEvent(page) === original);
+    await page.keyboard.press('ArrowLeft');
+    const valid = await drop(input);
+    await page.waitForFunction(() => document.querySelector('#statusMsg').dataset.phase === 'ready');
+    await page.focus(editor);
+    const collapsed = await page.evaluate(() => getSelection()?.isCollapsed);
+    check('有效文件只装入一次，光标未全选，混合换行与字符完全一致',
+      valid && collapsed && await editorClipboardEvent(page) === input);
+    const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+    await page.keyboard.down(mod);
+    try { await page.keyboard.press('z'); } finally { await page.keyboard.up(mod); }
+    check('正文拖入后一次撤销恢复上个输入', await editorClipboardEvent(page) === original);
+  }, { panel: true });
+}

@@ -7,7 +7,10 @@ import { performance } from 'node:perf_hooks';
 import { withBrowser, preparePage, isolatedClipboard } from './ui-harness.mjs';
 
 const scenarios = ['lf', 'crlf', 'mixed', 'long', 'emoji', 'gate'];
-const selected = process.argv.slice(2);
+// 跨版本比较使用外层文件入口，避开历史版本中 CM 同时读文件的竞态。
+// --content 直接向编辑器正文投放，额外验证当前版本能在捕获阶段接管。
+const content = process.argv.includes('--content');
+const selected = process.argv.slice(2).filter(arg => arg !== '--content');
 const keys = Array.from('a北🍏bcd数字12345');
 assert(isolatedClipboard, '测量大文本时请使用默认的内存剪贴板');
 for (const name of selected) assert(scenarios.includes(name), '未知场景 ' + name);
@@ -21,7 +24,7 @@ async function measure(browser, base, scenario) {
   const external = await preparePage(page, base);
   await page.goto(base + '/app.html');
   await page.waitForSelector('#editorIn .cm-content');
-  const info = await page.evaluate(kind => {
+  const info = await page.evaluate((kind, content) => {
     const row = '{"id":9007199254740993,"status":"missing","amount":-0}';
     const text = kind === 'long' ? 'a'.repeat(8 * 1024 * 1024)
       : kind === 'gate' ? 'a'.repeat(20 * 1024 * 1024 - 128)
@@ -32,13 +35,19 @@ async function measure(browser, base, scenario) {
     const data = new DataTransfer();
     data.items.add(new File([text], 'data.txt'));
     const start = performance.now();
-    document.querySelector('#editorIn .cm-content').dispatchEvent(
+    document.querySelector(content ? '#editorIn .cm-content' : '#editorIn').dispatchEvent(
       new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
     return { chars, start };
-  }, scenario);
+  }, scenario, content);
   await page.waitForSelector('#oversizeBox button');
   await page.focus('#editorIn .cm-content');
   const initialMs = await page.evaluate(start => Math.round(performance.now() - start), info.start);
+  const startState = await page.evaluate(() => ({
+    collapsed: document.getSelection()?.isCollapsed,
+    stats: document.querySelector('#statsIn').textContent,
+  }));
+  assert(startState.collapsed, '载入后的选区不为空，无法测量单字符插入');
+  assert.equal(Number(startState.stats.match(/字符 (\d+)/)?.[1]), info.chars, '载入后字符数与样本不符');
   const samples = [];
   for (const [i, ch] of keys.entries()) {
     const start = performance.now();
@@ -52,7 +61,7 @@ async function measure(browser, base, scenario) {
   await page.close();
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
-  return { scenario, chars: info.chars, initialMs, medianMs, samples };
+  return { scenario, content, chars: info.chars, initialMs, medianMs, samples };
 }
 
 await withBrowser(async (browser, base) => {
