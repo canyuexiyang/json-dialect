@@ -4,6 +4,7 @@
  */
 export const MAX_DOCUMENT_DEPTH = 200;
 export const MAX_DOCUMENT_TOKENS = 1_000_000;
+export const MAX_BATCH_LINES = 100_000;
 export const MAX_OUTPUT_UNITS = 32 * 1024 * 1024;
 
 export class ProcessingLimitError extends Error {

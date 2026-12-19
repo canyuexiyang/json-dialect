@@ -1,11 +1,10 @@
 import { convert, type ConvertResult } from './index.js';
 import { startsLogHeader } from './logPrefix.js';
 import { clipSnippet } from './fixLog.js';
-import { MAX_DOCUMENT_DEPTH, MAX_OUTPUT_UNITS } from './limits.js';
+import { MAX_BATCH_LINES, MAX_DOCUMENT_DEPTH, MAX_OUTPUT_UNITS } from './limits.js';
 
 export type BatchMode = 'ndjson' | 'logs';
 
-const MAX_BATCH_LINES = 100_000;
 const CLOSE = new Map([['{', '}'], ['[', ']'], ['(', ')']]);
 
 interface LineRange {
@@ -21,7 +20,11 @@ export interface BatchCandidate extends LineRange {
 }
 
 export type BatchRow = BatchCandidate | (LineRange & (
-  | { status: 'success'; json: string; fixes: number; duplicates: number }
+  | {
+    status: 'success'; json: string; fixes: number; duplicates: number;
+    /** 单条修订前的错误。只在当前批次内用于撤销，原文仍由 start/end 指向。 */
+    repairedFrom?: NonNullable<ConvertResult['error']>;
+  }
   | { status: 'error'; error: NonNullable<ConvertResult['error']> }
   | { status: 'skipped' }
 ));

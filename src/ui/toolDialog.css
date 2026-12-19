@@ -76,6 +76,31 @@ body.theme-dark .tool-dialog {
   border-color: var(--danger);
 }
 
+.discard-dialog {
+  inline-size: min(24rem, calc(100% - 16px));
+  block-size: auto;
+  overflow: auto;
+}
+
+.discard-dialog h2 {
+  margin: 15px var(--tool-pad) 7px;
+  font-size: 15px;
+}
+
+.discard-dialog p {
+  margin: 0 var(--tool-pad) 16px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-dim);
+}
+
+.discard-dialog footer {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.discard-dialog__discard { color: var(--danger); }
+
 @media (max-width: 480px) {
   .tool-dialog__head,
   .tool-dialog__foot {

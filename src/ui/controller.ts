@@ -518,7 +518,7 @@ export class AppController {
     register('openFile', '打开本地文件', '', () => this.dom.fileInput?.click(), undefined, 'input');
     register('snippet', '存为会话片段', '', () => this.snippets.save(this.input, this.tab), hasInput, 'input');
     register('examples', '打开示例库', '', () => openExamples(this.tab, example => {
-      if (example.batch) { openBatch(example.input); return; }
+      if (example.batch) { openBatch(example.input, { label: '示例数据' }); return; }
       if (example.escape) this.setEscape(...example.escape);
       this.panel.clear();
       this.setLocked(example.source ?? null);
@@ -528,17 +528,7 @@ export class AppController {
       () => !!this.state && !!(this.state.fixes.length || this.state.duplicates) && !this.dom.fixbar.hidden, 'input');
     register('explore', '结构浏览与 JSONPath / JSON Pointer 查询', 'Alt+J', () => this.openStructureExplorer(), () => this.tab !== 'escape');
     register('redact', '脱敏预览与分享 JSON', '', () => this.openRedaction(), () => this.tab !== 'escape');
-    register('batch', '批量处理 NDJSON 与日志', '', () => {
-      const version = this.inputVersion;
-      openBatch(this.input, (from, to) => {
-        if (version !== this.inputVersion) {
-          this.feedback('输入已更新，请重新打开批量处理');
-          return;
-        }
-        const coordinates = sourceCoordinates(this.input);
-        this.in.selectRange(coordinates.toEditor(from), coordinates.toEditor(to));
-      });
-    });
+    register('batch', '批量处理 NDJSON 与日志', '', () => this.openInputBatch());
     register('independent', '双文本与结构对比', '', () => this.openIndependentCompare(document.getElementById('moreActions')));
     register('compare', '对比输入和输出', '', () => this.openCompare(), hasOutput);
     register('minify', '最小化 JSON 输出', '', () => this.toggleMinify(), () => this.canMinify());
@@ -1089,6 +1079,35 @@ export class AppController {
     this.setStatus(result.ok ? '已复制' + label : result.message, result.ok ? 'ready' : 'error');
   }
 
+  private openInputBatch(): void {
+    const version = this.inputVersion;
+    const tab = this.tab;
+    const current = () => version === this.inputVersion && tab === this.tab;
+    const more = this.dom.root?.querySelector<HTMLButtonElement>('#moreActions');
+    const trigger = more?.getAttribute('aria-expanded') === 'true' ? more : undefined;
+    openBatch(this.input, {
+      trigger, current,
+      reveal: (from, to) => {
+        if (!current()) return;
+        const coordinates = sourceCoordinates(this.input);
+        this.in.selectRange(coordinates.toEditor(from), coordinates.toEditor(to));
+      },
+      replace: tab === 'escape' ? undefined : text => {
+        if (current()) this.useJsonArray(text);
+      },
+    });
+  }
+
+  private useJsonArray(text: string): void {
+    this.panel.clear();
+    this.setLocked(null);
+    this.activePane = 'in';
+    this.strippedPrefix = '';
+    this.setInput(text);
+    this.in.view.focus();
+    this.feedback('已替换为 JSON 数组，可撤销恢复原文');
+  }
+
   private openRedaction(): void {
     if (this.tab === 'escape') return;
     if (this.timer !== undefined) this.requestAutoRun();
@@ -1155,13 +1174,7 @@ export class AppController {
         current: () => this.autoRunSeq === seq && this.pathDocumentFor(pane) === document,
         replace: text => {
           if (seq !== this.autoRunSeq || this.pathDocumentFor(pane) !== document) return;
-          this.panel.clear();
-          this.setLocked(null);
-          this.activePane = 'in';
-          this.strippedPrefix = '';
-          this.setInput(text);
-          this.in.view.focus();
-          this.feedback('已替换为 JSON 数组，可撤销恢复原文');
+          this.useJsonArray(text);
         },
         initialPath,
         selection: source.slice(coordinates.toSource(from), coordinates.toSource(to)),
@@ -2238,6 +2251,17 @@ export class AppController {
     box.innerHTML = SUGGEST_ICON;
     let hasAny = false;
 
+    if ((r.error?.kind === 'multiple_values' || r.error?.kind === 'token_limit') && /[\r\n]/.test(text)) {
+      const batch = document.createElement('button');
+      batch.type = 'button';
+      batch.className = 'btn btn--ghost suggest__btn';
+      batch.textContent = '打开批量处理';
+      batch.title = '按行检查 NDJSON 或日志，保留当前输入';
+      batch.addEventListener('click', () => { if (this.state === r) this.actions.run('batch'); });
+      box.appendChild(batch);
+      this.mountBar(box);
+      return;
+    }
     if (r.error?.kind === 'token_limit') return;
     const outputLimit = r.error?.kind === 'output_limit';
     if (outputLimit && (this.compact || (this.minify && this.canMinify()))) return;

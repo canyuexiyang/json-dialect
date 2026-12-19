@@ -436,3 +436,138 @@ export async function verifyRedaction(ctx) {
     }, { panel, dark: panel, height: panel ? 720 : 780 });
   }
 }
+
+export async function verifyBatchReview(ctx) {
+  const { check } = ctx;
+  for (const width of [320, 1120]) {
+    const panel = width === 320;
+    await workflow(ctx, '逐条修订 ' + width, width, async (page, workers) => {
+      const source = '{"id":9007199254740993,"price":26.50}\r\n{"id":9007199254740994,"price":}\r{"id":3,"price":-0}';
+      const fixed = '{"id":9007199254740994,"price":1.2300e-9}';
+      const lines = source.split(/\r\n?/);
+      lines[1] = fixed;
+      const array = '[\n' + lines.join(',\n') + '\n]\n';
+      await pasteIntoEmpty(page, source);
+      await page.waitForSelector('#suggestBox button');
+      await page.click('#suggestBox button');
+      await page.click('.batch-dialog [data-start]');
+      await page.waitForSelector('.batch-dialog [data-summary]', { visible: true });
+      await watchWrites(page);
+      const file = await downloaded(page, '.batch-dialog [data-issues]');
+      const issue = JSON.parse(file.text);
+      check(width + ' · 下载的问题清单仅包含第 2 行，保留大整数原文及错误位置',
+        file.file.endsWith('.ndjson') && file.file.includes('-issues-') && issue.line === 2 && issue.error?.line === 2 &&
+        issue.source === source.split(/\r\n?/)[1] && !file.text.includes('26.50'), file.file);
+      await page.click('.batch-records [data-line="2"] summary');
+      await page.waitForSelector('.batch-row__edit');
+      const mark = await page.$eval('.batch-records mark', el => el.textContent);
+      check(width + ' · 展开原文标注出错字符，未经确认不能导出部分记录', mark === '}' &&
+        await page.$eval('.batch-dialog [data-copy]', el => el.disabled), mark);
+      await page.click('.batch-row__edit');
+      await page.waitForSelector('[data-repair-input]');
+      await selectAll(page);
+      await page.keyboard.type('{\n"id":9007199254740994,\n"price":1.2300e-9\n}');
+      await page.click('.batch-repair__check');
+      await page.waitForSelector('.batch-repair__apply:enabled');
+      await screenshot(page, 'batch-repair-' + width);
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('.discard-dialog__keep:focus');
+      await page.keyboard.press('Escape');
+      const saved = await page.$eval('.batch-repair', el => ({
+        preview: el.querySelector('[data-repair-preview]').value,
+        fits: el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1,
+      }));
+      check(width + ' · Esc 保护未应用的手工修订，预览逐字保留数值', saved.preview === fixed && saved.fits, saved);
+      await page.click('.batch-repair__apply');
+      await page.waitForSelector('.batch-dialog [data-copy]:enabled');
+      await page.select('.batch-dialog [data-filter]', 'repaired');
+      const result = await page.$eval('.batch-dialog', el => ({
+        summary: el.querySelector('[data-summary]').textContent,
+        rows: el.querySelectorAll('tbody tr').length,
+        filtered: el.querySelector('[data-scope]').textContent.includes('筛选不改变导出范围'),
+        fits: el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1,
+        writes: window.__writeCounts,
+      }));
+      check(width + ' · 修订进批次后无需再排除记录，无自动保存或复制',
+        result.summary.includes('已修订 1') && result.rows === 1 && result.filtered && result.fits &&
+        Object.values(result.writes).every(value => !value), result);
+      await page.click('.batch-dialog [data-copy]');
+      const clipboard = await page.evaluate(() => navigator.clipboard.readText());
+      const batch = await downloaded(page, '.batch-dialog [data-download]');
+      check(width + ' · 已筛选时仍完整复制 JSON 数组、下载三条准确的 NDJSON',
+        clipboard === array && batch.text === lines.join('\n') + '\n' && batch.file.includes('-batch-'), batch.file);
+      await page.click('.batch-dialog [data-replace]');
+      await page.waitForSelector('.batch-dialog [data-cancel]:focus');
+      await page.click('.batch-dialog [data-cancel]');
+      await page.click('.batch-dialog [data-replace]');
+      await page.click('.batch-dialog [data-apply]');
+      const replaced = await editorClipboardEvent(page);
+      const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+      await page.keyboard.down(mod);
+      await page.keyboard.press('z');
+      await page.keyboard.up(mod);
+      const restored = await editorClipboardEvent(page);
+      check(width + ' · 确认替换后一次撤销逐字还原 CRLF、CR 及原错误',
+        replaced === array && restored === source && workers.filter(file => file.includes('batch.worker-')).length === 2,
+        { replaced, restored, workers });
+    }, { panel, dark: panel, height: panel ? 720 : 780 });
+  }
+
+  await workflow(ctx, '逐行日志的局部确认', 1120, async page => {
+    const source = [
+      '{"id":9007199254740993,"state":"ready"}', '{"id":2,"state":}', 'INFO {"id":3,"state":"ok"}',
+      'WARN [', '  {"id":4},', '  {"id":5}', ']', '{"id":6,"id":7}', 'true', '', '{"valid":1}',
+    ].join('\r\n');
+    await pasteIntoEmpty(page, source);
+    await page.click('#btnBatch');
+    await page.select('.batch-dialog [data-mode]', 'logs');
+    await page.click('.batch-dialog [data-start]');
+    await page.waitForSelector('.batch-dialog [data-select-all]', { visible: true });
+    await screenshot(page, 'batch-logs-1120');
+    await page.click('.batch-dialog [data-partial]');
+    await page.type('.batch-dialog [data-search]', 'warn');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('.batch-records tbody')?.children.length === 1);
+    await page.click('.batch-dialog [data-select-all]');
+    await page.click('.batch-dialog [data-confirm]');
+    await page.waitForFunction(() => document.querySelector('[data-summary]')?.textContent.includes('待确认 1'));
+    const after = await page.$eval('.batch-dialog', el => ({
+      disabled: el.querySelector('[data-copy]').disabled && !el.querySelector('[data-partial]').checked,
+      line: el.querySelector('tbody th')?.textContent,
+      content: el.querySelector('tbody summary')?.textContent,
+    }));
+    check('确认筛选内的一条跨行日志，重置部分导出勾选，余下候选仍然保留',
+      after.disabled && after.line === '4–7' && after.content === '修正 1 处 · [{"id":4},{"id":5}]', after);
+    const file = await downloaded(page, '.batch-dialog [data-issues]');
+    const issues = file.text.trimEnd().split('\n').map(s => JSON.parse(s));
+    check('问题清单跨筛选包含失败和未确认记录，排除已确认的跨行日志',
+      issues.length === 2 && issues[0].status === 'error' && issues[1].status === 'candidate' &&
+      issues[1].source === 'INFO {"id":3,"state":"ok"}', issues);
+  });
+
+  await workflow(ctx, '批量停止及主线程降级', 1000, async page => {
+    const source = '{"id":1}\n'.repeat(3999) + '{"id":9007199254740993}';
+    await pasteIntoEmpty(page, source);
+    await page.click('#btnBatch');
+    const stopped = await page.$eval('.batch-dialog', el => {
+      el.querySelector('[data-start]').click();
+      el.querySelector('[data-stop]').click();
+      return el.querySelector('.batch-status').textContent.includes('已停止') && el.querySelector('[data-results]').hidden;
+    });
+    check('立即取消本地 Worker 后没有半成品记录', stopped);
+    await page.evaluate(() => { Object.defineProperty(window, 'Worker', { value: undefined }); });
+    await page.click('.batch-dialog [data-start]');
+    await page.waitForSelector('.batch-dialog [data-copy]:enabled');
+    await page.click('.batch-dialog [data-next]');
+    const state = await page.$eval('.batch-dialog', el => ({
+      first: el.querySelector('tbody th').textContent,
+      rows: el.querySelectorAll('tbody tr').length,
+      page: el.querySelector('[data-page]').textContent,
+    }));
+    await page.click('.batch-dialog [data-copy]');
+    const clipboard = await page.evaluate(() => navigator.clipboard.readText());
+    check('Worker 不可用时可重跑 4000 条，按 40 条分页且完整导出',
+      state.first === '41' && state.rows === 40 && state.page === '2 / 100' &&
+      clipboard === '[\n' + source.split('\n').join(',\n') + '\n]\n', state);
+  });
+}

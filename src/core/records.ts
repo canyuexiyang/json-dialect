@@ -1,7 +1,7 @@
 import type { JVal } from './ir.js';
 import { toJson } from './serialize/toJson.js';
 import { Deadline, TimeoutError } from './errors.js';
-import { MAX_DOCUMENT_DEPTH, MAX_DOCUMENT_TOKENS, OutputBuilder, ProcessingLimitError } from './limits.js';
+import { MAX_BATCH_LINES, MAX_DOCUMENT_DEPTH, MAX_DOCUMENT_TOKENS, OutputBuilder, ProcessingLimitError } from './limits.js';
 
 export type RecordFormat = 'json' | 'ndjson';
 export interface JsonShape {
@@ -79,6 +79,8 @@ export function* serializeRecords(
     const result: RecordExport = { ok: true, text: output.finish(), count, shape };
     if (array && (shape.maxDepth > MAX_DOCUMENT_DEPTH || shape.tokens > MAX_DOCUMENT_TOKENS)) {
       result.replaceBlocked = '生成的数组超出单份文档的解析范围。可复制或下载完整结果。';
+    } else if (!array && count > MAX_BATCH_LINES) {
+      result.replaceBlocked = '超过单批 100,000 行的处理上限。可复制或下载完整结果。';
     }
     return result;
   } catch (error) {

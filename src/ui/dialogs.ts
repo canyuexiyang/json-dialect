@@ -26,6 +26,8 @@ export function bindDialogKeys(el: HTMLElement, dismiss: () => void): void {
 export interface ToolDialog {
   el: HTMLDialogElement;
   close(): void;
+  /** 用户请求离开，允许有未导出编辑的工具先询问。成功提交时直接调用 close。 */
+  dismiss(): void;
   show(focus: HTMLElement): void;
 }
 
@@ -47,22 +49,24 @@ export function createDialog(className: string, label: string, trigger?: HTMLEle
     if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
     event.preventDefault();
     event.stopPropagation();
-    close();
+    dialog.dismiss();
   });
   el.addEventListener('cancel', (event) => {
     event.preventDefault();
-    close();
+    dialog.dismiss();
   });
   el.addEventListener('close', finish);
-  return {
+  const dialog: ToolDialog = {
     el,
     close,
+    dismiss: close,
     show(focus) {
       document.body.append(el);
       el.showModal();
       focus.focus();
     },
   };
+  return dialog;
 }
 
 export function makeButton(label: string, className = 'btn btn--ghost'): HTMLButtonElement {
@@ -71,4 +75,22 @@ export function makeButton(label: string, className = 'btn btn--ghost'): HTMLBut
   button.className = className;
   button.textContent = label;
   return button;
+}
+
+/** 取消或 Esc 留在原处。说明文本不包含用户数据。 */
+export function askDiscard(message: string, action: string, leave: () => void): void {
+  const dialog = createDialog('tool-dialog discard-dialog', '放弃修改？');
+  const title = document.createElement('h2');
+  title.textContent = '放弃修改？';
+  const reason = document.createElement('p');
+  reason.textContent = message;
+  const footer = document.createElement('footer');
+  footer.className = 'tool-dialog__foot';
+  const keep = makeButton('继续编辑', 'btn discard-dialog__keep');
+  const discard = makeButton(action, 'btn btn--ghost discard-dialog__discard');
+  keep.addEventListener('click', dialog.close);
+  discard.addEventListener('click', () => { dialog.close(); leave(); });
+  footer.append(keep, discard);
+  dialog.el.append(title, reason, footer);
+  dialog.show(keep);
 }

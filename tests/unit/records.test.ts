@@ -68,6 +68,13 @@ describe('匹配结果的无损 JSON 提取', () => {
     expect(exportQuery(input, '$', 'ndjson')).toMatchObject({ ok: true, text: input + '\n' });
   });
 
+  it('超过十万行的 NDJSON 仍完整生成，不能交给单批处理', () => {
+    const item = { node: pathIrFor('0', 'json')! };
+    const result = serialized(Array(100001).fill(item), 'ndjson');
+    expect(result).toMatchObject({ ok: true, count: 100001, replaceBlocked: expect.stringContaining('单批') });
+    if (result.ok) expect(result.text).toBe('0\n'.repeat(100001));
+  });
+
   it('超时不返回任何输出', () => {
     const records = queryDocument(pathIrFor('{"a":[1]}', 'json')!, '$');
     const clock = vi.spyOn(Deadline.prototype, 'check').mockImplementation(() => { throw new TimeoutError(); });

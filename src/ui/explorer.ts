@@ -479,7 +479,7 @@ export function showStructureExplorer(
         dialog.close();
         source.replace(text);
       },
-      batch: text => { if (current()) openBatch(text); },
+      batch: text => { if (current()) openBatch(text, { label: '提取结果', current }); },
       inspect: (node, locate) => {
         if (!current()) return;
         if (locate) {
@@ -512,7 +512,7 @@ export function showStructureExplorer(
         dialog.close();
         source.replace(text);
       },
-      batch: text => { if (current()) openBatch(text); },
+      batch: text => { if (current()) openBatch(text, { label: '提取结果', current }); },
     }, extract);
   });
   form.addEventListener('submit', (event) => {
