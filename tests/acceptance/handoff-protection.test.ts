@@ -56,6 +56,15 @@ afterEach(() => {
 });
 
 describe('侧栏交接的并发编辑保护', () => {
+  it('单独手动锁定来源也阻止迟到的交接覆盖当前文档', () => {
+    const select = document.querySelector<HTMLSelectElement>('#fmtSelect')!;
+    select.value = 'python';
+    select.dispatchEvent(new Event('change'));
+    expect(app.canInherit()).toBe(false);
+    expect(app.inheritFromSession('other', { tab: 'convert' })).toBe(false);
+    expect(app.input).toBe('{"id":1}');
+  });
+
   it('接收方在 window.open 返回前即回执仍能收妥，只通过片段传递会话标识', async () => {
     await start();
     expect(close).toHaveBeenCalledOnce();

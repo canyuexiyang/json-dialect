@@ -702,3 +702,77 @@ export async function verifyComparison(ctx) {
       visible.x >= 0 && visible.x < visible.width - 10, visible);
   }, { panel: true, height: 640 });
 }
+
+export async function verifyRefresh(ctx) {
+  const { check, base } = ctx;
+  await workflow(ctx, '多工作区刷新与下载', 1080, async (page, workers) => {
+    const escaped = '第一行\r\n"第二行"\r第三行\n🌱';
+    const formatted = '{"id":9007199254740993, "id":2.00}\r\n';
+    const large = '{"n":9007199254740993,"payload":"' + 'a'.repeat(5600000) + '"}\r\n';
+    await pasteIntoEmpty(page, formatted);
+    await page.click('#tabEscape');
+    await pasteIntoEmpty(page, escaped);
+    await page.click('#tabConvert');
+    await page.select('#fmtSelect', 'json');
+    await watchWrites(page);
+    await pasteIntoEmpty(page, large);
+    const ready = '#refreshStatus[data-state="packed"]';
+    await page.waitForSelector(ready);
+    const before = await page.evaluate(() => [sessionStorage.length, window.__writeCounts.webStorage]);
+    check('大输入压缩就绪，离页前 sessionStorage 为空且期间未写入', before.every(n => n === 0), before);
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector(ready);
+    const after = await page.evaluate(() => [
+      document.querySelector('#app').dataset.channel, document.getElementById('statsIn').textContent,
+      document.getElementById('resetAuto').hidden, sessionStorage.length,
+    ]);
+    check('超额刷新后恢复当前工作区、原文长度和来源锁定，立即消费快照',
+      after[0] === 'convert' && after[1].includes(String(large.length)) && !after[2] && after[3] === 0, after);
+    await page.click('#tabEscape');
+    const count = workers.filter(name => name.includes('refresh.worker-')).length;
+    check('切换工作区只更新设置，不再出现等待压缩的间隙', !!(await page.$(ready)) && count === 2, workers);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector(ready);
+    check('切换后连续刷新回到转义工作区', await page.$eval('#app', el => el.dataset.channel === 'escape'));
+    await page.click('#moreActions');
+    await page.click('#btnSaveInput');
+    await page.waitForSelector('.input-files[open]');
+    check('原文下载只列非空工作区，焦点在当前输入',
+      await page.evaluate(() => document.querySelectorAll('.input-files li').length === 3 &&
+        document.activeElement.dataset.workspace === 'escape' && sessionStorage.length === 0));
+    await screenshot(page, 'inputs-1080');
+    for (const [id, input] of [['format', formatted], ['escape', escaped], ['convert', large]]) {
+      const { text, file } = await downloaded(page, '.input-files button[data-workspace=' + id + ']');
+      check('原文下载保留 ' + id + ' 的全部内容与换行',
+        file.startsWith('json-dialect-input-' + id + '-') && file.endsWith('.txt') && text === input, [file, text.length]);
+    }
+    await page.keyboard.press('Escape');
+    check('下载窗口关闭后返回更多操作', await page.evaluate(() => document.activeElement.id === 'moreActions'));
+  });
+
+  await workflow(ctx, '刷新异常与存储禁用', 320, async page => {
+    await page.evaluate(() => sessionStorage.setItem('json-dialect-refresh-snapshot', 'json-dialect-gzip-1:invalid'));
+    await page.goto(base + '/app.html');
+    await page.waitForSelector('#refreshStatus[data-state="invalid"]');
+    check('损坏的快照给出提示且不再重放', await page.evaluate(() =>
+      !document.getElementById('refreshStatus').hidden && sessionStorage.length === 0));
+    await page.evaluateOnNewDocument(() => {
+      Object.defineProperty(window, 'sessionStorage', {
+        get() { throw new DOMException('Storage denied', 'SecurityError'); },
+      });
+    });
+    await page.reload();
+    await page.waitForSelector('#editorIn .cm-content');
+    const source = '{"ready":true}';
+    await pasteIntoEmpty(page, source);
+    await page.waitForSelector('#refreshStatus[data-state="unavailable"]');
+    const output = await copiedOutput(page);
+    check('禁用会话存储后仍可正常启动、提示风险、生成与复制', JSON.parse(output).ready);
+    await page.click('#refreshStatus button');
+    await page.waitForSelector('.input-files[open]');
+    const fits = await page.$eval('.input-files', el => el.scrollWidth <= el.clientWidth + 1);
+    const saved = await downloaded(page, '.input-files [data-workspace=format]');
+    check('窄屏可直接从风险提示下载本地输入', fits && saved.text === source);
+  }, { panel: true, dark: true });
+}

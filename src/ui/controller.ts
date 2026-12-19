@@ -40,6 +40,8 @@ import {
 } from './explorer.js';
 import { downloadText, downloadLabel } from './download.js';
 import { readLocalText } from './localText.js';
+import { openInputFiles } from './inputFiles.js';
+import type { RefreshSnapshot } from './stateValidation.js';
 import { loadPrefs, savePrefs, writeSession, discardSession, waitForReceiver, type WorkspaceState } from './sessionState.js';
 import { closeSidePanel } from './sidePanel.js';
 import { createTypePanel, isOverrideType, type OverrideType } from './typeWidgets.js';
@@ -247,6 +249,7 @@ export class AppController {
   private stripQuotes = true;
   private strictJson = false;
   private prefsRevision = 0;
+  private sourceTouched = false;
   /** v1.5.1 / N05：非空输入时 Esc 的二次确认时间戳（0 = 未处于待确认态） */
   private escArmedAt = 0;
   private splitRatio = 0.5;
@@ -327,7 +330,7 @@ export class AppController {
   constructor(
     private dom: DomRefs,
     /** 承载形态：侧边栏 / 独立标签页。v1.2 的 `isPage` 是死代码（零读取点），已删除。 */
-    private opts: { surface?: SurfaceKind } = {},
+    private opts: { surface?: SurfaceKind; workspaceChanged?(): void } = {},
   ) {}
 
   /**
@@ -481,7 +484,7 @@ export class AppController {
    * 递增输入版本，迟到的历史偏好不能覆盖刚继承的工作区内容与处理选项。
    */
   inheritFromSession(input: string, inherited: InheritedState): boolean {
-    if (this.inputVersion !== this.handoffBaseVersion || this.prefsRevision !== 0) {
+    if (!this.canInherit()) {
       this.setStatus('已忽略迟到的会话交接，保留当前输入');
       return false;
     }
@@ -493,11 +496,20 @@ export class AppController {
     this.in.activate(input);
     this.originalText = input;
     this.inputVersion++;
+    if (inherited.wideLayout !== undefined) {
+      this.prefsRevision++;
+      this.applyWideLayout(inherited.wideLayout);
+    }
     this.in.setLang(this.tab === 'escape' ? 'java' : 'python');
     this.lastGoodOutput = '';
     this.renderTabs();
     this.requestAutoRun();
     return true;
+  }
+
+  /** 在异步恢复、交接或再次刷新之前检查，刚输入的数据优先。 */
+  canInherit(): boolean {
+    return this.inputVersion === this.handoffBaseVersion && this.prefsRevision === 0 && !this.sourceTouched;
   }
 
   /**
@@ -516,6 +528,10 @@ export class AppController {
     register('selectAll', '全选输出并聚焦', 'Alt+A', () => this.selectAllOutput(), hasOutput, 'output');
     register('clear', '清空输入', '', () => this.setInput(''), hasInput, 'input');
     register('openFile', '打开本地文件', '', () => this.dom.fileInput?.click(), undefined, 'input');
+    register('saveInput', '下载输入原文（选择工作区）', '', () => {
+      const more = this.dom.root?.querySelector<HTMLButtonElement>('#moreActions');
+      openInputFiles(() => this.snapshotState(), more?.getAttribute('aria-expanded') === 'true' ? more : undefined);
+    }, undefined, 'input');
     register('snippet', '存为会话片段', '', () => this.snippets.save(this.input, this.tab), hasInput, 'input');
     register('examples', '打开示例库', '', () => openExamples(this.tab, example => {
       if (example.batch) { openBatch(example.input, { label: '示例数据' }); return; }
@@ -721,7 +737,7 @@ export class AppController {
       this.escapeStyle, this.escapeDir, this.wrapQuotes, this.stripQuotes, this.strictJson];
     const previous = options();
     const previousTab = this.tab;
-    const fallbackTab = !this.input && !inherited ? prefs.tab : undefined;
+    const fallbackTab = !this.input && !inherited && !this.sourceTouched ? prefs.tab : undefined;
     this.applyInherited({
       tab: fallbackTab,
       target: inherited?.target ?? prefs.target,
@@ -743,11 +759,13 @@ export class AppController {
   private bindEvents(): void {
     this.dom.fmtSelect.addEventListener('change', () => {
       const v = this.dom.fmtSelect.value as SourceFormat;
+      this.sourceTouched = true;
       this.setLocked(v); // FR-B5 手动锁定
       this.requestAutoRun();
     });
 
     this.dom.resetAuto.addEventListener('click', () => {
+      this.sourceTouched = true;
       this.setLocked(null); // FR-B7/B10
       this.requestAutoRun();
     });
@@ -1848,6 +1866,7 @@ export class AppController {
    *  不应让迟到的 prefs 补齐整个作废。 */
   private setLocked(v: SourceFormat | null): void {
     this.locked = v;
+    if (v !== null) this.dom.fmtSelect.value = v;
     this.dom.lockBadge.hidden = v === null;
     this.dom.resetAuto.hidden = v === null;
     if (this.dom.autoBadge) this.dom.autoBadge.hidden = v !== null;
@@ -1861,6 +1880,7 @@ export class AppController {
     // v1.5 / D8：prefsRevision 只在「显式偏好变更」时递增（persist 是唯一调用点），
     // applyPrefsWhenReady 靠它识别「prefs 已过期，不要覆盖用户的新选择」。
     this.prefsRevision++;
+    this.opts.workspaceChanged?.();
     await savePrefs({
       splitRatio: this.splitRatio,
       compact: this.compact,
@@ -1908,6 +1928,7 @@ export class AppController {
 
   private schedule(): void {
     this.strippedPrefix = '';
+    this.opts.workspaceChanged?.();
     this.invalidateResult();
     const text = this.input;
     const stats = computeStats(text);
@@ -1931,6 +1952,7 @@ export class AppController {
   }
 
   private requestAutoRun(): void {
+    this.opts.workspaceChanged?.();
     const text = this.input;
     this.autoRunSeq++;
     this.escArmedAt = 0;
@@ -2753,7 +2775,7 @@ export class AppController {
    * 页面级刷新快照（D23）：导出当前会话态供 app.ts 写入 sessionStorage。
    * 只存在于页面内存，绝不写 chrome.storage.local / session。
    */
-  snapshotState(): InheritedState {
+  snapshotState(): RefreshSnapshot {
     const workspaces: Record<string, WorkspaceState> = {};
     for (const [id, w] of Object.entries(this.workspaces)) {
       if (id === this.tab) continue;

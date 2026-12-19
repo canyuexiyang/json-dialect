@@ -217,6 +217,7 @@ __WIDTH_HINT__
     <button id="btnBatch" class="btn btn--ghost" data-action="batch" type="button">批量处理</button>
     <button id="btnRedact" class="btn btn--ghost" data-action="redact" type="button">脱敏预览</button>
     <button id="btnIndependent" class="btn btn--ghost" data-action="independent" type="button">双文本对比</button>
+    <button id="btnSaveInput" class="btn btn--ghost" data-action="saveInput" type="button">下载输入原文</button>
     <button id="btnCompare" class="btn btn--ghost" title="并排对比输入与输出">对比</button>
     <span class="toolbar__sep" aria-hidden="true"></span>
     <button id="btnErrorDetail" class="btn btn--ghost btn--xs" type="button" title="查看完整错误" aria-label="查看完整错误" hidden>错误详情</button>

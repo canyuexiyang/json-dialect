@@ -78,7 +78,7 @@ body.theme-dark .tool-dialog {
 
 .discard-dialog {
   inline-size: min(24rem, calc(100% - 16px));
-  block-size: auto;
+  block-size: fit-content;
   overflow: auto;
 }
 
