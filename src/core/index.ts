@@ -24,8 +24,8 @@ import { Deadline, ParseError, TimeoutError } from './errors.js';
 import { findLogPrefix } from './logPrefix.js';
 import { ProcessingLimitError } from './limits.js';
 import { applyOverrides } from './overrides.js';
-import { keyToString, type JVal } from './ir.js';
-import { encodeJsonString, encodePythonString } from './escape.js';
+import type { JVal } from './ir.js';
+import { collectKeyDiagnostics } from './keyDiagnostics.js';
 import {
   outputLangFor,
   sameTarget,
@@ -139,82 +139,6 @@ export function computeStats(text: string): { lines: number; chars: number } {
     }
   }
   return { lines, chars };
-}
-
-/** Python 数值键的相等规则也适用于布尔值与元组元素。 */
-function pythonKeyIdentity(key: JVal, deadline: Deadline): string {
-  deadline.check();
-  switch (key.k) {
-    case 'bool':
-      return key.value ? 'n1' : 'n0';
-    case 'num': {
-      // 整数文本保持精度。浮点比较沿用 Python 的双精度求值语义。
-      if (!/[.eE]/.test(key.raw)) return 'n' + (key.raw === '-0' ? '0' : key.raw);
-      const value = Number(key.raw);
-      return 'n' + (Number.isInteger(value) ? BigInt(value).toString() : String(value));
-    }
-    case 'arr':
-      return '(' + key.items.map((item) => pythonKeyIdentity(item, deadline)).join(',') + ')';
-    case 'str':
-      return 's' + JSON.stringify(key.value);
-    case 'null':
-      return 'None';
-    case 'obj':
-      return keyToString(key, deadline);
-  }
-}
-
-function collectKeyDiagnostics(
-  ir: JVal,
-  source: SourceFormat,
-  target: OutputLang,
-  marks: Mark[],
-  deadline: Deadline,
-): DuplicateInfo | undefined {
-  const keys: string[] = [];
-  let count = 0;
-  function walk(node: JVal): void {
-    deadline.check();
-    if (node.k === 'arr') for (const item of node.items) walk(item);
-    if (node.k !== 'obj') return;
-    const sourceKeys = new Map<string, { name: string; count: number }>();
-    const targetKeys = (source !== 'python' || target !== 'python') && node.entries.some(({ key }) => key.k !== 'str')
-      ? new Map<string, Set<string>>()
-      : undefined;
-    for (const { key, val } of node.entries) {
-      const name = keyToString(key, deadline);
-      const identity = source === 'python' && key.k !== 'str'
-        ? pythonKeyIdentity(key, deadline)
-        : key.k + ':' + name;
-      const existing = sourceKeys.get(identity);
-      if (existing) existing.count++;
-      else sourceKeys.set(identity, { name, count: 1 });
-
-      if (targetKeys) {
-        const { line, col } = key.span;
-        const encodeKey = target === 'python' ? encodePythonString : encodeJsonString;
-        if (key.k !== 'str') {
-          marks.push({ type: 'nonstring_key', line, col, before: name, after: encodeKey(name, deadline) });
-        }
-        const originals = targetKeys.get(name);
-        if (originals && !originals.has(identity)) {
-          marks.push({ type: 'key_collision', line, col, before: name, after: encodeKey(name, deadline) });
-          originals.add(identity);
-        } else if (!originals) {
-          targetKeys.set(name, new Set([identity]));
-        }
-      }
-      walk(val);
-    }
-    for (const value of sourceKeys.values()) {
-      if (value.count > 1) {
-        keys.push(value.name);
-        count += value.count - 1;
-      }
-    }
-  }
-  walk(ir);
-  return count === 0 ? undefined : { count, keys, ...(source === 'python' && target !== 'python' ? { source } : {}) };
 }
 
 export function convert(text: string, opts: ConvertOptions = {}): ConvertResult {
@@ -391,7 +315,7 @@ function buildResult(
   const sameFallback = opts.target === 'same' && sameTarget(fmt) === 'auto';
   const resolved: TargetFormat | 'auto' = sameFallback ? 'auto' : opts.target === 'same' ? sameTarget(fmt) : (opts.target ?? 'auto');
   const outLang = outputLangFor(fmt, resolved);
-  const duplicates = collectKeyDiagnostics(ir, fmt, outLang, marks, deadline);
+  const duplicates = collectKeyDiagnostics(ir, fmt, outLang, { marks, deadline });
   const conflict = marks.find((mark) => mark.type === 'key_collision');
   const fixes = dedupeFixes(marksToFixes([...lexMarks, ...marks].filter(
     (mark) => mark.type !== 'optional_comma' || !(opts.strictOnly || outLang === 'python'),

@@ -5,57 +5,10 @@ import {
 } from '../core/path.js';
 import { queryJsonPath } from '../core/query.js';
 import { copyText, type CopyResult } from './clipboard.js';
+import { createDialog, makeButton, type ToolDialog } from './dialogs.js';
 import './explorer.css';
 
-export interface StructureDialog {
-  el: HTMLDialogElement;
-  close(): void;
-  show(focus: HTMLElement): void;
-}
-
-function createDialog(className: string, label: string, trigger?: HTMLElement): StructureDialog {
-  const el = document.createElement('dialog');
-  el.className = className;
-  el.setAttribute('aria-label', label);
-  const opener = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
-  const finish = () => {
-    if (!el.isConnected) return;
-    el.remove();
-    if (opener?.isConnected) opener.focus();
-  };
-  const close = () => {
-    if (el.open) el.close();
-    finish();
-  };
-  el.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape') return;
-    event.preventDefault();
-    event.stopPropagation();
-    close();
-  });
-  el.addEventListener('cancel', (event) => {
-    event.preventDefault();
-    close();
-  });
-  el.addEventListener('close', finish);
-  return {
-    el,
-    close,
-    show(focus) {
-      document.body.append(el);
-      el.showModal();
-      focus.focus();
-    },
-  };
-}
-
-function makeButton(label: string, className = 'btn btn--ghost'): HTMLButtonElement {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = className;
-  button.textContent = label;
-  return button;
-}
+export type StructureDialog = ToolDialog;
 
 export function openStructureCopy(text: string, label: string, trigger?: HTMLElement): void {
   const dialog = createDialog('structure-copy', label, trigger);

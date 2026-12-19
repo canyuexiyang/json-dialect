@@ -1,0 +1,88 @@
+/* 本地工具共用的原生 dialog，窄侧栏和标签页共用相同的键盘与焦点行为。 */
+.tool-dialog {
+  --tool-pad: clamp(10px, 2.5vw, 18px);
+  inline-size: min(46rem, calc(100% - 16px));
+  block-size: min(39rem, calc(100dvh - 16px));
+  max-block-size: calc(100dvh - 16px);
+  max-inline-size: calc(100% - 16px);
+  padding: 0;
+  overflow: hidden;
+  border: var(--rule) solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: var(--dsw-shadow-dialog);
+  font: inherit;
+}
+
+.tool-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+body.theme-dark .tool-dialog {
+  box-shadow: var(--dsw-shadow-dialog-dark);
+}
+
+.tool-dialog::backdrop {
+  background: var(--dsw-alias-bg-mask-1);
+}
+
+.tool-dialog__head,
+.tool-dialog__foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px var(--tool-pad);
+  background: var(--bg-recess);
+}
+
+.tool-dialog__head {
+  border-block-end: var(--rule) solid var(--dsw-alias-border-l1);
+}
+
+.tool-dialog__head h2 {
+  margin: 0 auto 0 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.tool-dialog__foot {
+  border-block-start: var(--rule) solid var(--dsw-alias-border-l1);
+}
+
+.tool-field {
+  min-inline-size: 0;
+  min-block-size: 31px;
+  padding: 4px 8px;
+  background: var(--bg);
+  border: var(--rule) solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  color: var(--text);
+  font: inherit;
+}
+
+.tool-dialog :is(input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 1px;
+}
+
+.tool-dialog :is(input, textarea)::placeholder {
+  color: var(--text-dim);
+}
+
+.tool-dialog :is(input, textarea)[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+@media (max-width: 480px) {
+  .tool-dialog__head,
+  .tool-dialog__foot {
+    padding-block: 6px;
+  }
+
+  .tool-dialog__head h2 {
+    font-size: 14px;
+  }
+}

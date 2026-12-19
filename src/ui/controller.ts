@@ -48,6 +48,7 @@ import { openBatch } from './batch.js';
 import { quickExamples, openExamples } from './examples.js';
 import { Snippets } from './snippets.js';
 import { bindDialogKeys } from './dialogs.js';
+import { bindFixbar, renderFixbar, showReview } from './review.js';
 import { openCommandHelp, type CommandHelpHandle } from './commandHelp.js';
 
 export interface DomRefs {
@@ -162,9 +163,6 @@ const SPLIT_STEP = 0.05;
  */
 const PANE_MIN_PX = 72;
 
-/** 修正 > 5 处时视觉强调（M2-1） */
-const FIX_WARN_THRESHOLD = 5;
-
 /** 三个功能 tab（FR-L1：顺序固定 ① 格式化 · ② 转义 · ③ 转换） */
 export type TabId = 'format' | 'escape' | 'convert';
 
@@ -226,8 +224,6 @@ const KIND_LABEL: Record<string, string> = {
 const PATH_PLACEHOLDER = '点选输入或输出中的键或值';
 
 /** v1.8：内联提示图标（16 viewBox / currentColor，不引第三方） */
-const FIX_ICON =
-  '<svg class="ico fixbar__icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5 14 13H2z"/><path d="M8 6.5v3"/><path d="M8 11.4h.01"/></svg>';
 const SUGGEST_ICON =
   '<svg class="ico suggest__icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5 14 13H2z"/><path d="M8 6.5v3"/><path d="M8 11.4h.01"/></svg>';
 
@@ -526,6 +522,8 @@ export class AppController {
       this.setLocked(example.source ?? null);
       this.setInput(example.input);
     }), () => this.tab === 'escape' ? !this.input : !this.input.trim(), 'input');
+    register('review', '逐项检查修正、重复键与转换冲突', '', () => this.openReview(),
+      () => !!this.state && !!(this.state.fixes.length || this.state.duplicates) && !this.dom.fixbar.hidden, 'input');
     register('explore', '结构浏览与 JSONPath 查询', 'Alt+J', () => this.openStructureExplorer(), () => this.tab !== 'escape');
     register('batch', '批量处理 NDJSON 与日志', '', () => {
       const version = this.inputVersion;
@@ -984,19 +982,33 @@ export class AppController {
       if (file) this.readLocalFile(file);
     });
 
-    // 修正提示条：点击摘要区展开/收起明细（FR-D5）
-    this.dom.fixbar.tabIndex = 0;
-    this.dom.fixbar.setAttribute('role', 'button');
-    this.dom.fixbar.setAttribute('aria-expanded', 'false');
-    this.dom.fixbar.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.dom.fixbar.click(); }
-    });
-    this.dom.fixbar.addEventListener('click', (e) => {
-      const target = e.target as HTMLElement;
-      // 明细区内的点击不收起，避免用户想选中文本时误触
-      if (target.closest('.fixbar__detail')) return;
-      const open = this.dom.fixbar.classList.toggle('fixbar--open');
-      this.dom.fixbar.setAttribute('aria-expanded', String(open));
+    bindFixbar(this.dom.fixbar, () => this.actions.run('review'));
+  }
+
+  private openReview(): void {
+    const result = this.state;
+    if (!result?.ir || this.dom.fixbar.hidden) return;
+    const version = this.inputVersion;
+    const source = this.input;
+    const current = () => this.state === result && this.inputVersion === version;
+    showReview(result, source, current, (position, before) => {
+      if (!current() || position.decoded) return;
+      this.activePane = 'in';
+      if (position.range) {
+        const coordinates = this.inputPathDocument?.coordinates ?? sourceCoordinates(source);
+        const { start, end } = position.range;
+        this.in.selectRange(coordinates.toEditor(start), coordinates.toEditor(end));
+      } else {
+        const doc = this.in.view.state.doc;
+        if (position.line < 1 || position.line > doc.lines) return;
+        const line = doc.line(position.line);
+        if (position.col < 0 || position.col > line.length) return;
+        const from = line.from + position.col;
+        // 插入点及经过转义或裁剪的片段只移动光标。仅原文匹配时才选中整个片段。
+        const length = before && !before.endsWith('…') && line.text.startsWith(before, position.col)
+          ? before.length : 0;
+        this.in.selectRange(from, from + length);
+      }
     });
   }
 
@@ -2030,7 +2042,7 @@ export class AppController {
       if (e && !result.valueIndexOmitted && e.kind !== 'output_limit' && e.kind !== 'token_limit') {
         this.in.highlightLine(e.line);
       } else this.in.clearHighlight();
-      this.setFixbar(null, result);
+      renderFixbar(this.dom.fixbar, null);
       this.renderSuggestion(text, result);
       // FR-D13：疑似日志前缀 → 给一键剥离入口（只在报错时建议，绝不自动剥）
       this.renderPrefixHint(result);
@@ -2047,7 +2059,7 @@ export class AppController {
       this.dom.typePanel.hidden = true;
       this.clearPrefixHint();
       this.clearSuggestion();
-      this.setFixbar(null, result);
+      renderFixbar(this.dom.fixbar, null);
       this.setStatus('转换超时，建议用放大页面或拆分文本', 'error');
       this.setButtons(false);
       this.refreshPathForActive(text);
@@ -2066,7 +2078,7 @@ export class AppController {
     this.setButtons(true);
 
     // 修正提示条（FR-D4/D5）
-    this.setFixbar(result, result);
+    renderFixbar(this.dom.fixbar, result);
 
     // 回退提示（FR-B11 / AC-48）
     if (result.fallbackFrom) {
@@ -2106,7 +2118,7 @@ export class AppController {
       this.dom.editorOut.classList.add('is-stale');
       this.setButtons(false);
       this.setStatus(res.error ?? '转义失败', 'error');
-      this.setFixbar(null, { duplicates: undefined } as unknown as ConvertResult);
+      renderFixbar(this.dom.fixbar, null);
       this.clearSuggestion();
       this.dom.typePanel.hidden = true;
       this.updateStats(text, this.lastGoodOutput, stats);
@@ -2119,7 +2131,7 @@ export class AppController {
     this.dom.editorOut.classList.remove('is-stale');
     this.in.clearHighlight();
     this.setButtons(!!res.output);
-    this.setFixbar(null, { duplicates: undefined } as unknown as ConvertResult);
+    renderFixbar(this.dom.fixbar, null);
     // FR-I6：剥了外层引号必须说出来，让操作可追溯
     this.setStatus(res.output ? res.note ?? '已完成' : '已完成 · 结果为空字符串');
     this.clearSuggestion();
@@ -2142,47 +2154,6 @@ export class AppController {
     this.panel.render(this.dom.typePanel, r, () => {
       this.requestAutoRun();
     });
-  }
-
-  /**
-   * 修正提示条（FR-D4/D5）
-   * 明细逐条列出「行号列号 + 涉及片段 + 修正动作」，> 5 处加视觉强调。
-   */
-  private setFixbar(r: ConvertResult | null, full: ConvertResult): void {
-    this.dom.fixbar.classList.remove('fixbar--open');
-    this.dom.fixbar.setAttribute('aria-expanded', 'false');
-    const parts: string[] = [];
-    const fixes = r?.fixes ?? [];
-    if (fixes.length > 0) {
-      parts.push(`已自动修正 ${fixes.length} 处`);
-    }
-    if (full.duplicates && full.duplicates.count > 0) {
-      parts.push(`存在重复键 ${full.duplicates.count} 个，目标语言求值时后者将覆盖前者`);
-    }
-    if (r?.valueIndexOmitted) parts.push('字段路径总长超限，本次不提供类型调整');
-    if (parts.length === 0) {
-      this.dom.fixbar.hidden = true;
-      this.dom.fixbar.textContent = '';
-      return;
-    }
-    this.dom.fixbar.hidden = false;
-    this.dom.fixbar.classList.toggle('fixbar--warn', fixes.length > FIX_WARN_THRESHOLD);
-
-    const rows = fixes
-      .map((f) => {
-        const seg = f.before || f.after ? `「${f.before ?? ''}」 → 「${f.after ?? ''}」` : '';
-        return `第 ${f.line} 行第 ${f.col} 列：${f.action}${seg}`;
-      })
-      .join('\n');
-    const dupRows =
-      full.duplicates && full.duplicates.count > 0
-        ? `重复键：${full.duplicates.keys.join('、')}（已全部保留，不去重）\n`
-        : '';
-
-    this.dom.fixbar.innerHTML =
-      FIX_ICON +
-      `<span class="fixbar__summary">${escapeHtml(parts.join(' · '))} <span class="fixbar__caret">▾</span></span>` +
-      `<pre class="fixbar__detail">${escapeHtml((r?.valueIndexOmitted ? '转换结果已完整保留，拆分文档后可调整类型。\n' : '') + dupRows + rows)}</pre>`;
   }
 
   /**
@@ -2740,10 +2711,6 @@ export class AppController {
 function clipHint(s: string): string {
   const one = s.replace(/\n/g, '\\n');
   return one.length > 40 ? one.slice(0, 40) + '…' : one;
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c] ?? c);
 }
 
 /** SessionState 里的 source 是 string，需收窄为 SourceFormat */

@@ -1,4 +1,6 @@
 /** 新增工作流的浏览器级验收。真实渲染、键盘和 Worker，扩展接口由 ui-harness 提供。 */
+import fs from 'node:fs';
+import path from 'node:path';
 import { preparePage } from './ui-harness.mjs';
 
 async function workflow({ browser, base, check }, name, width, run, options = {}) {
@@ -89,4 +91,52 @@ export async function verifyLimits(ctx) {
     const compact = await copiedOutput(page);
     check('压缩后重试得到所有 12 万个值', compact.replace(/ /g, '') === source, compact.length);
   });
+}
+
+async function screenshot(page, file) {
+  const dir = process.env.JSON_DIALECT_UI_SHOTS ?? '.tmp/verify-ui';
+  fs.mkdirSync(dir, { recursive: true });
+  await page.screenshot({ path: path.join(dir, file + '.png') });
+}
+
+export async function verifyReview(ctx) {
+  const { check } = ctx;
+  for (const width of [320, 1080]) {
+    await workflow(ctx, '逐项检查 ' + width, width, async page => {
+      await page.click('#tabConvert');
+      await pasteIntoEmpty(page, "{\r\n  'items': [{'id': 7, 'id': 8}],\r\n  'meta': {1: 'int', '1': 'str'},\r\n  'valid': True, 'rows': [None,],\r\n  'name': 'Example', 'name': 'Demo'\r\n}");
+      await page.waitForSelector('.fixbar__review');
+      const bar = await page.$eval('#fixbar', node => [node.scrollWidth, node.clientWidth, node.textContent]);
+      check(width + ' · 重复键与冲突均有提示，检查入口无横向溢出',
+        bar[0] <= bar[1] + 1 && bar[2].includes('转换后键名冲突') && bar[2].includes('重复键 2 个'), bar);
+      await page.click('.fixbar__review');
+      await page.waitForSelector('.review[open]');
+      const info = await page.evaluate(() => {
+        const dialog = document.querySelector('.review');
+        return {
+          focus: document.activeElement.classList.contains('review__search'),
+          duplicates: dialog.querySelectorAll('[data-kind="duplicate"]').length,
+          collisions: dialog.querySelectorAll('[data-kind="collision"]').length,
+          fits: [dialog, dialog.querySelector('.review__list')].every(el => el.scrollWidth <= el.clientWidth + 1),
+        };
+      });
+      check(width + ' · 检查窗口分组与搜索焦点正确，列表适配当前宽度',
+        info.focus && info.duplicates === 2 && info.collisions === 1 && info.fits, info);
+      await screenshot(page, 'review-' + width);
+      await page.keyboard.type('id');
+      const visible = await page.$$eval('.review__item', rows => rows.map(e => e.textContent));
+      check(width + ' · 可筛选键名', visible.length === 1 && visible[0].includes('id'), visible);
+      await page.click('.review__locate:last-of-type');
+      await page.waitForSelector('.review[open]', { hidden: true });
+      const selection = await page.evaluate(() => ({
+        selected: getSelection()?.toString(),
+        editor: document.querySelector('#editorIn').contains(document.activeElement),
+      }));
+      check(width + ' · 点击第二处选中原文键并回到编辑器', selection.selected === "'id'" && selection.editor, selection);
+      await page.click('.fixbar__review');
+      await page.keyboard.press('Escape');
+      check(width + ' · Escape 关闭后焦点回到调用按钮',
+        await page.evaluate(() => document.activeElement.classList.contains('fixbar__review') && !document.querySelector('.review')));
+    }, { panel: width === 320, dark: width === 320 });
+  }
 }

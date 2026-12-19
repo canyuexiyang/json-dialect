@@ -1,0 +1,124 @@
+.review__tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px var(--tool-pad) 0;
+}
+
+.review__categories,
+.review__locations {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.review__categories .btn {
+  padding-inline: 7px;
+}
+
+.review__categories .btn[aria-pressed="true"] {
+  background: var(--dsw-alias-interactive-bg-active);
+  color: var(--text);
+}
+
+.review__search {
+  flex: 1 1 12rem;
+}
+
+.review__help {
+  padding: 8px var(--tool-pad);
+  color: var(--text-dim);
+  border-block-end: var(--rule) solid var(--dsw-alias-border-l1);
+  font-size: 12px;
+}
+
+.review__list {
+  flex: 1;
+  min-block-size: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.review__item {
+  display: grid;
+  grid-template-columns: minmax(8rem, 0.85fr) minmax(0, 1.15fr);
+  align-items: center;
+  gap: 2px 12px;
+  padding: 10px var(--tool-pad);
+  border-block-end: var(--rule) solid var(--dsw-alias-border-l1);
+  font-size: 12px;
+}
+
+.review__item:hover {
+  background: var(--bg-recess);
+}
+
+.review__item strong {
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.review__item[data-kind="duplicate"] strong {
+  color: var(--warn);
+}
+
+.review__item[data-kind="collision"] strong {
+  color: var(--danger);
+}
+
+.review__item code {
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+}
+
+.review__locations {
+  grid-column: 1 / -1;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.review__locations .review__locate {
+  padding-inline: 4px;
+  color: var(--signal);
+  font-size: 12px;
+}
+
+.review__status {
+  margin-inline-end: auto;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+
+.review__empty {
+  padding: 32px var(--tool-pad);
+  text-align: center;
+  color: var(--text-dim);
+}
+
+@media (max-width: 520px) {
+  .review__tools {
+    gap: 6px;
+    padding-block-start: 8px;
+  }
+
+  .review__item {
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: 8px;
+  }
+
+  .review__help {
+    line-height: 17px;
+  }
+
+  .review__categories .btn {
+    padding-inline: 5px;
+  }
+}

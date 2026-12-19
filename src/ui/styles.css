@@ -1346,8 +1346,33 @@ body.theme-dark .seg__btn--on {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  flex: none;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 24px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
   font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fixbar__summary:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.fixbar:not(.fixbar--open) .fixbar__summary span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fixbar__review {
+  color: inherit;
+  padding-inline: 5px;
 }
 
 .fixbar__caret {
@@ -1362,6 +1387,8 @@ body.theme-dark .seg__btn--on {
 
 .fixbar__detail {
   display: none;
+  overflow-wrap: anywhere;
+  min-width: 0;
   margin: 0;
   font-family: var(--mono);
   font-size: 10.5px;

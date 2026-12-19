@@ -8,6 +8,8 @@
 import type { Mark } from './lexer.js';
 
 export interface FixEntry {
+  /** 用稳定分类区分转换冲突、日志前缀和普通修正，不依赖显示文案。 */
+  type: Mark['type'];
   line: number;
   col: number;
   /** 涉及片段（截断显示） */
@@ -44,12 +46,16 @@ const MAX_SNIPPET = 24;
 
 /** 修正记录 / 前缀片段共用的截断口径（24 字符 + 省略号，换行先可见化） */
 export function clipSnippet(s: string): string {
-  const one = s.replace(/\n/g, '\\n');
-  return one.length > MAX_SNIPPET ? one.slice(0, MAX_SNIPPET) + '…' : one;
+  // 先裁后转义，避免为很长的注释或字符串复制整份内容。
+  const one = s.slice(0, MAX_SNIPPET + 1).replace(/\r/g, '\\r').replace(/\n/g, '\\n');
+  if (one.length <= MAX_SNIPPET) return one;
+  const last = one.charCodeAt(MAX_SNIPPET - 1);
+  return one.slice(0, last >= 0xd800 && last <= 0xdbff ? MAX_SNIPPET - 1 : MAX_SNIPPET) + '…';
 }
 
 export function marksToFixes(marks: Mark[]): FixEntry[] {
   return marks.map((m) => ({
+    type: m.type,
     line: m.line,
     col: m.col,
     before: clipSnippet(m.before),
