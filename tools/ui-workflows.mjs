@@ -864,3 +864,72 @@ export async function verifyStringExplorer(ctx) {
     check('载入大字符串使用实际处理线程', before >= 1 && processWorkers() > before, workers);
   });
 }
+
+export async function verifyTypeBatch(ctx) {
+  const { check } = ctx;
+  for (const width of [320, 1130]) {
+    await workflow(ctx, '批量类型 ' + width, width, async page => {
+      const order = i => '{id=00' + (100 + i) + ',name=商品' + i + ',qty=' + (i === 3 ? 'N/A' : 5 + i) + '}';
+      const body = '{orders=[' + Array.from({ length: 26 }, (_, i) => order(i)).join(',') + '],id=9876}';
+      const text = body + ' '.repeat(100001);
+      await page.click('#tabConvert');
+      await pasteIntoEmpty(page, text);
+      const original = await copiedOutput(page);
+      await watchWrites(page);
+      await page.click('.typepanel__batch');
+      await page.select('.type-batch__scope', 'path');
+      const input = '.type-batch__filter input';
+      await page.type(input, '$.orders[*].id');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.type-batch__apply:enabled');
+      const stats = await page.evaluate(() => ({
+        rows: document.querySelectorAll('.type-batch__list li').length,
+        current: document.activeElement === document.querySelector('.type-batch__filter input'),
+        preview: document.querySelector('.type-batch__list li').textContent,
+        total: document.querySelector('.type-batch__apply').textContent,
+        fits: ['.type-batch', '.type-batch__list'].every(s => {
+          const el = document.querySelector(s);
+          return el.scrollWidth <= el.clientWidth + 1;
+        }),
+      }));
+      check(width + ' · 分页调整预览显示原始前导零，焦点与布局正确', stats.rows === 12 && stats.current
+        && stats.preview.includes('100→"00100"') && stats.total.includes('26') && stats.fits, stats);
+      await screenshot(page, 'type-batch-' + width);
+      await page.click('.type-batch__pager button:last-child');
+      const second = await page.$eval('.type-batch__list li', e => e.textContent);
+      check(width + ' · 批量调整第二页按文档顺序继续', second.includes('orders[12].id'), second);
+      await page.click('.type-batch__apply');
+      await page.waitForSelector('#btnCopy:enabled');
+      const changed = await page.evaluate(() => ({
+        count: document.querySelector('.typepanel__head').textContent,
+        writes: window.__writeCounts, focus: document.activeElement.classList.contains('typepanel__batch'),
+      }));
+      check(width + ' · 后台重排后焦点回到入口，未写剪贴板或存储', changed.count.includes('已覆盖 26/79')
+        && changed.focus && Object.values(changed.writes).every(n => n === 0), changed);
+      const python = await copiedOutput(page);
+      check(width + ' · 修改全部分页命中的 26 个字段，其他同名键不受影响',
+        (python.match(/'id': '00\d+'/g) ?? []).length === 26 && python.includes("'id': 9876"), python.slice(-90));
+      await page.click('.typepanel__head');
+      await page.click('.typepanel__row[data-path="/orders/0/id"] .typepanel__field');
+      const located = await page.evaluate(() => getSelection()?.toString());
+      check(width + ' · 类型行直接选中 Map 中完整的原始数字', located === '00100', located);
+      await screenshot(page, 'type-panel-' + width);
+      await page.click('.typepanel__undo');
+      const undone = await copiedOutput(page);
+      check(width + ' · 一次撤销精确恢复全部原始输出', undone === original);
+      await page.click('.typepanel__batch');
+      await page.select('.type-batch__target', 'number');
+      await page.type(input, 'qty');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.type-batch__summary.is-error');
+      const failure = await page.evaluate(() => ({
+        disabled: document.querySelector('.type-batch__apply').disabled,
+        details: document.querySelector('.type-batch__list').textContent,
+      }));
+      check(width + ' · 单个不兼容字段阻止整批，标出具体路径和值',
+        failure.disabled && failure.details.includes('orders[3].qty') && failure.details.includes('N/A'), failure);
+      await page.keyboard.press('Escape');
+      check(width + ' · 关闭预览未提交任何更改', await copiedOutput(page) === original);
+    }, { panel: width === 320, dark: width === 320, height: 856 });
+  }
+}

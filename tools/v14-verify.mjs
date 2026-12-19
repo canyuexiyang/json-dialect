@@ -22,7 +22,7 @@ import process from 'node:process';
 import { withBrowser, preparePage, selectAll } from './ui-harness.mjs';
 import {
   verifyProcessing, verifyLimits, verifyReview, verifyClipboard, verifyExtraction, verifyTable, verifyRedaction, verifyBatchReview,
-  verifyComparison, verifyRefresh, verifyStringExplorer,
+  verifyComparison, verifyRefresh, verifyStringExplorer, verifyTypeBatch,
 } from './ui-workflows.mjs';
 
 const OUT = process.env.JSON_DIALECT_UI_SHOTS ?? '.tmp/verify-ui';
@@ -702,7 +702,7 @@ async function verifyPanel(browser, BASE, width) {
     });
     check('N08/360px 64 个值降到 ≤20 行且给出搜索 + 分页',
       degraded.visible && degraded.rows === 20 && degraded.visibleSearch && degraded.hasSearch && degraded.hasPager &&
-        degraded.head.includes('降级'), degraded);
+        degraded.head.includes('64 个值 · 分页'), degraded);
     check('N08/360px 面板使用 JSONPath',
       degraded.first === '$.k0', degraded);
     await page.screenshot({ path: `${OUT}/v16-360-typepanel-degraded.png` });
@@ -1049,6 +1049,7 @@ await withBrowser(async (browser, base) => {
   await verifyComparison({ browser, base, check });
   await verifyRefresh({ browser, base, check });
   await verifyStringExplorer({ browser, base, check });
+  await verifyTypeBatch({ browser, base, check });
 });
 
 const okCount = report.filter((r) => r.ok).length;

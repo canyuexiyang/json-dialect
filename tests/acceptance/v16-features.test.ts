@@ -51,7 +51,7 @@ describe('v1.6 / N08：类型面板真降级 + 指纹避免重建', () => {
     document.body.appendChild(host);
     createTypePanel().render(host, r, () => {});
     expect(host.querySelectorAll('.typepanel__row').length).toBeLessThanOrEqual(20);
-    expect(host.querySelector('.typepanel__head')?.textContent).toContain('降级');
+    expect(host.querySelector('.typepanel__head')?.textContent).toContain('64 个值 · 分页');
     expect(host.querySelector('.typepanel__search')).not.toBeNull();
     expect(host.querySelector('.typepanel__page')?.textContent).toContain('/');
     expect(host.querySelector('.typepanel__note')?.textContent).toContain('$.');

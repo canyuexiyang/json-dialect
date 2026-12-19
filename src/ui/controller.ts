@@ -10,7 +10,8 @@
  *  - FR-D10：失败且未锁定格式时，给出一键切换建议
  */
 
-import { computeStats, type ConvertResult } from '../core/index.js';
+import { computeStats, type ConvertResult, type ValueSlot } from '../core/index.js';
+import { unwrapString } from '../core/stringSource.js';
 import { processText, type TextRequest, type TextResult } from '../core/process.js';
 import { startProcessJob } from './processJob.js';
 import { FORMAT_LABEL, type OutputLang, type SourceFormat, type TargetFormat } from '../core/types.js';
@@ -552,6 +553,8 @@ export class AppController {
     register('independent', '双文本与结构对比', '', () => this.openIndependentCompare(document.getElementById('moreActions')));
     register('compare', '对比输入和输出', '', () => this.openCompare(), hasOutput);
     register('minify', '最小化 JSON 输出', '', () => this.toggleMinify(), () => this.canMinify());
+    register('typeBatch', '批量调整字段类型', '', () => this.panel.openBatch(),
+      () => this.tab !== 'escape' && !this.dom.typePanel.hidden, 'output');
     register('commands', '命令与快捷键', 'Alt+K', () => this.openCommands());
     register('run', '立即处理当前输入', 'Ctrl/Cmd+Enter', () => this.run(this.input), hasInput);
     register('focusIn', '聚焦输入区', 'Alt+I', () => this.in.view.focus(), undefined, 'input');
@@ -600,6 +603,10 @@ export class AppController {
   private jumpToError(): void {
     const error = this.state?.error;
     if (!error) return;
+    if (error.overridePath !== undefined && this.state) {
+      const slot = this.state.values.find(value => value.path === error.overridePath);
+      if (slot) { this.selectTypeValue(this.state, slot); return; }
+    }
     const view = this.in.view;
     const line = view.state.doc.line(Math.max(1, Math.min(error.line, view.state.doc.lines)));
     view.dispatch({ selection: { anchor: Math.min(line.to, line.from + Math.max(0, error.col)) }, scrollIntoView: true });
@@ -1963,7 +1970,7 @@ export class AppController {
     this.inputPathDocument = null;
     this.state = null;
     this.escapeOutput = '';
-    if (!keepPanel) this.dom.typePanel.hidden = true;
+    if (!keepPanel) this.panel.release();
     this.dom.fixbar.hidden = true;
     this.syncTargetHint();
     this.setButtons(false);
@@ -2155,7 +2162,7 @@ export class AppController {
       }, reason => {
         if (seq !== this.autoRunSeq) return;
         this.endJob();
-        this.dom.typePanel.hidden = true;
+        this.panel.release();
         if (this.oversize) this.renderOversizeHint();
         this.setStatus(reason, 'error');
       });
@@ -2193,7 +2200,7 @@ export class AppController {
     if (result.status === 'error') {
       this.out.setLang(this.lastGoodLang);
       // FR-D6/D7：高亮出错行 + 保留上一次成功结果置灰 + 禁用复制/下载
-      if (!result.ir) this.dom.typePanel.hidden = true;
+      if (!result.ir) this.panel.release();
       this.syncSameTargetLabel(); // v1.5 / D1：失败态不显示回退标签
       if (result.ir) this.renderTypePanel(result);
       this.displayOutput(this.lastGoodOutput);
@@ -2201,8 +2208,9 @@ export class AppController {
       this.dom.editorOut.classList.add('is-stale');
       this.setButtons(false);
       const e = result.error;
-      this.setStatus(e ? e.message : '解析失败', 'error');
-      if (e && !result.valueIndexOmitted && e.kind !== 'output_limit' && e.kind !== 'token_limit') {
+      const decoded = result.source === 'java' && e?.overridePath !== undefined;
+      this.setStatus(e ? (decoded ? 'Java 解码后 · ' : '') + e.message : '解析失败', 'error');
+      if (e && !decoded && !result.valueIndexOmitted && e.kind !== 'output_limit' && e.kind !== 'token_limit') {
         this.in.highlightLine(e.line);
       } else this.in.clearHighlight();
       renderFixbar(this.dom.fixbar, null);
@@ -2219,7 +2227,7 @@ export class AppController {
       this.displayOutput(this.lastGoodOutput);
       this.dom.staleBadge.hidden = !this.lastGoodOutput;
       this.dom.editorOut.classList.toggle('is-stale', !!this.lastGoodOutput);
-      this.dom.typePanel.hidden = true;
+      this.panel.release();
       this.clearPrefixHint();
       this.clearSuggestion();
       renderFixbar(this.dom.fixbar, null);
@@ -2230,7 +2238,6 @@ export class AppController {
     }
 
     // 成功路径：清除失败态（AC-23 —— 用户补齐后角标移除、按钮解禁）
-    if (this.panel.overrides().size) this.panel.retain(new Set(result.values.map(value => value.path)));
     this.lastGoodOutput = result.output;
     this.lastGoodLang = result.outputLang;
     this.out.setLang(result.outputLang);
@@ -2302,6 +2309,24 @@ export class AppController {
     this.updateStats(text, res.output, stats);
   }
 
+  private selectTypeValue(result: ConvertResult, slot: ValueSlot): void {
+    const source = this.input;
+    const offset = result.sourceOffset ?? 0;
+    let { start, end } = slot.node.span;
+    if (result.source === 'java') {
+      const decoded = result.stats.chars <= T2 ? unwrapString(source.slice(offset)) : null;
+      if (!decoded) {
+        this.feedback('无法精确定位此 Java 转义串，请在类型面板核对原值');
+        return;
+      }
+      start = decoded.origin.at(start);
+      end = decoded.origin.at(end);
+    }
+    const positions = this.inputPathDocument?.coordinates ?? sourceCoordinates(source);
+    this.activePane = 'in';
+    this.in.selectRange(positions.toEditor(offset + start), positions.toEditor(offset + end));
+  }
+
   private renderTypePanel(r: ConvertResult): void {
     // v1.5 / D20：类型调整开放到转换 tab 的所有来源。
     // overrides.ts 本来就是通用实现（对任意 IR 生效），原先只有 Map 有 UI 入口；
@@ -2314,7 +2339,10 @@ export class AppController {
       this.dom.typePanel.hidden = true;
       return;
     }
-    this.panel.render(this.dom.typePanel, r, () => this.refreshOutput());
+    this.panel.render(this.dom.typePanel, r, () => this.refreshOutput(), {
+      current: () => (this.state ?? this.renderingDocument)?.ir === r.ir && this.resultVersion === this.inputVersion,
+      locate: slot => this.selectTypeValue(r, slot),
+    });
   }
 
   /**
