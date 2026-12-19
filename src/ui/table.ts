@@ -15,6 +15,7 @@ import './table.css';
 const ROWS_PER_PAGE = 40;
 const COLUMNS_PER_PAGE = 12;
 interface TableSource extends Pick<RecordSelection, 'current' | 'notice' | 'label' | 'replace' | 'batch'> {
+  outerOnly?: boolean;
   records: readonly PathNode[];
   nodeText(node: JVal, limit?: number): string;
   inspect(node: PathNode, locate: boolean): void;
@@ -124,7 +125,7 @@ export function showRecordTable(source: TableSource, trigger: HTMLElement): void
     copy.textContent = nested ? '复制节点' : '复制值';
     copy.disabled = !ref;
     inspect.textContent = ref ? '查看节点' : '查看整行';
-    locate.textContent = ref ? '定位原文' : '定位整行';
+    locate.textContent = source.outerOnly ? '定位外层' : ref ? '定位原文' : '定位整行';
     if (ref) {
       const text = source.nodeText(ref.node, 800);
       preview.textContent = text + (ref.node.span.end - ref.node.span.start > 800 ? '…' : '');

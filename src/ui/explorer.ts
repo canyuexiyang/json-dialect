@@ -12,6 +12,7 @@ import { showRecordExport } from './recordExport.js';
 import { showRecordTable } from './table.js';
 import { showRedaction } from './redaction.js';
 import { openBatch } from './batch.js';
+import { embeddedSource, MAX_STRING_LAYERS, readEmbeddedJson } from './stringExplorer.js';
 import { nodeLabel, nodePreview, previewPath, previewText, TYPE_LABEL } from './nodeText.js';
 import './explorer.css';
 
@@ -23,11 +24,13 @@ export interface StructureSource {
   previous: boolean;
   notice?: string;
   current(): boolean;
-  replace(text: string): void;
+  replace(text: string, kind?: 'document'): void;
   initialPath?: readonly PathSegment[];
   selection: string;
   nodeText(node: JVal, limit?: number): string;
   reveal(node: PathNode): boolean;
+  revealRange?(from: number, to: number): boolean;
+  outerOnly?: boolean;
   focusEditor(): void;
 }
 
@@ -64,6 +67,14 @@ export function showStructureExplorer(
   extract.title = '预览、复制和下载全部匹配项';
   extract.hidden = true;
   header.append(heading, sourceSelect, table, extract, close);
+  const layerBar = element('div', 'structure-explorer__layer');
+  const outer = makeButton('返回外层', 'btn structure-explorer__outer');
+  outer.title = '返回外层，恢复上一次查询和定位（Esc）';
+  const location = element('span');
+  const reuseLayer = makeButton('本层替换输入', 'btn structure-explorer__reuse');
+  reuseLayer.title = '用本层 JSON 全文替换当前工作区输入。重置来源锁定和类型调整，可撤销恢复原文。';
+  layerBar.append(outer, location, reuseLayer);
+  layerBar.hidden = true;
 
   const form = element('form', 'structure-explorer__query');
   const queryLabel = element('label', 'structure-explorer__label', '路径');
@@ -131,6 +142,8 @@ export function showStructureExplorer(
   value.tabIndex = 0;
   const buttons = element('div', 'structure-explorer__toolbar structure-explorer__actions');
   const goTo = makeButton('定位原文', 'btn btn--primary');
+  const inspect = makeButton('查看内层 JSON', 'btn structure-explorer__inspect');
+  inspect.title = '将字符串内容按严格 JSON 读取一层，不自动修改原文';
   const copyValue = makeButton('复制值');
   const copyPath = makeButton('复制路径');
   const copyPointer = makeButton('复制指针');
@@ -140,15 +153,17 @@ export function showStructureExplorer(
   copySelection.title = '复制打开结构浏览时的编辑器选区';
   const matching = makeButton('查看同名字段');
   const redact = makeButton('脱敏预览', 'btn btn--ghost structure-explorer__redact');
-  buttons.append(goTo, copyValue, copyPath, copyPointer, copyNode, copySelection, matching, redact);
-  detail.append(crumbs, fields, value, buttons);
+  const primary = element('div', 'structure-explorer__toolbar structure-explorer__primary');
+  primary.append(goTo, inspect, copyValue);
+  buttons.append(copyPath, copyPointer, copyNode, copySelection, matching, redact);
+  detail.append(crumbs, primary, fields, value, buttons);
   grid.append(browser, detail);
-  dialog.el.append(header, form, examples, status, grid);
+  dialog.el.append(header, layerBar, form, examples, status, grid);
 
   let source = sources[initialSource];
   let root = rootPathNode(source.ir);
   let expandedDepth = 1;
-  const expansion = new Map<PathNode, boolean>();
+  let expansion = new Map<PathNode, boolean>();
   let results: readonly PathNode[] | null = null;
   let rows: readonly PathNode[] = [];
   let selection = initialNode();
@@ -156,6 +171,8 @@ export function showStructureExplorer(
   let queryTimer: number | undefined;
   let revision = 0;
   let pointer = pointerFor(selection);
+  let parsing: (() => void) | undefined;
+  const layers: ReturnType<typeof captureLayer>[] = [];
 
   function initialNode(): PathNode {
     return (source.initialPath && pathNodeAt(source.ir, source.initialPath)) || root;
@@ -257,6 +274,10 @@ export function showStructureExplorer(
     const preview = source.nodeText(selection.node, previewLimit);
     value.textContent = preview + (selection.node.span.end - selection.node.span.start > previewLimit ? '\n…' : '');
     matching.disabled = occurrences < 2;
+    goTo.textContent = source.outerOnly ? '定位外层' : '定位原文';
+    goTo.title = source.outerOnly ? '无法精确还原转义位置，只能定位到包含本层的原始字符串。' : '';
+    inspect.hidden = selection.node.k !== 'str' || source.previous;
+    copySelection.hidden = !!layers.length;
     copySelection.disabled = !source.selection;
     redact.disabled = source.previous || !source.current();
     redact.textContent = results ? '脱敏匹配项' : selection.parent ? '按路径脱敏' : '脱敏预览';
@@ -273,6 +294,7 @@ export function showStructureExplorer(
   }
 
   function renderSelection(scroll: boolean, reveal: boolean): void {
+    stopParsing();
     const array = tableArray();
     table.hidden = !array && results?.[0]?.node.k !== 'obj';
     table.disabled = source.previous || !source.current();
@@ -306,6 +328,8 @@ export function showStructureExplorer(
 
   function setIndex(index: number, reveal = true): void {
     if (index < 0 || index >= rows.length) return;
+    if (!source.previous && selectedIndex !== index) status.textContent = '';
+    if (selectedIndex !== index) detail.scrollTop = 0;
     selection = rows[index];
     selectedIndex = index;
     renderSelection(true, reveal);
@@ -344,6 +368,95 @@ export function showStructureExplorer(
     help.setAttribute('aria-expanded', 'false');
     examples.hidden = true;
   }
+
+  function captureLayer(text: string) {
+    return {
+      text, source, root, expansion, expandedDepth, depth: depth.value, selection, selectedIndex,
+      results, rows, query: input.value, scroll: viewport.scrollTop, detail: detail.scrollTop,
+    };
+  }
+
+  function stopParsing(): void {
+    if (!parsing) return;
+    parsing();
+    parsing = undefined;
+    inspect.textContent = '查看内层 JSON';
+    status.textContent = '';
+  }
+
+  function syncLayer(): void {
+    revision++;
+    closeExamples();
+    window.clearTimeout(queryTimer);
+    queryTimer = undefined;
+    grid.inert = false;
+    grid.removeAttribute('aria-busy');
+    input.removeAttribute('aria-invalid');
+    status.textContent = '';
+    layerBar.hidden = !layers.length;
+    sourceSelect.hidden = !!layers.length;
+    location.textContent = source.label;
+    location.title = source.label + '。路径从本层的 $ 开始。';
+    reuseLayer.hidden = source.ir.k !== 'arr' && source.ir.k !== 'obj';
+    reuseLayer.disabled = source.previous || !source.current();
+  }
+
+  function returnToOuter(): void {
+    const saved = layers.pop();
+    if (!saved) return;
+    stopParsing();
+    ({ source, root, expansion, expandedDepth, selection, selectedIndex, results, rows } = saved);
+    depth.value = saved.depth;
+    input.value = saved.query;
+    syncLayer();
+    renderSelection(false, true);
+    viewport.scrollTop = saved.scroll;
+    detail.scrollTop = saved.detail;
+    renderWindow();
+    inspect.focus({ preventScroll: true });
+  }
+
+  outer.addEventListener('click', returnToOuter);
+  inspect.addEventListener('click', () => {
+    if (parsing) { stopParsing(); status.textContent = '已停止读取字符串。'; return; }
+    const node = selection;
+    if (queryTimer !== undefined || selectedIndex < 0 || node.node.k !== 'str' || source.previous) return;
+    if (!source.current()) { status.textContent = '文档已变更，请重新打开结构浏览'; return; }
+    if (layers.length >= MAX_STRING_LAYERS) {
+      status.textContent = '已查看 ' + MAX_STRING_LAYERS + ' 层，请复制值后单独处理。';
+      return;
+    }
+    const text = node.node.value;
+    const token = ++revision;
+    parsing = readEmbeddedJson(text, result => {
+      parsing = undefined;
+      inspect.textContent = '查看内层 JSON';
+      if (!dialog.el.open || token !== revision || selection !== node) return;
+      if (!source.current()) { status.textContent = '文档已变更，请重新打开结构浏览'; return; }
+      if (!result.ok) { status.textContent = result.message; return; }
+      layers.push(captureLayer(text));
+      source = embeddedSource(source, node, text, result.ir, layers.length);
+      root = rootPathNode(source.ir);
+      expansion = new Map();
+      expandedDepth = 1;
+      depth.value = '1';
+      input.value = '';
+      syncLayer();
+      chooseTreeNode(root, true);
+      detail.scrollTop = 0;
+      input.focus();
+    });
+    if (parsing) {
+      inspect.textContent = '停止读取';
+      status.textContent = '正在读取本层 JSON…';
+    }
+  });
+  reuseLayer.addEventListener('click', () => {
+    const current = layers.at(-1);
+    if (!current || source.previous || reuseLayer.hidden || !source.current()) return;
+    dialog.close();
+    source.replace(current.text, 'document');
+  });
 
   function applyQuery(): void {
     closeExamples();
@@ -414,7 +527,10 @@ export function showStructureExplorer(
     event.stopImmediatePropagation();
   }, true);
   sourceSelect.addEventListener('change', () => {
+    if (layers.length) return;
+    stopParsing();
     source = sources[Number(sourceSelect.value)];
+    detail.scrollTop = 0;
     root = rootPathNode(source.ir);
     selection = initialNode();
     expansion.clear();
@@ -424,6 +540,7 @@ export function showStructureExplorer(
     applyQuery();
   });
   input.addEventListener('input', () => {
+    stopParsing();
     closeExamples();
     revision++;
     window.clearTimeout(queryTimer);
@@ -452,11 +569,12 @@ export function showStructureExplorer(
     }
   });
   dialog.el.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !event.isComposing && !examples.hidden) {
+    if (event.key === 'Escape' && !event.isComposing && (!examples.hidden || parsing || layers.length)) {
       event.preventDefault();
       event.stopPropagation();
-      closeExamples();
-      help.focus();
+      if (!examples.hidden) { closeExamples(); help.focus(); }
+      else if (parsing) stopParsing();
+      else returnToOuter();
     }
   }, true);
   table.addEventListener('click', () => {
@@ -470,6 +588,7 @@ export function showStructureExplorer(
     if (!current()) { status.textContent = '文档已变更，请重新打开结构浏览'; return; }
     showRecordTable({
       records,
+      outerOnly: source.outerOnly,
       label: source.label + ' · ' + (array ? previewPath(array) : previewText(input.value)),
       notice: source.notice,
       nodeText: source.nodeText,
@@ -605,6 +724,7 @@ export function showStructureExplorer(
   const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(renderWindow) : null;
   resize?.observe(viewport);
   dialog.el.addEventListener('close', () => {
+    stopParsing();
     window.clearTimeout(queryTimer);
     resize?.disconnect();
   }, { once: true });

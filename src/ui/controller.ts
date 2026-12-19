@@ -38,6 +38,7 @@ import { copyStructureValue, openStructureCopy } from './copyDialog.js';
 import {
   showStructureExplorer, type StructureDialog, type StructureSource,
 } from './explorer.js';
+import { decodedSource } from './stringExplorer.js';
 import { downloadText, downloadLabel } from './download.js';
 import { readLocalText } from './localText.js';
 import { openInputFiles } from './inputFiles.js';
@@ -1111,19 +1112,19 @@ export class AppController {
         this.in.selectRange(coordinates.toEditor(from), coordinates.toEditor(to));
       },
       replace: tab === 'escape' ? undefined : text => {
-        if (current()) this.useJsonArray(text);
+        if (current()) this.useJsonInput(text);
       },
     });
   }
 
-  private useJsonArray(text: string): void {
+  private useJsonInput(text: string, kind?: 'document'): void {
     this.panel.clear();
     this.setLocked(null);
     this.activePane = 'in';
     this.strippedPrefix = '';
     this.setInput(text);
     this.in.view.focus();
-    this.feedback('已替换为 JSON 数组，可撤销恢复原文');
+    this.feedback(kind === 'document' ? '已用内层 JSON 替换输入，可撤销恢复原文' : '已替换为 JSON 数组，可撤销恢复原文');
   }
 
   private openRedaction(): void {
@@ -1174,7 +1175,14 @@ export class AppController {
     let preferred = 0;
     for (const pane of ['in', 'out'] as const) {
       const document = this.pathDocumentFor(pane);
-      if (!document) continue;
+      if (!document) {
+        const decoded = this.decodedStructure(pane, seq);
+        if (decoded) {
+          if (pane === this.activePane) preferred = sources.length;
+          sources.push(decoded);
+        }
+        continue;
+      }
       const handle = pane === 'in' ? this.in : this.out;
       const { from, to, head } = handle.view.state.selection.main;
       const { source, text, ir, offset, coordinates } = document;
@@ -1190,13 +1198,19 @@ export class AppController {
           ? '当前选取输入中的解析值，类型调整仅体现在输出区。'
           : pane === 'in' && this.state?.fixes.length ? '基于输入的解析结果，包含已提示的修正。' : undefined,
         current: () => this.autoRunSeq === seq && this.pathDocumentFor(pane) === document,
-        replace: text => {
+        replace: (text, kind) => {
           if (seq !== this.autoRunSeq || this.pathDocumentFor(pane) !== document) return;
-          this.useJsonArray(text);
+          this.useJsonInput(text, kind);
         },
         initialPath,
         selection: source.slice(coordinates.toSource(from), coordinates.toSource(to)),
         nodeText: (node, limit = Infinity) => text.slice(node.span.start, Math.min(node.span.end, node.span.start + limit)),
+        revealRange: (start, end) => {
+          if (seq !== this.autoRunSeq || this.pathDocumentFor(pane) !== document) return false;
+          this.activePane = pane;
+          handle.selectRange(coordinates.toEditor(offset + start), coordinates.toEditor(offset + end), false);
+          return true;
+        },
         reveal: (node) => {
           if (this.pathDocumentFor(pane) !== document) return false;
           this.selectPathHit(document, pathNodeHit(node), false);
@@ -1214,6 +1228,33 @@ export class AppController {
     explorer.el.addEventListener('close', () => {
       if (this.structureExplorer === explorer) this.structureExplorer = null;
     }, { once: true });
+  }
+
+  private decodedStructure(pane: PathPane, seq: number): StructureSource | null {
+    const input = pane === 'in';
+    const result = this.state;
+    if (input ? result?.source !== 'java' || !result.ir || !this.output : this.lastGoodLang !== 'java') return null;
+    const handle = input ? this.in : this.out;
+    const doc = handle.view.state.doc;
+    if (!doc.length || doc.length > T2 * 2) return null;
+    const text = input ? this.input : this.lastGoodOutput;
+    const offset = input ? result?.sourceOffset ?? 0 : 0;
+    const previous = this.isPreviousOutput(pane);
+    const current = () => seq === this.autoRunSeq && handle.view.state.doc === doc && this.state === result;
+    const coordinates = sourceCoordinates(text);
+    return decodedSource(text.slice(offset), input ? result?.ir : undefined, {
+      label: input ? '输入' : previous ? '上次输出' : '输出',
+      previous, current,
+      notice: input && result?.fixes.length ? '包含已提示的修正。' : undefined,
+      selection: handle.getSelectedText(),
+      replace: (value, kind) => { if (current()) this.useJsonInput(value, kind); },
+      focusEditor: () => handle.view.focus(),
+    }, (start, end) => {
+      if (!current()) return false;
+      this.activePane = pane;
+      handle.selectRange(coordinates.toEditor(start + offset), coordinates.toEditor(end + offset), false);
+      return true;
+    });
   }
 
   /** v1.9 / X-6：本地文件读取的统一实现（拖入与文件选择共用，零网络） */

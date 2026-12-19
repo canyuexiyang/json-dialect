@@ -776,3 +776,91 @@ export async function verifyRefresh(ctx) {
     check('窄屏可直接从风险提示下载本地输入', fits && saved.text === source);
   }, { panel: true, dark: true });
 }
+
+export async function verifyStringExplorer(ctx) {
+  const { check } = ctx;
+  const inspect = '.structure-explorer__inspect';
+  const layer = '.structure-explorer__layer:not([hidden])';
+  const primary = '.structure-explorer__primary';
+  const query = async (page, value) => {
+    await page.focus('#structure-query');
+    await selectAll(page);
+    await page.keyboard.type(value);
+    await page.keyboard.press('Enter');
+  };
+  for (const width of [320, 1100]) {
+    const panel = width === 320;
+    await workflow(ctx, '内层字符串 ' + width, width, async page => {
+      const raw = '{"total":2, "items":[{"id":9007199254740993,"state":"pending"},\r\n' +
+        '{"id":9007199254740994,"state":"active"}]}\r';
+      const original = JSON.stringify({ event: 'sale', payload: raw, debug: 'outer-only' });
+      await pasteIntoEmpty(page, original);
+      await enterExplorer(page, panel);
+      await query(page, '$.payload');
+      const accessible = await page.$eval(inspect, el => {
+        const rect = el.getBoundingClientRect();
+        return rect.width && rect.height && el === document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+      });
+      check(width + ' · 长字符串的查看入口无需先滚动预览', accessible);
+      await page.click(inspect);
+      await page.waitForSelector(layer);
+      await query(page, '$.items[*].id');
+      const view = await page.$eval('.structure-explorer', el => ({
+        layer: el.querySelector('.structure-explorer__layer span').textContent,
+        value: el.querySelector('.structure-explorer__value').textContent,
+        position: el.querySelector('.structure-explorer__position').textContent,
+        fits: [el, ...el.querySelectorAll('header, .structure-explorer__layer, .structure-explorer__primary')]
+          .every(item => item.scrollWidth <= item.clientWidth + 1),
+      }));
+      check(width + ' · 本层独立查询、精确数字与来源说明', view.fits && view.value === '9007199254740993' &&
+        view.position === '1 / 2' && view.layer.includes('$.payload'), view);
+      await screenshot(page, 'string-' + width);
+      await page.keyboard.press('Escape');
+      const restored = await page.evaluate(() => [
+        document.getElementById('structure-query').value,
+        document.activeElement.classList.contains('structure-explorer__inspect'),
+      ]);
+      check(width + ' · Esc 逐层返回并恢复查询和焦点', restored[0] === '$.payload' && restored[1], restored);
+      await page.click(inspect);
+      await page.waitForSelector(layer);
+      await page.click('.structure-explorer__reuse');
+      const focus = await page.evaluate(() => document.getElementById('editorIn').contains(document.activeElement));
+      const text = await editorClipboardEvent(page);
+      check(width + ' · 只替换为本层原文，焦点回到输入区', focus && text === raw, text.length);
+      await page.keyboard.down('Control');
+      try { await page.keyboard.press('z'); } finally { await page.keyboard.up('Control'); }
+      check(width + ' · 一次撤销恢复外层正文', await editorClipboardEvent(page) === original);
+    }, { panel, dark: panel });
+  }
+
+  await workflow(ctx, '带外壳的内层字符串', 1100, async (page, workers) => {
+    const payload = '{"a":"skip","data":"duplicate","data":"\\u4e2d"}' + ' '.repeat(110000);
+    const text = ' \r\n' + JSON.stringify(JSON.stringify({ payload }));
+    await pasteIntoEmpty(page, text);
+    await page.waitForSelector('#btnCopy:enabled');
+    await enterExplorer(page, false);
+    await query(page, '/payload');
+    const option = await page.$eval('.structure-explorer select', el => el.selectedOptions[0].textContent);
+    const processWorkers = () => workers.filter(name => name.includes('process.worker-')).length;
+    const before = processWorkers();
+    check('Java 外壳按解码输入打开', option === '输入（解码）', option);
+    await page.evaluate(selector => {
+      document.querySelector(selector).click();
+      document.querySelector(selector).click();
+    }, inspect);
+    check('大字符串本地读取可中止，原查询未丢失',
+      await page.$eval('.structure-explorer__status', el => el.textContent.includes('已停止')) &&
+      await page.$eval('#structure-query', el => el.value === '/payload'));
+    await page.click(inspect);
+    await page.waitForSelector(layer);
+    await query(page, '$.data');
+    await page.focus('.structure-explorer__viewport');
+    await page.keyboard.press('End');
+    await page.click(primary + ' button:first-child');
+    const selected = await page.evaluate(() => getSelection()?.toString());
+    const encoded = s => JSON.stringify(s).slice(1, -1);
+    check('两层转义后精确选中第二个同名键的原始转义值', selected === encoded(encoded('"\\u4e2d"')), selected);
+    // 同一轮事件中被中止的线程可能早于 workercreated 事件退出，只核对成功读取新增的线程。
+    check('载入大字符串使用实际处理线程', before >= 1 && processWorkers() > before, workers);
+  });
+}
