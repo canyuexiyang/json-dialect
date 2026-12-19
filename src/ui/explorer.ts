@@ -3,7 +3,9 @@ import {
   formatPath, pathNodeAt, pathNodeChildCount, pathNodeChildren, pathNodeSegments, pathsWithKey,
   rootPathNode, valueKindOf, valueTextOf, type PathNode, type PathSegment, type ValueKind,
 } from '../core/path.js';
-import { queryJsonPath } from '../core/query.js';
+import { queryDocument } from '../core/query.js';
+import { pointerFor } from '../core/pointer.js';
+import { queryExamples, recursiveQuery } from '../core/queryExamples.js';
 import { copyText, type CopyResult } from './clipboard.js';
 import { createDialog, makeButton, type ToolDialog } from './dialogs.js';
 import './explorer.css';
@@ -46,6 +48,8 @@ export async function copyStructureValue(text: string): Promise<CopyResult> {
 export interface StructureSource {
   label: string;
   ir: JVal;
+  previous: boolean;
+  current(): boolean;
   initialPath?: readonly PathSegment[];
   selection: string;
   nodeText(node: JVal, limit?: number): string;
@@ -66,11 +70,27 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', 
   return node;
 }
 
+/** 超长字段仅裁剪显示。用户复制或查询时始终读取完整节点。 */
+function previewText(text: string, limit = 280): string {
+  if (text.length <= limit) return text;
+  let head = Math.floor(limit / 2);
+  let tail = text.length - head;
+  if (text.charCodeAt(head - 1) >= 0xd800 && text.charCodeAt(head - 1) <= 0xdbff) head--;
+  if (text.charCodeAt(tail) >= 0xdc00 && text.charCodeAt(tail) <= 0xdfff) tail++;
+  return text.slice(0, head) + '…' + text.slice(tail);
+}
+
+function previewPath(node: PathNode): string {
+  const segments = pathNodeSegments(node).map(segment =>
+    segment.kind === 'key' ? { ...segment, key: previewText(segment.key) } : segment);
+  return previewText(formatPath(segments), 600);
+}
+
 function nodeLabel(node: PathNode): string {
   const segment = node.segment;
   if (!segment) return '$';
   if (segment.kind === 'index') return `[${segment.index}]`;
-  return segment.key || "''";
+  return segment.key ? previewText(segment.key) : "''";
 }
 
 function nodePreview(node: PathNode): string {
@@ -105,18 +125,25 @@ export function showStructureExplorer(
   header.append(heading, sourceSelect, close);
 
   const form = element('form', 'structure-explorer__query');
-  const queryLabel = element('label', '', 'JSONPath');
+  const queryLabel = element('label', 'structure-explorer__label', '路径');
   const input = element('input', 'structure-explorer__field');
   input.id = 'structure-query';
   input.type = 'search';
-  input.placeholder = '$.data[*].id';
+  input.placeholder = '$..id 或 /data/0';
+  input.setAttribute('aria-label', 'JSONPath 或 JSON Pointer');
   input.autocomplete = 'off';
   input.spellcheck = false;
   input.setAttribute('aria-describedby', 'structure-query-status');
   queryLabel.htmlFor = input.id;
   const submit = makeButton('查询', 'btn btn--primary');
   submit.type = 'submit';
-  form.append(queryLabel, input, submit);
+  const help = makeButton('示例');
+  help.setAttribute('aria-expanded', 'false');
+  help.setAttribute('aria-controls', 'query-examples');
+  const examples = element('div', 'structure-explorer__examples');
+  examples.id = 'query-examples';
+  examples.hidden = true;
+  form.append(queryLabel, input, submit, help);
   const status = element('p', 'structure-explorer__status');
   status.id = 'structure-query-status';
   status.setAttribute('role', 'status');
@@ -165,14 +192,16 @@ export function showStructureExplorer(
   const goTo = makeButton('定位原文', 'btn btn--primary');
   const copyValue = makeButton('复制值');
   const copyPath = makeButton('复制路径');
+  const copyPointer = makeButton('复制指针');
+  copyPointer.classList.add('structure-explorer__pointer');
   const copyNode = makeButton('复制节点');
   const copySelection = makeButton('复制选区');
   copySelection.title = '复制打开结构浏览时的编辑器选区';
   const matching = makeButton('查看同名字段');
-  buttons.append(goTo, copyValue, copyPath, copyNode, copySelection, matching);
+  buttons.append(goTo, copyValue, copyPath, copyPointer, copyNode, copySelection, matching);
   detail.append(crumbs, fields, value, buttons);
   grid.append(browser, detail);
-  dialog.el.append(header, form, status, grid);
+  dialog.el.append(header, form, examples, status, grid);
 
   let source = sources[initialSource];
   let root = rootPathNode(source.ir);
@@ -183,6 +212,8 @@ export function showStructureExplorer(
   let selection = initialNode();
   let selectedIndex = -1;
   let queryTimer: number | undefined;
+  let revision = 0;
+  let pointer = pointerFor(selection);
 
   function initialNode(): PathNode {
     return (source.initialPath && pathNodeAt(source.ir, source.initialPath)) || root;
@@ -218,7 +249,7 @@ export function showStructureExplorer(
     row.style.insetBlockStart = `${index * ROW_HEIGHT}px`;
     row.setAttribute('role', results ? 'option' : 'treeitem');
     row.setAttribute('aria-selected', String(index === selectedIndex));
-    const name = element('span', 'structure-explorer__name', results ? formatPath(pathNodeSegments(node)) : nodeLabel(node));
+    const name = element('span', 'structure-explorer__name', results ? previewPath(node) : nodeLabel(node));
     const occurrence = node.segment?.kind === 'key' ? node.segment.occurrence : undefined;
     if (occurrence) {
       name.append(element('span', 'structure-explorer__occurrence', ` #${occurrence + 1}`));
@@ -251,7 +282,7 @@ export function showStructureExplorer(
     for (let node: PathNode | null = selection; node; node = node.parent) lineage.push(node);
     crumbs.replaceChildren(...lineage.reverse().map((node) => {
       const crumb = makeButton(nodeLabel(node), 'btn btn--ghost structure-explorer__crumb');
-      crumb.title = formatPath(pathNodeSegments(node));
+      crumb.title = previewPath(node);
       if (node === selection) crumb.setAttribute('aria-current', 'location');
       crumb.addEventListener('click', () => {
         input.value = '';
@@ -265,11 +296,15 @@ export function showStructureExplorer(
     crumbs.scrollLeft = crumbs.scrollWidth;
     const segment = selection.segment;
     const occurrences = segment?.kind === 'key' ? pathsWithKey(source.ir, segment.key).length : 0;
-    const path = formatPath(pathNodeSegments(selection));
+    const path = previewPath(selection);
+    pointer = pointerFor(selection);
+    copyPointer.disabled = !pointer.ok;
+    copyPointer.title = pointer.ok ? '复制 JSON Pointer，根节点和控制字符使用 URI 片段' : pointer.reason;
     const metadata = [
       ['字段', nodeLabel(selection)],
       ['类型', TYPE_LABEL[valueKindOf(selection.node)]],
       ['路径', path],
+      ['指针', pointer.ok ? previewText(pointer.copyText, 600) : pointer.reason],
     ];
     if (occurrences) metadata.push(['同名', `${occurrences} 处`]);
     fields.replaceChildren(...metadata.flatMap(([term, definition]) => [
@@ -287,7 +322,8 @@ export function showStructureExplorer(
     treeTools.hidden = results !== null;
     resultTools.hidden = results === null;
     viewport.setAttribute('role', results ? 'listbox' : 'tree');
-    viewport.setAttribute('aria-label', results ? 'JSONPath 匹配项' : '文档结构树');
+    const pointerMode = input.value.startsWith('/') || input.value.startsWith('#');
+    viewport.setAttribute('aria-label', !results ? '文档结构树' : pointerMode ? 'JSON Pointer 匹配项' : 'JSONPath 匹配项');
     if (selectedIndex >= 0) {
       viewport.setAttribute('aria-activedescendant', `structure-row-${selectedIndex}`);
       if (scroll) {
@@ -341,7 +377,16 @@ export function showStructureExplorer(
     rebuildTree();
   }
 
+  function closeExamples(): void {
+    help.setAttribute('aria-expanded', 'false');
+    examples.hidden = true;
+  }
+
   function applyQuery(): void {
+    closeExamples();
+    revision++;
+    grid.inert = false;
+    grid.removeAttribute('aria-busy');
     window.clearTimeout(queryTimer);
     queryTimer = undefined;
     input.removeAttribute('aria-invalid');
@@ -351,7 +396,8 @@ export function showStructureExplorer(
       return;
     }
     try {
-      results = queryJsonPath(source.ir, input.value);
+      results = queryDocument(source.ir, input.value);
+      if (!results.length) status.textContent = '没有匹配项，请检查键名或下标';
     } catch (error) {
       if (!(error instanceof SyntaxError)) throw error;
       input.setAttribute('aria-invalid', 'true');
@@ -385,12 +431,24 @@ export function showStructureExplorer(
   }
 
   async function copy(text: string, label: string, trigger: HTMLButtonElement): Promise<void> {
+    if (queryTimer !== undefined || selectedIndex < 0) return;
+    if (!source.current()) {
+      status.textContent = '文档已变更，请重新打开结构浏览';
+      return;
+    }
+    const token = revision;
+    const node = selection;
     const result = await copyStructureValue(text);
-    if (!dialog.el.open) return;
+    if (!dialog.el.open || token !== revision || node !== selection || !source.current()) return;
     status.textContent = result.ok ? `已复制${label}` : result.message;
     if (!result.ok && text) openStructureCopy(text, `手动复制${label}`, trigger);
   }
 
+  grid.addEventListener('click', event => {
+    if (queryTimer === undefined) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
   sourceSelect.addEventListener('change', () => {
     source = sources[Number(sourceSelect.value)];
     root = rootPathNode(source.ir);
@@ -402,9 +460,40 @@ export function showStructureExplorer(
     applyQuery();
   });
   input.addEventListener('input', () => {
+    closeExamples();
+    revision++;
     window.clearTimeout(queryTimer);
+    input.removeAttribute('aria-invalid');
+    status.textContent = '';
+    if (!input.value) { applyQuery(); return; }
+    // 防抖期间旧命中不可继续操作，包括复制、定位与批量提取。
+    grid.inert = true;
+    grid.setAttribute('aria-busy', 'true');
     queryTimer = window.setTimeout(applyQuery, 180);
   });
+  help.addEventListener('click', () => {
+    if (!examples.hidden) { closeExamples(); return; }
+    if (queryTimer !== undefined) applyQuery();
+    help.setAttribute('aria-expanded', 'true');
+    examples.hidden = false;
+    const guide = element('p', '', 'JSONPath 用 $ 表示根，[*] 选择各项，[-1] 取末项，.. 查找同名键。JSON Pointer 以 / 或 # 开头，~0 表示 ~，~1 表示 /。');
+    examples.replaceChildren(guide);
+    for (const { label, expression } of queryExamples(selection)) {
+      const sample = makeButton(label, 'btn btn--ghost btn--sm');
+      sample.append(element('code', '', expression));
+      sample.title = expression;
+      sample.addEventListener('click', () => { input.value = expression; applyQuery(); input.focus(); });
+      examples.appendChild(sample);
+    }
+  });
+  dialog.el.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !event.isComposing && !examples.hidden) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeExamples();
+      help.focus();
+    }
+  }, true);
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     applyQuery();
@@ -435,13 +524,15 @@ export function showStructureExplorer(
   goTo.addEventListener('click', locateSelected);
   copyValue.addEventListener('click', () => void copy(valueTextOf(selection.node), '值', copyValue));
   copyPath.addEventListener('click', () => void copy(formatPath(pathNodeSegments(selection)), '路径', copyPath));
+  copyPointer.addEventListener('click', () => {
+    if (pointer.ok) void copy(pointer.copyText, 'JSON Pointer', copyPointer);
+  });
   copyNode.addEventListener('click', () => void copy(source.nodeText(selection.node), '节点', copyNode));
   copySelection.addEventListener('click', () => void copy(source.selection, '选区', copySelection));
   matching.addEventListener('click', () => {
     const segment = selection.segment;
     if (segment?.kind !== 'key') return;
-    const path = formatPath([segment]);
-    input.value = '$..' + path.slice(path[1] === '.' ? 2 : 1);
+    input.value = recursiveQuery(segment.key);
     applyQuery();
     viewport.focus();
   });

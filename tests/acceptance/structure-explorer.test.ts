@@ -189,3 +189,76 @@ describe('结构浏览与查询界面', () => {
     expect(selectedText()).toBe('2');
   });
 });
+
+describe('指针与当前文档示例', () => {
+  it('从 JSON Pointer 定位、复制和回查，空格尾键不会被裁剪', async () => {
+    await mount();
+    app.setInput('{"a/b":{"x~y ":[9007199254740993]},"a/b ":0}');
+    open();
+    search('/a~1b/x~0y /0');
+    expect(selectedText()).toBe('9007199254740993');
+    expect(viewport().getAttribute('aria-label')).toBe('JSON Pointer 匹配项');
+    button('复制指针').click();
+    expect(writeText).toHaveBeenLastCalledWith('/a~1b/x~0y /0');
+    search('#/a~1b%20');
+    expect(selectedText()).toBe('0');
+    button('复制指针').click();
+    expect(writeText).toHaveBeenLastCalledWith('/a~1b ');
+    search('#');
+    button('复制指针').click();
+    expect(writeText).toHaveBeenLastCalledWith('#');
+  });
+
+  it('重复祖先的两个节点均不可复制成歧义指针，能用 JSONPath 正常浏览', async () => {
+    await mount();
+    app.setInput('{"user":{"id":1},"user":{"id":2}}');
+    open();
+    search('/user/id');
+    expect(dialogue().querySelector('[role="status"]')?.textContent).toContain('重复');
+    expect(dialogue().querySelector('.structure-explorer__detail')?.hasAttribute('hidden')).toBe(true);
+    search('$.user.id');
+    for (const id of ['1', '2']) {
+      expect(selectedText()).toBe(id);
+      expect(button('复制指针').disabled).toBe(true);
+      expect(button('复制指针').title).toContain('重复');
+      button('下一项').click();
+    }
+  });
+
+  it('示例按当前结构生成，嵌套特殊字段可直接查询，Escape 首次只关闭示例区', async () => {
+    await mount('panel');
+    app.setInput('{"items":[{"a.b":1},{"a.b":2}]}');
+    open();
+    button('示例').click();
+    expect(button('示例').getAttribute('aria-expanded')).toBe('true');
+    const example = dialogue().querySelector<HTMLButtonElement>('.structure-explorer__examples button')!;
+    expect(example.textContent).toContain("$.items[*]['a.b']");
+    example.click();
+    expect(viewport().querySelectorAll('[role="option"]')).toHaveLength(2);
+    expect(selectedText()).toBe('1');
+    button('示例').click();
+    button('示例').dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape', cancelable: true }));
+    expect(dialogue().open).toBe(true);
+    expect(button('示例').getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(button('示例'));
+  });
+
+  it('等待新表达式时旧节点失效，换文档后无法复制旧值', async () => {
+    await mount();
+    app.setInput('{"before":1,"after":2}');
+    open();
+    search('$.before');
+    const input = dialogue().querySelector<HTMLInputElement>('#structure-query')!;
+    input.value = '$.after';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(dialogue().querySelector('[aria-busy="true"]')).toBeTruthy();
+    button('复制节点').click();
+    expect(writeText).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(selectedText()).toBe('2'));
+    expect(dialogue().querySelector('[aria-busy="true"]')).toBeNull();
+    app.setInput('{"new":3}');
+    button('复制值').click();
+    expect(writeText).not.toHaveBeenCalled();
+    expect(dialogue().querySelector('[role="status"]')?.textContent).toContain('文档已变更');
+  });
+});

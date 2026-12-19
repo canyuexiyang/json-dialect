@@ -524,7 +524,7 @@ export class AppController {
     }), () => this.tab === 'escape' ? !this.input : !this.input.trim(), 'input');
     register('review', '逐项检查修正、重复键与转换冲突', '', () => this.openReview(),
       () => !!this.state && !!(this.state.fixes.length || this.state.duplicates) && !this.dom.fixbar.hidden, 'input');
-    register('explore', '结构浏览与 JSONPath 查询', 'Alt+J', () => this.openStructureExplorer(), () => this.tab !== 'escape');
+    register('explore', '结构浏览与 JSONPath / JSON Pointer 查询', 'Alt+J', () => this.openStructureExplorer(), () => this.tab !== 'escape');
     register('batch', '批量处理 NDJSON 与日志', '', () => {
       const version = this.inputVersion;
       openBatch(this.input, (from, to) => {
@@ -1094,6 +1094,7 @@ export class AppController {
       return;
     }
     const sources: StructureSource[] = [];
+    const seq = this.autoRunSeq;
     const path = this.currentPathSelection();
     let preferred = 0;
     for (const pane of ['in', 'out'] as const) {
@@ -1109,6 +1110,8 @@ export class AppController {
       sources.push({
         label: pane === 'in' ? '输入' : this.isPreviousOutput(pane) ? '输出（上次结果）' : '输出',
         ir,
+        previous: this.isPreviousOutput(pane),
+        current: () => this.autoRunSeq === seq && this.pathDocumentFor(pane) === document,
         initialPath,
         selection: source.slice(coordinates.toSource(from), coordinates.toSource(to)),
         nodeText: (node, limit = Infinity) => text.slice(node.span.start, Math.min(node.span.end, node.span.start + limit)),
