@@ -14,7 +14,7 @@
  * 方向是**一等操作**，必须由用户显式选择，不得藏进按钮的隐式翻转。
  */
 
-import { decodeStringBody, encodeJsonContent, hasLoneSurrogate } from './escape.js';
+import { decodeStringBody, encodeJsonContent, hasLoneSurrogate, isWrappedByQuotes } from './escape.js';
 import { checkOutputSize, OutputBuilder } from './limits.js';
 import { EscapeInputError, jsonStringFailure, surrogateFailure, type EscapeRange } from './escapeError.js';
 import { base64Encode, base64Decode, urlEncode, urlDecode } from './byteEscapes.js';
@@ -133,26 +133,6 @@ export interface EscapeOptions {
 }
 
 // ── 外层引号剥离（FR-I6） ──────────────────────────────────────────────
-
-/**
- * 判断一对引号是否真的包住整段文本。
- *
- * 用「扫描一遍确认中间的引号都被反斜杠转义」来代替简单首尾比较 ——
- * 否则 `a" + "b` 这类输入会被误判成带外层引号。
- */
-function isWrappedByQuotes(text: string, quote: string): boolean {
-  if (text.length < 2) return false;
-  if (!text.startsWith(quote) || !text.endsWith(quote)) return false;
-  for (let i = 1; i < text.length; i++) {
-    const ch = text[i];
-    if (ch === '\\') {
-      i++; // 跳过被转义的字符
-      continue;
-    }
-    if (ch === quote) return i === text.length - 1;
-  }
-  return false;
-}
 
 /**
  * JSON 内容编码会保留单引号。只在未包裹结果恰好会被默认解码误剥壳时，

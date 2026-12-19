@@ -1,6 +1,6 @@
 /** Java 转义输入：先解码字符串外壳，再解析完整的内部 JSON。 */
 import { lex, type Token } from '../lexer.js';
-import { decodeStringBody } from '../escape.js';
+import { decodeStringBody, isWrappedByQuotes, unescapedQuote } from '../escape.js';
 import { readJsonString } from './jsonDiagnostics.js';
 import { parseJson } from './json.js';
 import type { ParseOptions, ParseOut } from './engine.js';
@@ -8,8 +8,13 @@ import { errAt, ParseError, type Deadline } from '../errors.js';
 
 export function unescapeJavaText(text: string, deadline?: Deadline): string {
   const t = text.trim();
-  if (t.length >= 2 && t[0] === '"' && t[t.length - 1] === '"') {
+  if (isWrappedByQuotes(t, '"', deadline)) {
     return decodeStringBody(t.slice(1, -1), 'java', false, deadline);
+  }
+  // 支持删除了最外层引号的 Java 片段（如 {\"a\":1}）。混用普通双引号
+  // 与转义引号的损坏 JSON 不能再次解码，否则会丢反斜杠，甚至改变数组边界。
+  if (!t.includes('\\') || unescapedQuote(t, '"', 0, deadline) >= 0) {
+    throw errAt('unexpected_char', undefined, 'Java 片段需要成对的外层引号，或已转义的字符串内容');
   }
   return decodeStringBody(t, 'java', false, deadline);
 }

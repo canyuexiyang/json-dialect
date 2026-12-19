@@ -2,7 +2,7 @@
 import type { JVal, ObjEntry, Span } from '../ir.js';
 import { makePath } from '../ir.js';
 import type { Mark, Token } from '../lexer.js';
-import { normalizeNumber } from '../escape.js';
+import { normalizeNumber, unescapedQuote } from '../escape.js';
 import type { ParseOptions, ParseOut } from './engine.js';
 import { ValueIndex } from './valueIndex.js';
 import { ParseError } from '../errors.js';
@@ -143,8 +143,12 @@ export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseO
     if (stack.length) fail(end, 'missing_bracket', 'Map 括号未闭合');
     return found;
   }
-  function unquote(raw: string): string {
-    return raw.length >= 2 && (raw[0] === '"' || raw[0] === "'") && raw.at(-1) === raw[0] ? raw.slice(1, -1) : raw;
+  function unquote(raw: string, start: number): string {
+    if (raw[0] !== '"' && raw[0] !== "'") return raw;
+    const close = unescapedQuote(raw, raw[0], 1, opts.deadline);
+    if (close < 0) fail(start, 'unclosed_quote', 'Map 字符串引号未闭合');
+    if (close !== raw.length - 1) fail(start + close + 1, 'unexpected_token', 'Map 引号结束后还有其他内容');
+    return raw.slice(1, -1);
   }
   function node(start: number, end: number, path: string, depth: number): JVal {
     opts.deadline?.check();
@@ -190,7 +194,7 @@ export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseO
         if (eq === undefined) fail(a, 'missing_colon', '键值分隔符缺失');
         consume(2, a);
         const [keyStart, keyEnd] = trim(a, eq);
-        const keyText = unquote(text.slice(keyStart, keyEnd));
+        const keyText = unquote(text.slice(keyStart, keyEnd), keyStart);
         const occurrence = counts.get(keyText) ?? 0;
         if (index.enabled) counts.set(keyText, occurrence + 1);
         entries.push({
@@ -211,9 +215,9 @@ export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseO
     } else if (/^null$/i.test(raw)) {
       value = { k: 'null', span: location };
     } else {
-      value = { k: 'str', value: unquote(raw), span: location };
+      value = { k: 'str', value: unquote(raw, start), span: location };
     }
-    if (index.enabled) index.add(value, path, unquote(raw));
+    if (index.enabled) index.add(value, path, value.k === 'str' ? value.value : raw);
     return value;
   }
   const [start, end] = trim(0, text.length);

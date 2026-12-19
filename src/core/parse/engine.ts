@@ -16,7 +16,7 @@ import type { SourceFormat } from '../types.js';
 import { ParseError, TimeoutError, errAt, type Deadline } from '../errors.js';
 import { categoryOf, characterName, codeLabel, describeSpecial } from '../unicode.js';
 import { lineBreakWidth } from '../lines.js';
-import { MAX_DOCUMENT_DEPTH, ProcessingLimitError } from '../limits.js';
+import { checkFixBudget, MAX_DOCUMENT_DEPTH, ProcessingLimitError } from '../limits.js';
 import { ValueIndex, type ValueSlot } from './valueIndex.js';
 import { markControlRuns, markInvalidEscapes, validateTrivia } from './literalRepairs.js';
 import { badJsonNumber, readJsonString } from './jsonDiagnostics.js';
@@ -121,7 +121,16 @@ export function parseValue(
   const strict = opts.strict;
   const isPy = opts.fmt === 'python';
   validateTrivia(toks, isPy, strict, marks);
-  const c = new Cursor(toks.filter((t) => t.type !== 'ws' && t.type !== 'comment'));
+  const c = new Cursor(toks.filter(t => {
+    if (t.type === 'ws' || t.type === 'comment') return false;
+    // 仅对完整的结构空白容错。引号内的空白、零宽字符和相邻裸值均原样交给解析器。
+    if (!strict && t.type === 'invalid' && /^\s+$/.test(t.raw)) {
+      checkFixBudget(marks.length + 1);
+      marks.push(mk('invalid_space', t, t.raw, ''));
+      return false;
+    }
+    return true;
+  }));
   const bareTuple = isPy && opts.allowRootTuple && hasRootComma(c.toks, opts.deadline);
   const maxDepth = (opts.maxDepth ?? MAX_DOCUMENT_DEPTH) - (bareTuple ? 1 : 0);
 

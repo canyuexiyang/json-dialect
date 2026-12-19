@@ -1,4 +1,5 @@
 import type { Deadline } from './errors.js';
+import { brokenEscapeEnd } from './unicode.js';
 
 /**
  * 字符串转义 / 反转义工具（纯函数，零浏览器 API）
@@ -75,6 +76,21 @@ export function encodeJsonString(s: string, deadline?: Deadline): string {
   return /[\u2028\u2029]/.test(encoded)
     ? encoded.replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')
     : encoded;
+}
+
+/** 查找未被奇数个反斜杠保护的引号，供 Map、Java 外壳和纯文本解码使用。 */
+export function unescapedQuote(text: string, quote: string, start = 0, deadline?: Deadline): number {
+  for (let i = start; i < text.length; i++) {
+    deadline?.check();
+    if (text[i] === '\\') i++;
+    else if (text[i] === quote) return i;
+  }
+  return -1;
+}
+
+export function isWrappedByQuotes(text: string, quote: string, deadline?: Deadline): boolean {
+  return text.length >= 2 && text[0] === quote && text.at(-1) === quote &&
+    unescapedQuote(text, quote, 1, deadline) === text.length - 1;
 }
 
 export class UnrepresentablePythonString extends Error {
@@ -158,7 +174,10 @@ export function decodeStringBody(
       } else if (strict) {
         throw new Error('非法 Unicode 或十六进制转义');
       } else {
-        onInvalidEscape?.('\\' + n + digits, '\\' + n + digits, i - 1);
+        if (onInvalidEscape) {
+          const token = body.slice(i - 1, brokenEscapeEnd(body, i + 1, width));
+          onInvalidEscape(token, token, i - 1);
+        }
         out += '\\' + n;
       }
     } else if (style !== 'python' && n === '/') {
@@ -167,8 +186,11 @@ export function decodeStringBody(
       if (style === 'python' && n === 'N' && (strict || options.preservePythonCodePoints)) {
         throw new Error('暂不支持 Python Unicode 名称转义');
       }
-      if (style !== 'python') onInvalidEscape?.('\\' + n, '\\' + n, i - 1);
-      out += '\\' + n;
+      const symbol = String.fromCodePoint(body.codePointAt(i)!);
+      const raw = '\\' + symbol;
+      if (style !== 'python') onInvalidEscape?.(raw, raw, i - 1);
+      out += raw;
+      i += symbol.length - 1;
     }
   }
   return out;

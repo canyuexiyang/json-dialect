@@ -54,6 +54,15 @@ export function characterName(cp: number): string {
   return category ? CHARACTER_CATEGORIES[category] : '字符';
 }
 
+/** 非法十六进制序列最多跨越标称位数。避开下一个转义、控制串及代理对中点。 */
+export function brokenEscapeEnd(text: string, start: number, width: number): number {
+  let end = start;
+  while (end < text.length && end < start + width && text[end] !== '\\' && text.charCodeAt(end) >= 32) {
+    end += text.codePointAt(end)! > 0xffff ? 2 : 1;
+  }
+  return end;
+}
+
 /** 一个增补平面字符对应两个 JSON 的 UTF-16 转义单元。 */
 export function unicodeEscape(cp: number): string {
   const text = String.fromCodePoint(cp);

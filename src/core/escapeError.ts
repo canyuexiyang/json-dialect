@@ -1,4 +1,4 @@
-import { characterName, codeLabel } from './unicode.js';
+import { brokenEscapeEnd, characterName, codeLabel } from './unicode.js';
 
 /** 失败范围采用原文 UTF-16 半开区间，行从 1 开始，列从 0 开始。 */
 export interface EscapeRange {
@@ -47,7 +47,7 @@ export function jsonStringFailure(text: string): EscapeInputError {
     const c = text[i + 1];
     if (c === 'u') {
       if (!/^[0-9A-Fa-f]{4}$/.test(text.slice(i + 2, i + 6))) {
-        return new EscapeInputError(message + '，\\u 后需要四位十六进制', i, Math.min(i + 6, text.length));
+        return new EscapeInputError(message + '，\\u 后需要四位十六进制', i, brokenEscapeEnd(text, i + 2, 4));
       }
       i += 5;
     } else if (!c || !'"\\/bfnrt'.includes(c)) {
