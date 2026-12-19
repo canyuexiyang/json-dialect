@@ -2273,7 +2273,7 @@ export class AppController {
       const e = result.error;
       const decoded = result.source === 'java' && e?.overridePath !== undefined;
       this.setStatus(e ? (decoded ? 'Java 解码后 · ' : '') + e.message : '解析失败', 'error');
-      if (e && !decoded && !result.valueIndexOmitted && e.kind !== 'output_limit' && e.kind !== 'token_limit') {
+      if (e && !decoded && !result.valueIndexOmitted && e.kind !== 'output_limit' && e.kind !== 'token_limit' && e.kind !== 'fix_limit') {
         this.in.highlightLine(e.line);
       } else this.in.clearHighlight();
       renderFixbar(this.dom.fixbar, null);
@@ -2441,7 +2441,7 @@ export class AppController {
       this.mountBar(box);
       return;
     }
-    if (r.error?.kind === 'token_limit') return;
+    if (r.error?.kind === 'token_limit' || r.error?.kind === 'fix_limit') return;
     const outputLimit = r.error?.kind === 'output_limit';
     if (outputLimit && (this.compact || (this.minify && this.canMinify()))) return;
     if (r.error?.kind === 'value_index_limit' || outputLimit) {

@@ -22,7 +22,7 @@ import { toJavaEsc } from './serialize/toJavaEsc.js';
 import { marksToFixes, dedupeFixes, type FixEntry, type DuplicateInfo } from './fixLog.js';
 import { Deadline, ParseError, TimeoutError, selectionWidth } from './errors.js';
 import { findLogPrefix } from './logPrefix.js';
-import { ProcessingLimitError } from './limits.js';
+import { checkFixBudget, ProcessingLimitError } from './limits.js';
 import { originalPosition, renderDocument, withRendering } from './render.js';
 import type { JVal } from './ir.js';
 import { collectKeyDiagnostics } from './keyDiagnostics.js';
@@ -330,6 +330,7 @@ function buildResult(
   const resolved: TargetFormat | 'auto' = sameFallback ? 'auto' : opts.target === 'same' ? sameTarget(fmt) : (opts.target ?? 'auto');
   const outLang = outputLangFor(fmt, resolved);
   const duplicates = collectKeyDiagnostics(ir, fmt, outLang, { marks, deadline });
+  checkFixBudget(lexMarks.length + marks.length);
   const conflict = marks.find((mark) => mark.type === 'key_collision');
   const fixes = dedupeFixes(marksToFixes([...lexMarks, ...marks].filter(
     (mark) => mark.type !== 'optional_comma' || !(opts.strictOnly || outLang === 'python'),

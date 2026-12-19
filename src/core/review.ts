@@ -2,6 +2,7 @@ import type { ConvertResult } from './index.js';
 import type { FixEntry } from './fixLog.js';
 import type { JVal } from './ir.js';
 import { collectKeyDiagnostics } from './keyDiagnostics.js';
+import { describeSpecial } from './unicode.js';
 import { lineBreakWidth } from './lines.js';
 
 /** line、col 是原文位置。Range 是确定无歧义的 UTF-16 区间，缺少时只定位起点。 */
@@ -75,7 +76,7 @@ export function reviewEntries(result: ConvertResult, source: string): ReviewEntr
 }
 
 export function fixDescription(fix: FixEntry): string {
-  const change = fix.before || fix.after ? '「' + fix.before + '」 → 「' + fix.after + '」' : '';
+  const change = fix.before || fix.after ? '「' + describeSpecial(fix.before) + '」 → 「' + describeSpecial(fix.after) + '」' : '';
   return '第 ' + fix.line + ' 行第 ' + fix.col + ' 列：' + fix.action + change;
 }
 

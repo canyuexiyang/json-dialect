@@ -124,3 +124,19 @@ it('解码的 Java 键仅展示内层位置，不出现近似的定位按钮', (
   expect(rows()[0].textContent).toContain('解码后');
   expect(document.querySelector('.review__locate')).toBeNull();
 });
+
+it('重复的错误转义分别定位到各自反斜杠，双向标记在诊断内显示为可读码点', () => {
+  app.switchTab('convert');
+  const text = '{"x":"🍀\\q\\q\t", "a\u202eb":1, "a\u202eb":2}';
+  app.setInput(text);
+  review();
+  const all = document.querySelector('.review')!.textContent;
+  expect(all).not.toContain('\u202e');
+  expect(all).toContain('U+202E');
+  expect(all).toContain('U+0009');
+  const repairs = rows().filter(el => el.textContent.includes('无效字符串转义'));
+  expect(repairs).toHaveLength(2);
+  repairs[1].querySelector<HTMLButtonElement>('.review__locate')!.click();
+  expect(selection()).toEqual({ from: text.lastIndexOf('\\q'), text: '\\q' });
+  expect(app.input).toBe(text);
+});

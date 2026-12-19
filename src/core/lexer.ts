@@ -42,6 +42,8 @@ export type MarkType =
   | 'nan_converted' // NaN / Infinity → null（FR-A15）
   | 'nonstring_key' // 非字符串键转字符串（FR-A16）
   | 'string_edge' // 字符串边界容错（越过未闭合引号继续扫描）
+  | 'invalid_space' // 非法结构空白
+  | 'control_escaped' // 字符串内的原始控制字符
   | 'escape_normalized' // 转义序列规范化
   | 'key_collision' // 转换后不同键具有相同的目标名称
   | 'escaped_quote'; // 字符串内引号转义

@@ -10,13 +10,15 @@
 
 import type { JVal, ObjEntry, Span } from '../ir.js';
 import { keyToString, makePath } from '../ir.js';
-import { normalizeNumber, decodeStringBody, encodeJsonContent, UnrepresentablePythonString } from '../escape.js';
+import { normalizeNumber, decodeStringBody, UnrepresentablePythonString } from '../escape.js';
 import type { Mark, Token } from '../lexer.js';
 import type { SourceFormat } from '../types.js';
 import { ParseError, TimeoutError, errAt, type Deadline } from '../errors.js';
+import { categoryOf, characterName, codeLabel, describeSpecial } from '../unicode.js';
 import { lineBreakWidth } from '../lines.js';
-import { MAX_DOCUMENT_DEPTH } from '../limits.js';
+import { MAX_DOCUMENT_DEPTH, ProcessingLimitError } from '../limits.js';
 import { ValueIndex, type ValueSlot } from './valueIndex.js';
+import { markControlRuns, markInvalidEscapes, validateTrivia } from './literalRepairs.js';
 import { badJsonNumber, readJsonString } from './jsonDiagnostics.js';
 import { stringPrefix } from './pythonSyntax.js';
 import { decimalInteger, isRadixInteger } from '../pythonInteger.js';
@@ -107,24 +109,19 @@ function mk(
 /** 报错文案里的片段截断，避免超长文本撑爆提示条 */
 function clipSnippet(s: string): string {
   const one = s.replace(/\n/g, '\\n');
-  return one.length > 16 ? one.slice(0, 16) + '…' : one;
+  return describeSpecial(one.length > 16 ? one.slice(0, 16) + '…' : one);
 }
 
 export function parseValue(
   toks: Token[],
   opts: ParseOptions,
 ): ParseOut {
-  if (opts.strict && opts.fmt === 'json') {
-    const comment = toks.find((t) => t.type === 'comment');
-    if (comment) throw errAt('unexpected_token', comment, 'JSON 不支持注释');
-    const whitespace = toks.find((t) => t.type === 'ws' && /[^ \t\r]/.test(t.raw));
-    if (whitespace) throw errAt('unexpected_char', whitespace, 'JSON 空白字符无效');
-  }
-  const c = new Cursor(toks.filter((t) => t.type !== 'ws' && t.type !== 'comment'));
   const marks: Mark[] = [];
   const index = new ValueIndex(opts.collectValues);
   const strict = opts.strict;
   const isPy = opts.fmt === 'python';
+  validateTrivia(toks, isPy, strict, marks);
+  const c = new Cursor(toks.filter((t) => t.type !== 'ws' && t.type !== 'comment'));
   const bareTuple = isPy && opts.allowRootTuple && hasRootComma(c.toks, opts.deadline);
   const maxDepth = (opts.maxDepth ?? MAX_DOCUMENT_DEPTH) - (bareTuple ? 1 : 0);
 
@@ -134,6 +131,17 @@ export function parseValue(
   }
 
   const die = (kind: ParseError['kind'], t?: Token, detail?: string): never => {
+    if (t?.type === 'invalid') {
+      const cp = t.raw.codePointAt(0)!;
+      const char = String.fromCodePoint(cp);
+      const punctuation: Record<string, string> = {
+        '，': ',', '：': ':', '“': '"', '”': '"', '‘': "'", '’': "'", '［': '[', '］': ']', '｛': '{', '｝': '}',
+      };
+      const replacement = punctuation[char];
+      const reason = replacement ? '找到 ' + char + '，请检查是否应使用 ' + replacement
+        : categoryOf(cp) ? characterName(cp) + '，请检查此处的不可见字符' : '无法识别的字符 ' + char;
+      throw errAt('unexpected_char', { ...t, end: t.start + char.length }, codeLabel(cp) + ' ' + reason);
+    }
     if (t) throw errAt(kind, t, detail);
     const last = toks.at(-1);
     const start = last?.start ?? 0;
@@ -196,14 +204,13 @@ export function parseValue(
       // Python 在词法阶段统一源码换行；字面量中的反斜杠 r 仍需解码成 CR。
       const content = isPy ? body.replace(/\r\n?/g, '\n') : body;
       if (raw) return content;
+      if (!isPy) markControlRuns(t, content, marks, opts.deadline);
       return decodeStringBody(content, isPy ? 'python' : 'json', strict, opts.deadline, {
         preservePythonCodePoints: isPy,
-        onInvalidEscape: (before, value) => {
-          marks.push(mk('escape_normalized', t, before, encodeJsonContent(value, opts.deadline)));
-        },
+        onInvalidEscape: markInvalidEscapes(t, content, marks, opts.deadline),
       });
     } catch (e) {
-      if (e instanceof TimeoutError) throw e;
+      if (e instanceof TimeoutError || e instanceof ProcessingLimitError) throw e;
       if (e instanceof UnrepresentablePythonString || (e instanceof Error && e.message.includes('Unicode 名称'))) {
         return die('unsupported_value', t, e.message);
       }
@@ -530,10 +537,10 @@ export function parseValue(
         marks.push(mk('nan_converted', t, w, 'null'));
         return { k: 'null', span: spanFrom(t, t) };
       }
-      return die('unexpected_char', t, `无法识别的字面量 ${w}`);
+      return die('unexpected_char', t, `无法识别的字面量 ${clipSnippet(w)}`);
     }
 
-    return die('unexpected_char', t, `无法识别的字符 ${t.raw}`);
+    return die('unexpected_char', t, `无法识别的字符 ${clipSnippet(t.raw)}`);
   }
 
   let root = parseNode(0);

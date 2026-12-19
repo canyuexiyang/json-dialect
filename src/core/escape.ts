@@ -105,7 +105,7 @@ export function decodeStringBody(
   style: 'python' | 'json' | 'java' = 'python',
   strict = false,
   deadline?: Deadline,
-  options: { onInvalidEscape?: (before: string, value: string) => void; preservePythonCodePoints?: boolean } = {},
+  options: { onInvalidEscape?: (before: string, value: string, offset: number) => void; preservePythonCodePoints?: boolean } = {},
 ): string {
   if (!body.includes('\\')) return body;
   let out = '';
@@ -128,14 +128,14 @@ export function decodeStringBody(
       continue;
     }
     if (i + 1 === body.length) {
-      onInvalidEscape?.(ch, ch);
+      onInvalidEscape?.(ch, ch, i);
       out += ch;
       continue;
     }
     const n = body[++i];
     if (UNESCAPED[n] !== undefined) {
       out += UNESCAPED[n];
-      if (style === 'json' && n === "'") onInvalidEscape?.('\\' + n, UNESCAPED[n]);
+      if (style === 'json' && n === "'") onInvalidEscape?.('\\' + n, UNESCAPED[n], i - 1);
     } else if (style === 'python' && (n === '\n' || n === '\r')) {
       if (n === '\r' && body[i + 1] === '\n') i++;
     } else if (style === 'python' && (n === 'a' || n === 'v')) {
@@ -158,7 +158,7 @@ export function decodeStringBody(
       } else if (strict) {
         throw new Error('非法 Unicode 或十六进制转义');
       } else {
-        onInvalidEscape?.('\\' + n + digits, '\\' + n + digits);
+        onInvalidEscape?.('\\' + n + digits, '\\' + n + digits, i - 1);
         out += '\\' + n;
       }
     } else if (style !== 'python' && n === '/') {
@@ -167,7 +167,7 @@ export function decodeStringBody(
       if (style === 'python' && n === 'N' && (strict || options.preservePythonCodePoints)) {
         throw new Error('暂不支持 Python Unicode 名称转义');
       }
-      if (style !== 'python') onInvalidEscape?.('\\' + n, '\\' + n);
+      if (style !== 'python') onInvalidEscape?.('\\' + n, '\\' + n, i - 1);
       out += '\\' + n;
     }
   }

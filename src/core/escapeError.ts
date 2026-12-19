@@ -1,3 +1,5 @@
+import { characterName, codeLabel } from './unicode.js';
+
 /** 失败范围采用原文 UTF-16 半开区间，行从 1 开始，列从 0 开始。 */
 export interface EscapeRange {
   start: number;
@@ -38,7 +40,8 @@ export function requireUtf8(text: string, format: string): void {
 export function jsonStringFailure(text: string): EscapeInputError {
   const message = '字符串不符合 JSON 转义语法';
   for (let i = 0; i < text.length; i++) {
-    if (text.charCodeAt(i) < 32) return new EscapeInputError(message + '，请转义控制字符', i);
+    const cp = text.charCodeAt(i);
+    if (cp < 32) return new EscapeInputError(message + '，请转义控制字符 ' + codeLabel(cp) + ' ' + characterName(cp), i);
     if (text[i] === '"') return new EscapeInputError(message + '，双引号需要转义', i);
     if (text[i] !== '\\') continue;
     const c = text[i + 1];

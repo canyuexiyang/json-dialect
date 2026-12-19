@@ -41,6 +41,8 @@ const ACTION_TEXT: Record<Mark['type'], string> = {
   nonstring_key: '非字符串键转换为字符串',
   string_edge: '字符串边界容错',
   escaped_quote: '字符串内引号转义',
+  invalid_space: '移除非法结构空白',
+  control_escaped: '字符串中的控制字符已转义',
   escape_normalized: '无效字符串转义已规范化',
   key_collision: '转换后的键冲突，求值时后者将覆盖前者',
 };

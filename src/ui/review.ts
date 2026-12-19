@@ -1,4 +1,5 @@
 import type { ConvertResult } from '../core/index.js';
+import { describeSpecial } from '../core/unicode.js';
 import { clipSnippet } from '../core/fixLog.js';
 import {
   fixDescription, reviewEntries, reviewMatches, type ReviewEntry, type ReviewPosition,
@@ -56,7 +57,7 @@ export function renderFixbar(host: HTMLElement, result: ConvertResult | null): v
   const lines: string[] = [];
   if (result?.valueIndexOmitted) lines.push('转换结果已完整保留，拆分文档后可调整类型。');
   if (duplicates) {
-    const names = duplicates.keys.slice(0, PREVIEW_SIZE).map(name => clipSnippet(name.slice(0, 32)));
+    const names = duplicates.keys.slice(0, PREVIEW_SIZE).map(name => describeSpecial(clipSnippet(name.slice(0, 32))));
     lines.push('重复键：' + names.join('、') + '（已全部保留，不去重）');
   }
   lines.push(...fixes.slice(0, PREVIEW_SIZE).map(fixDescription));
@@ -173,6 +174,8 @@ export function showReview(
       if (entry.kind === 'collision') label.textContent += ' · 目标键 ' + JSON.stringify(clipSnippet(entry.name.slice(0, 32)));
       locations.append(positionControl(entry.first, '首次 '), positionControl(entry.current, '本次 '));
     }
+    change.textContent = describeSpecial(change.textContent);
+    label.textContent = describeSpecial(label.textContent);
     item.append(label, change, locations);
     return item;
   }

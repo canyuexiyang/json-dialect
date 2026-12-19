@@ -4,20 +4,27 @@
  */
 export const MAX_DOCUMENT_DEPTH = 200;
 export const MAX_DOCUMENT_TOKENS = 1_000_000;
+export const MAX_DOCUMENT_FIXES = 100_000;
 export const MAX_BATCH_LINES = 100_000;
 export const MAX_OUTPUT_UNITS = 32 * 1024 * 1024;
 
 export class ProcessingLimitError extends Error {
   constructor(
-    readonly kind: 'token_limit' | 'output_limit',
+    readonly kind: 'token_limit' | 'output_limit' | 'fix_limit',
     readonly line = 1,
     readonly col = 0,
   ) {
     super(kind === 'token_limit'
       ? '文档结构过多，已超过 100 万个词元。请拆分文档，逐行记录可用批量处理'
+      : kind === 'fix_limit' ? '修正项超过 10 万处。请检查输入格式或拆分文档后重试'
       : '结果过大，已停止输出。请缩短内容或拆分文档');
     this.name = 'ProcessingLimitError';
   }
+}
+
+/** 单个字符串中也可能有几百万处错误转义，词元上限无法限制修正列表。 */
+export function checkFixBudget(count: number): void {
+  if (count > MAX_DOCUMENT_FIXES) throw new ProcessingLimitError('fix_limit');
 }
 
 export function checkOutputSize(units: number): void {
