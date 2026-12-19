@@ -1,7 +1,7 @@
 /**
  * 浏览器页面验收（puppeteer-core 22.x）。沿用原文件名，避免打断既有脚本。
  * 以本地 HTTP 服务托管 dist，替代 chrome.*。原生 MV3 交接另测。
- * JSON_DIALECT_TEST_CLIPBOARD=memory 时使用隔离剪贴板，仅验证传递的字符串。
+ * 默认使用隔离剪贴板，仅验证传递的字符串。显式设置 JSON_DIALECT_TEST_CLIPBOARD=system 可测系统剪贴板。
  * 覆盖：AC-89/90/92/93/94/95/96/97/98/99/101 + AC-37 零网络回归 + AC-102 观感
  * 覆盖不了：AC-81/82（依赖真实扩展上下文与 service worker）
  *
@@ -19,65 +19,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
-import { pathToFileURL } from 'node:url';
+import { withBrowser, preparePage, selectAll } from './ui-harness.mjs';
 
-const modulePath = process.env.JSON_DIALECT_PUPPETEER_MODULE;
-const { default: puppeteer } = await import(modulePath ? pathToFileURL(path.resolve(modulePath)).href : 'puppeteer-core');
-const CHROME = process.env.JSON_DIALECT_CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const BASE = process.env.JSON_DIALECT_UI_URL ?? 'http://127.0.0.1:8794';
 const OUT = process.env.JSON_DIALECT_UI_SHOTS ?? '.tmp/verify-ui';
 fs.mkdirSync(OUT, { recursive: true });
 
 const WIDTHS = [320, 360, 500];
 const DOC = '{"data":{"list":[{"userName":"Alice","amount":120},{"userName":"Bob","amount":200}]},"ok":true}';
 const DEEP = '{"aVeryLongParentName":{"anotherLongLevelName":{"thirdLevelName":{"fourthLevelName":{"targetFieldName":1}}}}}';
-
-const isolatedClipboard = process.env.JSON_DIALECT_TEST_CLIPBOARD === 'memory';
-const makeChromeStub = (memoryClipboard) => {
-  if (memoryClipboard) {
-    let clipboard = '';
-    Object.defineProperty(navigator, 'clipboard', { value: {
-      writeText: async text => { clipboard = text; },
-      readText: async () => clipboard,
-    } });
-  }
-  const store = {};
-  window.chrome = {
-    runtime: {
-      getURL: (p) => `${window.__V14_BASE__}/${p}`,
-      onInstalled: { addListener() {}, removeListener() {} },
-      onStartup: { addListener() {}, removeListener() {} },
-    },
-    windows: { getCurrent: async () => ({ id: 1 }) },
-    sidePanel: {
-      setPanelBehavior: async () => {},
-      getPanelBehavior: async () => ({ openPanelOnActionClick: true }),
-      open: async () => {},
-      close: async () => {
-        window.__V14_PANEL_CLOSE__ = (window.__V14_PANEL_CLOSE__ || 0) + 1;
-      },
-    },
-    storage: {
-      local: {
-        get: async (k) => (k in store ? { [k]: store[k] } : {}),
-        set: async (items) => Object.assign(store, items),
-        remove: async (k) => delete store[k],
-      },
-      session: {
-        get: async (k) => {
-          try {
-            const raw = window.localStorage.getItem(k);
-            return raw ? { [k]: JSON.parse(raw) } : {};
-          } catch { return {}; }
-        },
-        set: async (items) => {
-          for (const [k, v] of Object.entries(items)) window.localStorage.setItem(k, JSON.stringify(v));
-        },
-        remove: async (k) => window.localStorage.removeItem(k),
-      },
-    },
-  };
-};
 
 const report = [];
 const errors = [];
@@ -141,42 +90,18 @@ async function readPath(page) {
 async function fill(page, text) {
   // 直接聚焦而非坐标点击：空态示例层覆盖在编辑器上方，点中心可能被示例按钮接走
   await page.focus('#editorIn .cm-content');
-  const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
-  await page.keyboard.down(mod);
-  await page.keyboard.press('a');
-  await page.keyboard.up(mod);
+  await selectAll(page);
   await page.keyboard.type(text);
   await sleep(420);
 }
 
-const browser = await puppeteer.launch({
-  executablePath: CHROME,
-  headless: 'shell',
-  args: ['--no-sandbox', '--disable-gpu', '--no-proxy-server'],
-  ignoreDefaultArgs: ['--disable-extensions'],
-});
-
-try {
-  if (!isolatedClipboard) await browser.defaultBrowserContext().overridePermissions(BASE, ['clipboard-read', 'clipboard-write']);
-} catch (e) {
-  errors.push('overridePermissions: ' + e.message);
-}
-
-for (const width of WIDTHS) {
+async function verifyPanel(browser, BASE, width) {
   const page = await browser.newPage();
   await page.setViewport({ width, height: 900, deviceScaleFactor: 2 });
   page.on('pageerror', (e) => errors.push(`[${width}] pageerror: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(`[${width}] console: ${m.text()}`); });
 
-  const external = [];
-  await page.setRequestInterception(true);
-  page.on('request', (req) => {
-    if (!req.url().startsWith(BASE) && !req.url().startsWith('data:')) external.push(req.url());
-    req.continue();
-  });
-
-  await page.evaluateOnNewDocument(`window.__V14_BASE__ = ${JSON.stringify(BASE)};`);
-  await page.evaluateOnNewDocument(makeChromeStub, isolatedClipboard);
+  const external = await preparePage(page, BASE);
   await page.goto(`${BASE}/panel.html`, { waitUntil: 'networkidle0' });
   await page.waitForSelector('.cm-editor', { timeout: 8000 });
 
@@ -433,9 +358,7 @@ for (const width of WIDTHS) {
     );
 
     // 清空回到空态
-    await page.keyboard.down('Meta');
-    await page.keyboard.press('a');
-    await page.keyboard.up('Meta');
+    await selectAll(page);
     await page.keyboard.press('Backspace');
     await sleep(450);
 
@@ -460,9 +383,7 @@ for (const width of WIDTHS) {
     );
 
     // 清空，供 D12 示例断言使用
-    await page.keyboard.down('Meta');
-    await page.keyboard.press('a');
-    await page.keyboard.up('Meta');
+    await selectAll(page);
     await page.keyboard.press('Backspace');
     await sleep(450);
 
@@ -939,12 +860,11 @@ for (const width of WIDTHS) {
 }
 
 // ── v1.6 / N13：深色 computed style（jsdom 无布局，只能真机量） ──
-{
+async function verifyDark(browser, BASE) {
   const dark = await browser.newPage();
   await dark.setViewport({ width: 360, height: 900, deviceScaleFactor: 2 });
   await dark.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
-  await dark.evaluateOnNewDocument(`window.__V14_BASE__ = ${JSON.stringify(BASE)};`);
-  await dark.evaluateOnNewDocument(makeChromeStub, isolatedClipboard);
+  const external = await preparePage(dark, BASE);
   dark.on('pageerror', (e) => errors.push(`[dark] pageerror: ${e.message}`));
   dark.on('console', (m) => { if (m.type() === 'error') errors.push(`[dark] console: ${m.text()}`); });
   await dark.goto(`${BASE}/panel.html`, { waitUntil: 'networkidle0' });
@@ -992,23 +912,20 @@ for (const width of WIDTHS) {
     darkFold.present && darkFold.bg !== 'rgba(0, 0, 0, 0)' && darkFold.font.includes('Plex Mono'), darkFold);
 
   await dark.screenshot({ path: `${OUT}/v16-360-dark.png` });
+  check('AC-37/深色面板零外部请求', external.length === 0, external);
   await dark.close();
 }
 
 // 独立页用真实文件选择、编辑器输入和布局测量覆盖工作区、查询、批处理和结构对比。
-{
+async function verifyApp(browser, BASE) {
   const page = await browser.newPage();
   page.setDefaultTimeout(4000);
   await page.setViewport({ width: 1280, height: 760 });
-  await page.evaluateOnNewDocument(makeChromeStub, isolatedClipboard);
-  const external = [];
+  const external = await preparePage(page, BASE);
   let workers = 0;
   page.on('pageerror', e => errors.push('[app] ' + e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push('[app] ' + m.text()); });
   page.on('workercreated', worker => { if (worker.url().includes('/batch.worker-')) workers++; });
-  page.on('request', req => {
-    if (/^https?:/.test(req.url()) && new URL(req.url()).origin !== new URL(BASE).origin) external.push(req.url());
-  });
   await page.goto(BASE + '/app.html', { waitUntil: 'networkidle0' });
   const chooser = page.waitForFileChooser();
   await page.click('#btnOpenFile');
@@ -1041,10 +958,7 @@ for (const width of WIDTHS) {
 
   const replaceInput = async text => {
     await page.focus('#editorIn .cm-content');
-    const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
-    await page.keyboard.down(mod);
-    await page.keyboard.press('a');
-    await page.keyboard.up(mod);
+    await selectAll(page);
     await page.keyboard.sendCharacter(text);
   };
   await replaceInput('{"id":1,"tags":[1,2]}');
@@ -1116,7 +1030,11 @@ for (const width of WIDTHS) {
   await page.close();
 }
 
-await browser.close();
+await withBrowser(async (browser, base) => {
+  for (const width of WIDTHS) await verifyPanel(browser, base, width);
+  await verifyDark(browser, base);
+  await verifyApp(browser, base);
+});
 
 const okCount = report.filter((r) => r.ok).length;
 for (const r of report) console.log(`${r.ok ? '✅' : '❌'} ${r.name}${r.ok ? '' : '  ' + JSON.stringify(r.detail)}`);

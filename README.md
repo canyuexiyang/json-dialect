@@ -49,9 +49,9 @@ npm run build           # 构建 → dist/
 
 **`npm run verify:ui`（改 UI 必跑）** 使用 Puppeteer 驱动 Chrome，覆盖 CM6 样式、三档宽度和浮层、编辑器查找、深色主题、空态、过期输出统计、`Tab` 焦点链、macOS Option 键位和 `Esc` 二次确认。
 
-先运行 `npm run build`，再另开终端运行 `python3 -m http.server 8794 --bind 127.0.0.1 --directory dist`。脚本默认访问 `http://127.0.0.1:8794`，并把截图保存到 `.tmp/verify-ui/`。
+先运行 `npm run build`，再运行 `npm run verify:ui`。脚本通过 Vite 在本机临时端口提供 `dist/`，测试结束后自动关闭。截图保存在 `.tmp/verify-ui/`。
 
-脚本需要 `puppeteer-core` 22.x 和 Chrome。可用 `npm install --no-save --package-lock=false puppeteer-core@22` 在项目内安装，也可设置 `JSON_DIALECT_PUPPETEER_MODULE` 指向已有模块入口。非默认 macOS 安装路径用 `JSON_DIALECT_CHROME` 指定，测试 URL 和截图目录可通过 `JSON_DIALECT_UI_URL`、`JSON_DIALECT_UI_SHOTS` 覆盖。此脚本使用模拟的扩展 API，覆盖真实 Chrome 页面内的交互。可设置 `JSON_DIALECT_TEST_CLIPBOARD=memory` 隔离测试剪贴板。真实扩展权限与侧栏交接另行验证。
+脚本需要 `puppeteer-core` 22.x 和 Chrome 或 Chromium。可用 `npm install --no-save --package-lock=false puppeteer-core@22` 安装，也可设置 `JSON_DIALECT_PUPPETEER_MODULE` 指向已有模块入口。脚本会查找常用安装路径，找不到时请设置 `JSON_DIALECT_CHROME`。已有本地服务器和截图目录可通过 `JSON_DIALECT_UI_URL`、`JSON_DIALECT_UI_SHOTS` 指定。浏览器页面测试模拟扩展 API，默认使用内存剪贴板。设置 `JSON_DIALECT_TEST_CLIPBOARD=system` 会覆盖测试浏览器剪贴板内容。真实扩展权限与侧栏交接另行验证。
 
 > `build` 于 v1.3 纳入 `verify:all`。此前产物审查可以被绕过 ——
 > `check:privacy` 检查的是**上一次构建留下的陈旧 `dist/`**。
