@@ -62,6 +62,8 @@ export interface ConvertResult {
   /** 首个由转换引入的键冲突。 */
   keyConflict?: { line: number; col: number; key: string };
   error?: { kind: string; line: number; col: number; message: string; overridePath?: string; width?: number };
+  /** 原文是完整的标准 JSON，可在不改写其他词元时显式转义特殊字符。 */
+  strictJsonInput?: true;
   /** 自动判定失败后复用这次打分生成格式建议。 */
   formatScores?: DetectResult['scores'];
   /** FR-D13：解析失败且疑似日志前缀时给出一键剥离入口 */
@@ -272,6 +274,7 @@ function convertWithDeadline(
           fmt !== 'map' ? [...lexMarks, ...commentMarks] : lexMarks,
           deadline,
         );
+        if (strict && fmt === 'json' && !prefixMark) result.strictJsonInput = true;
         return result.status === 'error' ? { ...result, formatScores } : result;
       } catch (e) {
         if (!(e instanceof ParseError)) throw e;
