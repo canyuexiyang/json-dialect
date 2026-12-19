@@ -809,7 +809,7 @@
 
 | 编号 | 需求 |
 |---|---|
-| FR-AJ1 | 按四组可开关的常用字段名、精确自定义字段或明确路径，在独立 JSON 副本中替换命中的值。上限 256 个自定义字段、32 条路径，预览最多 2,097,152 个 UTF-16 码元。预览必须完整。零命中、手工规则遗漏、歧义、文本变化或超限时不提供旧副本。标明字段名、自由文本与其他导出仍有泄露风险。 |
+| FR-AJ1 | 按四组可开关的常用字段名、精确自定义字段或明确路径，在独立 JSON 副本中替换命中的值。上限 256 个自定义字段、32 条路径，预览最多 2,097,152 个 UTF-16 码元。预览必须完整。零命中、手工规则遗漏、歧义、文本变化或超限时不提供旧副本。标明字段名、自由文本与其他导出仍有泄露风险。提取结果可直接预览脱敏副本，沿用 JSON 数组或 NDJSON 格式。路径按本次选取的记录重新编号，即使有嵌套重叠也按指定位置处理。 |
 | FR-AJ2 | 输入和输出可检查码点、UTF-16 码元、UTF-8 字节、换行与特殊字符。区分实际字符与 `\uXXXX` 写法，支持逐处定位。只有已验证的标准 JSON 才可导出显式转义副本，保留原有转义、数字、标点和换行。 |
 | FR-AJ3 | 两侧可在完整文档中查找，默认按普通文本。按需切换大小写、全字、转义或正则。正则仅在可终止 Worker 中运行，2.5 秒超时。仅输入可替换，检查数量与输出长度后一次应用并支持撤销。高亮和批量替换上限各 2 万处，多选上限 1,000 处。 |
 
@@ -1463,7 +1463,7 @@
 | AC-238 | FR-AI1 | 稀疏行和重复列按身份回查。320 像素窄栏支持列分组和滚动，选列后可跨页提取 | `table.test.ts`、`record-table.test.ts`、`verifyTable` |
 | AC-239 | FR-AI2 | 组合筛选的数值边界覆盖大整数、长指数和负零。非法条件禁用提取，重置保留选列 | `table.test.ts`、`decimal.test.ts`、`verifyTableProfile` |
 | AC-240 | FR-AI3 | 按筛选后行数计算字段分布、最值和取值次数。按值继续筛选时保留原始类型 | `column-profile.test.ts`、`verifyTableProfile` |
-| AC-241 | FR-AJ1 | 默认和自定义规则生成独立副本，任一手工规则遗漏时不能复制旧结果。父级遮盖不重复计数 | `redaction.test.ts`、`verifyRedaction` |
+| AC-241 | FR-AJ1 | 默认和自定义规则生成独立副本，任一手工规则遗漏时不能复制旧结果。父级遮盖不重复计数 | `redaction.test.ts`、`record-export.test.ts`、`verifyRedaction`、`verifyFilteredRedaction` |
 | AC-242 | FR-AJ2 | 区分字面转义、实际方向符和零宽字符。按原位置返回，整篇显式转义副本能重读 | `characters.test.ts`、`character-check.test.ts`、`verifyCharacters` |
 | AC-243 | FR-AJ3 | 普通与正则查找处理转义、分组、零宽命中和原始换行。输出只读，一次撤销整批替换 | `find.test.ts`、`find-panel.test.ts`、`verifyFindPanel` |
 | AC-244 | FR-AK1 | 同名文件、边界残缺、末尾换行、超额、停止或坏编码不会跨文件拼接或覆盖已有输入 | `batch-files.test.ts`、`batch-boundaries.test.ts`、`verifyBatchFiles` |
@@ -1477,7 +1477,7 @@
 | AC-252 | FR-AM3 | 多步解码可检查每步，重排、停止、失败时不得复制旧值。全部成功后能送到格式化 | `escape-steps.test.ts`、`escape-flow.test.ts`、`verifyEscapeFlow` |
 | AC-253 | FR-AN1 | 迟到回执、损坏快照、配额不足和恢复时编辑均不丢新输入，刷新快照不进入持久偏好 | `state-validation.test.ts`、`handoff-protection.test.ts`、`refresh.test.ts`、`verifyRefresh` |
 | AC-254 | FR-AN2 | 下载未解析原文保留换行。搜索示例后可打开真实工具，已有内容不被覆盖 | `examples.test.ts`、`workspace-safety.test.ts`、`verifyExamples`、`verifyRefresh` |
-| AC-255 | FR-AN3 | 检查命令、弹窗和列表焦点，深浅主题与强制颜色下关键按钮可用，记录自动扫描未决项 | `clipboard-origin.test.ts`、`verifyKeyboard`、`verifyForcedColors`、`verifyClipboard` |
+| AC-255 | FR-AN3 | 检查命令、弹窗和列表焦点，深浅主题与强制颜色下关键按钮可用，记录自动扫描未决项 | `clipboard-origin.test.ts`、`verifyKeyboard`、`verifyForcedColors`、`verifyClipboard`、`verifyShortWorkspace` |
 | AC-256 | FR-AO1 | 面板与标签页运行时实际拦截受控连接，权限与页面策略保持受限。构建后的后台脚本通过模拟事件 | `extension-policy.test.mjs`、`background.test.mjs`、`verifyPolicy` |
 | AC-257 | FR-AO2 | 归档入口、静态资源、版本与许可齐全，拒绝额外项，重建后压缩包与发行目录可逐字节比较 | `package_release_test.py`、`npm run check:package` |
 | AC-258 | FR-AO3 | 按场景列出及选择页面回归，分开报告功能、可访问性、性能和原生扩展未验证项 | `npm run verify:ui -- --list` |
