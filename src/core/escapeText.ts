@@ -15,9 +15,12 @@
  */
 
 import { decodeStringBody, encodeJsonContent, hasLoneSurrogate } from './escape.js';
-import { checkOutputSize, OutputBuilder } from './limits.js';
+import { checkOutputSize } from './limits.js';
+import { EscapeInputError, jsonStringFailure, surrogateFailure, type EscapeRange } from './escapeError.js';
+import { base64Encode, base64Decode, urlEncode, urlDecode } from './byteEscapes.js';
+export { base64Encode, base64Decode } from './byteEscapes.js';
 
-export type EscapeStyle = 'json' | 'java' | 'url' | 'base64';
+export type EscapeStyle = 'json' | 'java' | 'url' | 'form' | 'base64' | 'base64url';
 export type EscapeDir = 'encode' | 'decode';
 
 /**
@@ -33,7 +36,9 @@ export const ESCAPE_LABEL: Record<EscapeStyle, string> = {
   json: 'JSON / Java 字符串',
   java: 'JSON / Java 字符串（兼容别名）',
   url: 'URL 百分号',
+  form: '表单值（+ 为空格）',
   base64: 'Base64',
+  base64url: 'Base64url',
 };
 
 /** FR-I5：方向文案。encode = 增加转义，decode = 去除转义 */
@@ -42,10 +47,10 @@ export const ESCAPE_DIR_LABEL: Record<EscapeDir, string> = {
   decode: '去除转义',
 };
 
-export const ALL_ESCAPE_STYLES: EscapeStyle[] = ['json', 'java', 'url', 'base64'];
+export const ALL_ESCAPE_STYLES: EscapeStyle[] = ['json', 'java', 'url', 'form', 'base64', 'base64url'];
 
 /** 界面实际展示的风格（D3：java 是兼容别名，不单列） */
-export const VISIBLE_ESCAPE_STYLES: EscapeStyle[] = ['json', 'url', 'base64'];
+export const VISIBLE_ESCAPE_STYLES: EscapeStyle[] = ['json', 'url', 'form', 'base64', 'base64url'];
 
 export const ALL_ESCAPE_DIRS: EscapeDir[] = ['encode', 'decode'];
 
@@ -54,153 +59,40 @@ export function oppositeDir(dir: EscapeDir): EscapeDir {
   return dir === 'encode' ? 'decode' : 'encode';
 }
 
-// ── Base64（UTF-8 安全） ────────────────────────────────────────────────
-
-const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-const B64_INDEX: Record<string, number> = {};
-for (let i = 0; i < B64_CHARS.length; i++) B64_INDEX[B64_CHARS[i]] = i;
-
-const B64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
-
-/**
- * Base64 编码。
- * 优先用浏览器原生 API（TextEncoder + btoa），无 btoa 的环境（Node 测试）退化到手写实现。
- */
-export function base64Encode(text: string): string {
-  if (hasLoneSurrogate(text)) throw new Error('含孤立的 Unicode 代理项，无法无损编码为 UTF-8 Base64');
-  const bytes = new TextEncoder().encode(text);
-  checkOutputSize(4 * Math.ceil(bytes.length / 3));
-  const g = globalThis as { btoa?: (s: string) => string };
-  if (typeof g.btoa === 'function') {
-    // 每块为 3 字节的整倍数，只有末块可能出现补位。限制调用参数数量。
-    const chunk = 3 * 8192;
-    const encoded = [];
-    for (let i = 0; i < bytes.length; i += chunk) {
-      encoded.push(g.btoa(String.fromCharCode(...bytes.subarray(i, i + chunk))));
-    }
-    return encoded.join('');
-  }
-  return base64EncodeBytes(bytes);
-}
-
-/** Base64 解码。非法输入抛 Error（FR-I3：不得返回部分结果） */
-export function base64Decode(text: string): string {
-  const s = text.replace(/\s+/g, '');
-  if (s === '') return '';
-  if (s.length % 4 !== 0 || !B64_RE.test(s)) {
-    throw new Error('不是合法的 Base64 字符串（长度须为 4 的倍数，且只含 A-Z a-z 0-9 + / =）');
-  }
-  const bytes = base64DecodeBytes(s);
-  try {
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-  } catch {
-    throw new Error('Base64 解码结果不是合法的 UTF-8 字节序列');
-  }
-}
-
-function base64EncodeBytes(bytes: Uint8Array): string {
-  let out = '';
-  for (let i = 0; i < bytes.length; i += 3) {
-    const b0 = bytes[i];
-    const b1 = bytes[i + 1];
-    const b2 = bytes[i + 2];
-    out += B64_CHARS[b0 >> 2];
-    out += B64_CHARS[((b0 & 3) << 4) | ((b1 ?? 0) >> 4)];
-    out += b1 === undefined ? '=' : B64_CHARS[((b1 & 15) << 2) | ((b2 ?? 0) >> 6)];
-    out += b2 === undefined ? '=' : B64_CHARS[b2 & 63];
-  }
-  return out;
-}
-
-function base64DecodeBytes(s: string): Uint8Array {
-  const clean = s.replace(/=+$/, '');
-  const len = Math.floor((clean.length * 3) / 4);
-  const out = new Uint8Array(len);
-  let p = 0;
-  for (let i = 0; i < clean.length; i += 4) {
-    const c0 = B64_INDEX[clean[i]];
-    const c1 = B64_INDEX[clean[i + 1] ?? ''];
-    const c2 = B64_INDEX[clean[i + 2] ?? ''];
-    const c3 = B64_INDEX[clean[i + 3] ?? ''];
-    if (c0 === undefined || c1 === undefined) throw new Error('Base64 含非法字符');
-    if (p < len) out[p++] = (c0 << 2) | (c1 >> 4);
-    if (c2 !== undefined && p < len) out[p++] = ((c1 & 15) << 4) | (c2 >> 2);
-    if (c3 !== undefined && p < len) out[p++] = ((c2 & 3) << 6) | c3;
-  }
-  return out;
-}
-
 // ── 各风格编解码 ────────────────────────────────────────────────────────
-
-/**
- * Java 字符串编码（v1.5 / D3：显式声明为 JSON 的别名）。
- * Java 与 JSON 的字符串转义表在数据层逐字符等价（\n \t \" \\ \uXXXX 均一致；
- * 唯一差异 \/ 是 JSON 专有且本实现不用），所以两个风格共用同一实现。
- */
-function javaEncode(s: string): string {
-  return encodeJsonContent(s);
-}
-
-function javaDecode(s: string): string {
-  return decodeStringBody(s, 'java');
-}
-
-/**
- * URL 百分号编码（component 语义）。
- * encodeURIComponent 不转义 ! ' ( ) * ，这里按 RFC 3986 补齐，保证往返一致。
- */
-function urlEncode(s: string): string {
-  if (hasLoneSurrogate(s)) throw new Error('含孤立的 Unicode 代理项，无法无损编码为 URL');
-  const out = new OutputBuilder();
-  for (let start = 0; start < s.length;) {
-    let end = Math.min(start + 32_768, s.length);
-    // 不能在一对 UTF-16 代理项之间分块。
-    if (end < s.length && s.charCodeAt(end) >= 0xdc00 && s.charCodeAt(end) <= 0xdfff) end--;
-    out.push(encodeURIComponent(s.slice(start, end)).replace(
-      /[!'()*]/g,
-      (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase(),
-    ));
-    start = end;
-  }
-  return out.finish();
-}
-
-function urlDecode(s: string): string {
-  try {
-    return decodeURIComponent(s);
-  } catch {
-    if (/%(?![0-9a-f]{2})/i.test(s)) {
-      throw new Error('不是合法的 URL 百分号编码（% 后须跟两位十六进制）');
-    }
-    throw new Error('URL 百分号解码结果不是合法的 UTF-8 字节序列');
-  }
-}
 
 /**
  * 执行转义 / 反转义。
  * 失败一律抛 Error（FR-I3）—— 由调用方转成报错提示，绝不返回部分结果或空串。
  */
-export function applyEscape(text: string, style: EscapeStyle, dir: EscapeDir): string {
+export function applyEscape(text: string, style: EscapeStyle, dir: EscapeDir, onPreserved?: () => void): string {
   if (dir === 'encode') {
     switch (style) {
       case 'json':
-        return encodeJsonContent(text);
       case 'java':
-        return javaEncode(text);
+        return encodeJsonContent(text);
       case 'url':
         return urlEncode(text);
+      case 'form':
+        return urlEncode(text, true);
       case 'base64':
         return base64Encode(text);
+      case 'base64url':
+        return base64Encode(text, true);
     }
   }
   switch (style) {
     case 'json':
     case 'java':
-      return javaDecode(text);
+      return decodeStringBody(text, 'java', false, undefined, { onInvalidEscape: onPreserved });
     case 'url':
       return urlDecode(text);
+    case 'form':
+      return urlDecode(text, true);
     case 'base64':
       return base64Decode(text);
+    case 'base64url':
+      return base64Decode(text, true);
   }
 }
 
@@ -208,6 +100,7 @@ export interface EscapeResult {
   ok: boolean;
   output: string;
   error?: string;
+  range?: EscapeRange;
   /** FR-I6：额外说明（如「已去除外层引号」），供状态条显示，让操作可追溯 */
   note?: string;
 }
@@ -267,7 +160,7 @@ function protectContentQuotes(output: string): string {
  * 如 `"{\"a\":1}"`。直接反转义会得到 `"{"a":1}"` —— 外层引号残留，
  * 用户还得手删。这不是"解析结构"（FR-I1 禁止的），只是把「常量外壳」脱掉。
  *
- * 【为什么四种风格都做，且不会破坏数据】
+ * 【为什么所有风格都处理复制的外壳】
  * url 编码后 `"` 变成 `%22`、base64 字母表根本不含 `"` ——
  * 这两种风格的输出里**不可能**出现裸引号。所以只要输入首尾是同种引号、
  * 且中间没有未转义的同种引号，那对引号就一定是复制带来的外壳，不是内容。
@@ -280,7 +173,7 @@ export function stripOuterQuotes(
   text: string,
   style: EscapeStyle,
 ): { text: string; stripped: boolean } {
-  void style; // 四种风格判据一致，参数保留以便调用方写明意图
+  void style; // 各风格判据一致，参数保留以便调用方写明意图
   const t = text.trim();
   if (isWrappedByQuotes(t, '"') || isWrappedByQuotes(t, "'")) {
     return { text: t.slice(1, -1), stripped: true };
@@ -296,6 +189,7 @@ export function escapeText(
   opts: EscapeOptions = {},
 ): EscapeResult {
   let stripped = false;
+  let offset = 0;
   let note: string | undefined;
   try {
     // FR-I6：仅「去除转义」时脱掉常量外壳（复制自代码的字符串自带外层引号）
@@ -307,6 +201,7 @@ export function escapeText(
         if (!strictJson || text.trim().startsWith('"')) {
           working = s.text;
           stripped = true;
+          offset = text.length - text.trimStart().length + 1;
           note = '已自动去除外层引号';
         }
       }
@@ -316,18 +211,24 @@ export function escapeText(
       try {
         output = JSON.parse('"' + working + '"') as string;
       } catch {
-        throw new Error('字符串不符合 JSON 转义语法');
+        throw jsonStringFailure(working);
       }
     } else {
-      output = applyEscape(working, style, dir);
+      let preserved = 0;
+      output = applyEscape(working, style, dir, () => { preserved++; });
+      if (preserved) note = [note, '已保留 ' + preserved + ' 处未识别转义'].filter(Boolean).join(' · ');
+      if (dir === 'decode' && working.includes('+') && (style === 'url' || style === 'form')) {
+        const rule = style === 'form' ? '已将 + 解码为空格' : '已保留 +，表单值可解码为空格';
+        note = [note, rule].filter(Boolean).join(' · ');
+      }
     }
     if (dir === 'decode' && hasLoneSurrogate(output)) {
-      throw new Error('解码结果含孤立的 Unicode 代理项，无法无损导出为文本。请保留原转义');
+      throw surrogateFailure(working, output, style === 'json' || style === 'java');
     }
     // v1.5 / D3：encode + wrapQuotes → 带外壳的完整字符串常量
     if (dir === 'encode' && opts.wrapQuotes) {
       output = '"' + output + '"';
-      note = note ? `${note}；已包裹外层引号` : '已包裹外层引号';
+      note = '已包裹外层引号';
     } else if (dir === 'encode' && (style === 'json' || style === 'java')) {
       const safe = protectContentQuotes(output);
       if (safe !== output) note = '首尾单引号已用 \\u0027 保留';
@@ -342,6 +243,7 @@ export function escapeText(
     return {
       ok: false,
       output: '',
+      ...(e instanceof EscapeInputError ? { range: e.range(text, offset) } : {}),
       error: stripped ? `已尝试剥离外层引号后仍失败：${base}` : base,
     };
   }

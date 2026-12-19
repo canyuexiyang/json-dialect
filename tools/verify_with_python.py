@@ -86,6 +86,11 @@ def verify_escape_case(case, out):
         body = strip_quotes(out) if wrapped else out
         if style == "base64":
             ok = base64.b64encode(raw_in.encode("utf-8")).decode("ascii") == body
+        elif style == "base64url":
+            ok = base64.urlsafe_b64encode(raw_in.encode("utf-8")).decode("ascii").rstrip("=") == body
+        elif style == "form":
+            # WHATWG 表单值保留 *，对 ~ 也编码。Python 始终保留 ~，需单独补齐。
+            ok = urllib.parse.quote_plus(raw_in, safe="*").replace("~", "%7E") == body
         elif style == "url":
             ok = urllib.parse.quote(raw_in, safe="") == body
         else:  # json / java（共用实现）
@@ -96,6 +101,10 @@ def verify_escape_case(case, out):
         body = strip_quotes(raw_in)
         if style == "base64":
             ok = base64.b64decode(body).decode("utf-8") == out
+        elif style == "base64url":
+            ok = base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)).decode("utf-8") == out
+        elif style == "form":
+            ok = urllib.parse.unquote_plus(body, errors="strict") == out
         elif style == "url":
             ok = urllib.parse.unquote(body) == out
         else:

@@ -112,5 +112,47 @@
     "dir": "decode",
     "input": "\"5Lit5paH\"",
     "expected": "中文"
+  },
+  {
+    "id": "esc_json_single_quotes",
+    "style": "json",
+    "dir": "encode",
+    "input": "  'abc' ",
+    "expected": "  \\u0027abc\\u0027 "
+  },
+  {
+    "id": "esc_b64url_enc",
+    "style": "base64url",
+    "dir": "encode",
+    "input": "😀a",
+    "expected": "8J-YgGE"
+  },
+  {
+    "id": "esc_b64url_dec",
+    "style": "base64url",
+    "dir": "decode",
+    "input": "8J-agCDkvaDlpb0_",
+    "expected": "🚀 你好?"
+  },
+  {
+    "id": "esc_b64url_dec_unpadded",
+    "style": "base64url",
+    "dir": "decode",
+    "input": "Pz8_Pz8",
+    "expected": "?????"
+  },
+  {
+    "id": "esc_form_enc",
+    "style": "form",
+    "dir": "encode",
+    "input": "a+b c*!~()'/%=&",
+    "expected": "a%2Bb+c*%21%7E%28%29%27%2F%25%3D%26"
+  },
+  {
+    "id": "esc_form_dec",
+    "style": "form",
+    "dir": "decode",
+    "input": "\"%F0%9F%A7%AA%E4%B8%AD+%2B%2F%3D%3F\"",
+    "expected": "🧪中 +/=?"
   }
 ]
