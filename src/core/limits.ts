@@ -1,0 +1,39 @@
+/**
+ * 文件大小、解析成本和格式化后输出的大小互不等价。
+ * 同一个 20 MiB 文本，可能是一段字符串，也可能含千万个独立词元。
+ */
+export const MAX_DOCUMENT_TOKENS = 1_000_000;
+export const MAX_OUTPUT_UNITS = 32 * 1024 * 1024;
+
+export class ProcessingLimitError extends Error {
+  constructor(
+    readonly kind: 'token_limit' | 'output_limit',
+    readonly line = 1,
+    readonly col = 0,
+  ) {
+    super(kind === 'token_limit'
+      ? '文档结构过多，已超过 100 万个词元。请拆分文档，逐行记录可用批量处理'
+      : '结果过大，已停止输出。请缩短内容或拆分文档');
+    this.name = 'ProcessingLimitError';
+  }
+}
+
+export function checkOutputSize(units: number): void {
+  if (units > MAX_OUTPUT_UNITS) throw new ProcessingLimitError('output_limit');
+}
+
+/** 在拼接前核算长度。深层大数组的缩进会把结果放大上百倍。 */
+export class OutputBuilder {
+  private readonly parts: string[] = [];
+  private units = 0;
+
+  push(text: string): void {
+    this.units += text.length;
+    checkOutputSize(this.units);
+    this.parts.push(text);
+  }
+
+  finish(): string {
+    return this.parts.join('');
+  }
+}

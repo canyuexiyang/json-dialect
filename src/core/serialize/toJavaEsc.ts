@@ -12,8 +12,11 @@
 import type { Deadline } from '../errors.js';
 import type { JVal } from '../ir.js';
 import { toJson } from './toJson.js';
+import { checkOutputSize } from '../limits.js';
 import { encodeJsonString } from '../escape.js';
 
 export function toJavaEsc(ir: JVal, opts: { compact?: boolean; deadline?: Deadline } = {}): string {
-  return encodeJsonString(toJson(ir, opts), opts.deadline);
+  const output = encodeJsonString(toJson(ir, opts), opts.deadline);
+  checkOutputSize(output.length);
+  return output;
 }

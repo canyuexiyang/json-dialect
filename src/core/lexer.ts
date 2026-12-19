@@ -10,6 +10,7 @@
 import { decodeStringBody } from './escape.js';
 import type { Deadline } from './errors.js';
 import { lineBreakWidth } from './lines.js';
+import { MAX_DOCUMENT_TOKENS, ProcessingLimitError } from './limits.js';
 
 export type TokenType =
   | 'punct' // { } [ ] ( ) , : =
@@ -111,7 +112,7 @@ export interface LexResult {
 }
 
 /**
- * 扫描文本产出 Token 流。永不抛异常——无法识别的字符产出 invalid token，
+ * 扫描文本产出 Token 流。仅在超过资源预算时抛异常。无法识别的字符产出 invalid token，
  * 由 parser 决定在 strict 模式下报错还是在 lenient 模式下忽略。
  */
 export function lex(text: string, opts: LexOptions = {}): LexResult {
@@ -129,6 +130,7 @@ export function lex(text: string, opts: LexOptions = {}): LexResult {
     mk: Mark[] = [],
   ) => {
     const { line: ln, col } = lt.pos(start);
+    if (tokens.length >= MAX_DOCUMENT_TOKENS) throw new ProcessingLimitError('token_limit', ln, col);
     tokens.push({
       type,
       raw,
@@ -298,9 +300,13 @@ export function lex(text: string, opts: LexOptions = {}): LexResult {
       continue;
     }
 
-    // 无法识别的字符
-    push('invalid', i, ch);
-    i++;
+    // Map 中的中文裸值由原文解析，词法层不必为每个 UTF-16 单元创建对象。
+    // JSON/Python 仍会在第一个无法识别的位置报错。分隔符、引号及换行均为 ASCII。
+    const start = i++;
+    if (ch.charCodeAt(0) >= 128) {
+      while (i < text.length && text.charCodeAt(i) >= 128) { opts.deadline?.check(); i++; }
+    }
+    push('invalid', start, text.slice(start, i));
   }
 
   return { tokens, marks };

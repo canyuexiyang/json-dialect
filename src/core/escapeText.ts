@@ -15,6 +15,7 @@
  */
 
 import { decodeStringBody, encodeJsonContent, hasLoneSurrogate } from './escape.js';
+import { checkOutputSize, OutputBuilder } from './limits.js';
 
 export type EscapeStyle = 'json' | 'java' | 'url' | 'base64';
 export type EscapeDir = 'encode' | 'decode';
@@ -68,6 +69,7 @@ const B64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
 export function base64Encode(text: string): string {
   if (hasLoneSurrogate(text)) throw new Error('含孤立的 Unicode 代理项，无法无损编码为 UTF-8 Base64');
   const bytes = new TextEncoder().encode(text);
+  checkOutputSize(4 * Math.ceil(bytes.length / 3));
   const g = globalThis as { btoa?: (s: string) => string };
   if (typeof g.btoa === 'function') {
     // 每块为 3 字节的整倍数，只有末块可能出现补位。限制调用参数数量。
@@ -149,10 +151,18 @@ function javaDecode(s: string): string {
  */
 function urlEncode(s: string): string {
   if (hasLoneSurrogate(s)) throw new Error('含孤立的 Unicode 代理项，无法无损编码为 URL');
-  return encodeURIComponent(s).replace(
-    /[!'()*]/g,
-    (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase(),
-  );
+  const out = new OutputBuilder();
+  for (let start = 0; start < s.length;) {
+    let end = Math.min(start + 32_768, s.length);
+    // 不能在一对 UTF-16 代理项之间分块。
+    if (end < s.length && s.charCodeAt(end) >= 0xdc00 && s.charCodeAt(end) <= 0xdfff) end--;
+    out.push(encodeURIComponent(s.slice(start, end)).replace(
+      /[!'()*]/g,
+      (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase(),
+    ));
+    start = end;
+  }
+  return out.finish();
 }
 
 function urlDecode(s: string): string {
@@ -307,6 +317,7 @@ export function escapeText(
       output = '"' + output + '"';
       note = note ? `${note}；已包裹外层引号` : '已包裹外层引号';
     }
+    checkOutputSize(output.length);
     return { ok: true, output, note };
   } catch (e) {
     const base = e instanceof Error ? e.message : String(e);

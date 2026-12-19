@@ -22,6 +22,7 @@ import { toJavaEsc } from './serialize/toJavaEsc.js';
 import { marksToFixes, dedupeFixes, type FixEntry, type DuplicateInfo } from './fixLog.js';
 import { Deadline, ParseError, TimeoutError } from './errors.js';
 import { findLogPrefix } from './logPrefix.js';
+import { ProcessingLimitError } from './limits.js';
 import { applyOverrides } from './overrides.js';
 import { keyToString, type JVal } from './ir.js';
 import { encodeJsonString, encodePythonString } from './escape.js';
@@ -225,8 +226,15 @@ export function convert(text: string, opts: ConvertOptions = {}): ConvertResult 
     deadline.check(true);
     return result;
   } catch (e) {
-    if (!(e instanceof TimeoutError)) throw e;
     const source = opts.force ?? 'json';
+    if (e instanceof ProcessingLimitError) {
+      return {
+        status: 'error', source, locked: !!opts.force, output: '',
+        outputLang: outputLangFor(source, opts.target), values: [], fixes: [], stats,
+        error: { kind: e.kind, line: e.line, col: e.col, message: e.message },
+      };
+    }
+    if (!(e instanceof TimeoutError)) throw e;
     return {
       status: 'timeout', source, locked: !!opts.force, output: '',
       outputLang: outputLangFor(source, opts.target), values: [], fixes: [], stats,
@@ -400,7 +408,7 @@ function buildResult(
   try {
     output = serialize(applyOverrides(ir, values, overrides, deadline, outLang), outLang, fmt, opts, deadline);
   } catch (e) {
-    if (!(e instanceof ParseError)) throw e;
+    if (!(e instanceof ParseError || e instanceof ProcessingLimitError)) throw e;
     return {
       status: 'error', source: fmt, locked, output: '', outputLang: outLang,
       ir, values, fixes, stats,

@@ -72,3 +72,21 @@ export async function verifyProcessing(ctx) {
       workers.filter(file => file.includes('process.worker-')).length >= 3, workers);
   });
 }
+
+export async function verifyLimits(ctx) {
+  const { check } = ctx;
+  await workflow(ctx, '大文档容量保护', 1080, async page => {
+    const source = '['.repeat(185) + '0,'.repeat(119999) + '1' + ']'.repeat(185);
+    await pasteIntoEmpty(page, source);
+    await page.waitForSelector('#suggestBox button');
+    const rejected = await page.evaluate(() => [
+      document.querySelector('#statusMsg').textContent,
+      document.querySelector('#btnCopy').disabled,
+      document.querySelector('#suggestBox button').textContent,
+    ]);
+    check('嵌套缩进膨胀过大时保留输入并提示重试', rejected[0].includes('结果过大') && rejected[1] && rejected[2].includes('压缩'), rejected);
+    await page.click('#suggestBox button');
+    const compact = await copiedOutput(page);
+    check('压缩后重试得到所有 12 万个值', compact.replace(/ /g, '') === source, compact.length);
+  });
+}

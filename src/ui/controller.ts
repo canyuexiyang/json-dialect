@@ -2027,7 +2027,9 @@ export class AppController {
       this.setButtons(false);
       const e = result.error;
       this.setStatus(e ? e.message : '解析失败', 'error');
-      if (e && !result.valueIndexOmitted) this.in.highlightLine(e.line);
+      if (e && !result.valueIndexOmitted && e.kind !== 'output_limit' && e.kind !== 'token_limit') {
+        this.in.highlightLine(e.line);
+      } else this.in.clearHighlight();
       this.setFixbar(null, result);
       this.renderSuggestion(text, result);
       // FR-D13：疑似日志前缀 → 给一键剥离入口（只在报错时建议，绝不自动剥）
@@ -2201,14 +2203,20 @@ export class AppController {
     box.innerHTML = SUGGEST_ICON;
     let hasAny = false;
 
-    if (r.error?.kind === 'value_index_limit') {
+    if (r.error?.kind === 'token_limit') return;
+    const outputLimit = r.error?.kind === 'output_limit';
+    if (outputLimit && (this.compact || (this.minify && this.canMinify()))) return;
+    if (r.error?.kind === 'value_index_limit' || outputLimit) {
       const retry = document.createElement('button');
       retry.type = 'button';
       retry.className = 'btn btn--ghost suggest__btn';
-      retry.textContent = '清除类型覆盖并重试';
+      retry.textContent = outputLimit ? '压缩后重试' : '清除类型覆盖并重试';
       retry.addEventListener('click', () => {
-        this.panel.clear();
-        this.requestAutoRun();
+        if (outputLimit) this.toggleCompact();
+        else {
+          this.panel.clear();
+          this.requestAutoRun();
+        }
       });
       box.appendChild(retry);
       this.mountBar(box);

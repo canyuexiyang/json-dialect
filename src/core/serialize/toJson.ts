@@ -1,4 +1,5 @@
 import type { Deadline } from '../errors.js';
+import { OutputBuilder } from '../limits.js';
 
 /**
  * IR → 标准 JSON 序列化（FR-E1 2空格缩进 / FR-E3 压缩 / FR-A11 / FR-A7）
@@ -30,7 +31,9 @@ export function toJson(ir: JVal, opts: SerializeOptions = {}): string {
   const inline = compact || minify;
   const sep = minify ? ',' : (compact ? ', ' : ',');
   const colon = minify ? ':' : ': ';
-  const out: string[] = [];
+  const out = new OutputBuilder();
+  const indents: string[] = [''];
+  const indent = (depth: number) => indents[depth] ??= ' '.repeat(depth * step);
 
   function walk(node: JVal, depth: number): void {
     opts.deadline?.check();
@@ -47,14 +50,14 @@ export function toJson(ir: JVal, opts: SerializeOptions = {}): string {
             out.push(sep);
             if (!inline) out.push('\n');
           }
-          if (!inline) out.push(' '.repeat((depth + 1) * step));
+          if (!inline) out.push(indent(depth + 1));
           out.push(encodeJsonString(keyToString(e.key, opts.deadline), opts.deadline));
           out.push(colon);
           walk(e.val, depth + 1);
         });
         if (!inline) {
           out.push('\n');
-          out.push(' '.repeat(depth * step));
+          out.push(indent(depth));
         }
         out.push('}');
         return;
@@ -71,12 +74,12 @@ export function toJson(ir: JVal, opts: SerializeOptions = {}): string {
             out.push(sep);
             if (!inline) out.push('\n');
           }
-          if (!inline) out.push(' '.repeat((depth + 1) * step));
+          if (!inline) out.push(indent(depth + 1));
           walk(it, depth + 1);
         });
         if (!inline) {
           out.push('\n');
-          out.push(' '.repeat(depth * step));
+          out.push(indent(depth));
         }
         out.push(']');
         return;
@@ -97,5 +100,5 @@ export function toJson(ir: JVal, opts: SerializeOptions = {}): string {
   }
 
   walk(ir, 0);
-  return out.join('');
+  return out.finish();
 }

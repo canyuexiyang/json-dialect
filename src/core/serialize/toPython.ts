@@ -1,4 +1,5 @@
 import type { Deadline } from '../errors.js';
+import { OutputBuilder } from '../limits.js';
 
 /**
  * IR → Python 字面量序列化（FR-A8–A10、§7.2 引号选择算法）
@@ -26,7 +27,9 @@ export function toPython(
 ): string {
   const compact = opts.compact ?? false;
   const step = opts.indent ?? 2;
-  const out: string[] = [];
+  const out = new OutputBuilder();
+  const indents: string[] = [''];
+  const indent = (depth: number) => indents[depth] ??= ' '.repeat(depth * step);
 
   function walk(node: JVal, depth: number): void {
     const n = node;
@@ -44,7 +47,7 @@ export function toPython(
             out.push(compact ? ', ' : ',');
             if (!compact) out.push('\n');
           }
-          if (!compact) out.push(' '.repeat((depth + 1) * step));
+          if (!compact) out.push(indent(depth + 1));
           if (opts.preserveTypes) walk(e.key, depth + 1);
           else out.push(encodePythonString(keyToString(e.key, opts.deadline), opts.deadline));
           out.push(': ');
@@ -52,7 +55,7 @@ export function toPython(
         });
         if (!compact) {
           out.push('\n');
-          out.push(' '.repeat(depth * step));
+          out.push(indent(depth));
         }
         out.push('}');
         return;
@@ -70,13 +73,13 @@ export function toPython(
             out.push(compact ? ', ' : ',');
             if (!compact) out.push('\n');
           }
-          if (!compact) out.push(' '.repeat((depth + 1) * step));
+          if (!compact) out.push(indent(depth + 1));
           walk(it, depth + 1);
         });
         if (tuple && n.items.length === 1) out.push(',');
         if (!compact) {
           out.push('\n');
-          out.push(' '.repeat(depth * step));
+          out.push(indent(depth));
         }
         out.push(tuple ? ')' : ']');
         return;
@@ -97,5 +100,5 @@ export function toPython(
   }
 
   walk(ir, 0);
-  return out.join('');
+  return out.finish();
 }
