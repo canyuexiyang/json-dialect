@@ -1,5 +1,6 @@
 import type { JVal } from './ir.js';
-import { pathNodeChildren, pathsWithKey, rootPathNode, type PathNode } from './path.js';
+import { memberPositions, pathNodeChildren, pathsWithKey, rootPathNode, type PathNode } from './path.js';
+import { queryJsonPointer } from './pointer.js';
 
 type Selector =
   | { kind: 'key' | 'recursive'; key: string }
@@ -133,6 +134,7 @@ export function queryJsonPath(ir: JVal, expression: string): readonly PathNode[]
   const root = rootPathNode(ir);
   let matches: readonly PathNode[] = [root];
   for (const selector of selectorsFor(expression)) {
+    if (!matches.length) return [];
     if (selector.kind === 'recursive' && matches.length === 1 && matches[0] === root) {
       matches = pathsWithKey(ir, selector.key);
       continue;
@@ -144,21 +146,32 @@ export function queryJsonPath(ir: JVal, expression: string): readonly PathNode[]
         matchDescendants(node, selector.key, visited, next);
         continue;
       }
-      const children = pathNodeChildren(node);
       if (selector.kind === 'index') {
         if (node.node.k !== 'arr') continue;
-        const index = selector.index < 0 ? children.length + selector.index : selector.index;
-        const child = children[index];
-        if (child) next.add(child);
-        continue;
-      }
-      for (const child of children) {
-        if (selector.kind === 'wildcard' || (child.segment?.kind === 'key' && child.segment.key === selector.key)) {
-          next.add(child);
-        }
+        const length = node.node.items.length;
+        const index = selector.index < 0 ? length + selector.index : selector.index;
+        if (index >= 0 && index < length) next.add(pathNodeChildren(node)[index]);
+      } else if (selector.kind === 'key') {
+        if (node.node.k !== 'obj') continue;
+        for (const index of memberPositions(node.node, selector.key)) next.add(pathNodeChildren(node)[index]);
+      } else {
+        for (const child of pathNodeChildren(node)) next.add(child);
       }
     }
     matches = [...next];
   }
+  // 递归结果可能互为祖先与后代。如 $..a.*，按父节点分批枚举会让孙辈落在
+  // 后面的兄弟之后。只修正匹配引用的次序，不修改原 IR、子数组或缓存。
+  for (let i = 1; i < matches.length; i++) {
+    if (matches[i].node.span.start < matches[i - 1].node.span.start) {
+      return [...matches].sort((a, b) => a.node.span.start - b.node.span.start);
+    }
+  }
   return matches;
+}
+
+/** 结构浏览共用查询入口。JSON Pointer 可以有空白结尾的键，不对整段做 trim。 */
+export function queryDocument(ir: JVal, expression: string): readonly PathNode[] {
+  if (expression.startsWith('/') || expression.startsWith('#')) return [queryJsonPointer(ir, expression)];
+  return queryJsonPath(ir, expression);
 }
