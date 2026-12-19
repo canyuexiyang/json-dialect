@@ -550,10 +550,13 @@ export class AppController {
     register('error', '跳至错误位置', 'Alt+E', () => this.jumpToError(), () => !!this.state?.error);
     register('reuse', '结果转为输入', '', () => this.transferResult(this.tab), hasOutput, 'output');
     register('selection', '复制选区', '', () => {
-      const view = this.activePane === 'out' ? this.out.view : this.in.view;
-      const { from, to } = view.state.selection.main;
-      void copyText(view.state.sliceDoc(from, to)).then(r => this.feedback(r.message));
-    }, () => !(this.activePane === 'out' ? this.out : this.in).view.state.selection.main.empty);
+      const handle = this.activePane === 'out' ? this.out : this.in;
+      const selected = handle.getSelectedText();
+      const seq = this.autoRunSeq;
+      void copyText(selected).then(result => {
+        if (seq === this.autoRunSeq && handle.getSelectedText() === selected) this.feedback(result.message);
+      });
+    }, () => (this.activePane === 'out' ? this.out : this.in).view.state.selection.ranges.some(range => !range.empty));
     for (const [index, tab] of TAB_ORDER.entries()) {
       register('tab-' + tab, '切换到' + TAB_TEXT[tab], 'Alt+' + (index + 1), () => {
         this.switchTab(tab);
@@ -1078,7 +1081,7 @@ export class AppController {
     const value = valueTextOf(node);
     const result = await copyStructureValue(value);
     if (this.currentPathSelection() !== selection) return;
-    if (!result.ok && value) openStructureCopy(value, '手动复制当前值', this.dom.pathCopyValue);
+    if (!result.ok && result.method === 'manual' && value) openStructureCopy(value, '手动复制当前值', this.dom.pathCopyValue);
     const label = this.isPreviousOutput(selection.document.pane) ? '上次输出的值' : '当前值';
     this.setStatus(result.ok ? '已复制' + label : result.message, result.ok ? 'ready' : 'error');
   }

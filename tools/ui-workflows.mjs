@@ -1,7 +1,7 @@
 /** 新增工作流的浏览器级验收。真实渲染、键盘和 Worker，扩展接口由 ui-harness 提供。 */
 import fs from 'node:fs';
 import path from 'node:path';
-import { preparePage } from './ui-harness.mjs';
+import { preparePage, selectAll } from './ui-harness.mjs';
 
 async function workflow({ browser, base, check }, name, width, run, options = {}) {
   const page = await browser.newPage();
@@ -139,4 +139,43 @@ export async function verifyReview(ctx) {
         await page.evaluate(() => document.activeElement.classList.contains('fixbar__review') && !document.querySelector('.review')));
     }, { panel: width === 320, dark: width === 320 });
   }
+}
+
+export async function verifyClipboard(ctx) {
+  const { check } = ctx;
+  await workflow(ctx, '选区与弹窗复制', 1080, async page => {
+    const source = '{"items":[\r\n  1,\r  2,\n  3]}';
+    await pasteIntoEmpty(page, source);
+    await page.focus('#editorIn .cm-content');
+    await selectAll(page);
+    const copied = await page.evaluate(() => {
+      const data = new DataTransfer();
+      document.activeElement.dispatchEvent(new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true }));
+      return data.getData('text/plain');
+    });
+    check('编辑器实际复制事件保持混合换行', copied === source, JSON.stringify(copied));
+    await page.click('#btnExplorer');
+    await page.waitForSelector('.structure-explorer[open]');
+    // 在独立测试页模拟 Clipboard API 被拒绝，拦截备用命令，避免触碰系统剪贴板。
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = async () => { throw new Error('denied'); };
+      document.execCommand = command => {
+        if (command !== 'copy') return false;
+        const data = new DataTransfer();
+        const active = document.activeElement;
+        active.dispatchEvent(new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true }));
+        window.__fallback = [!!active.closest('dialog[open]'), data.getData('text/plain')];
+        return true;
+      };
+    });
+    const result = await page.evaluate(async () => {
+      const button = [...document.querySelectorAll('.structure-explorer__actions button')].find(node => node.textContent === '复制选区');
+      button.focus();
+      button.click();
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      return { payload: window.__fallback, focused: document.activeElement === button, clean: !document.querySelector('textarea') };
+    });
+    check('权限被拒后在活动弹窗内复制完整选区并恢复焦点',
+      result.payload?.[0] && result.payload?.[1] === source && result.focused && result.clean, result);
+  });
 }

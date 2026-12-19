@@ -218,6 +218,7 @@ export interface EditorHandle {
   activate(doc: string, state?: EditorState): void;
   setDoc(text: string): void;
   getDoc(): string;
+  getSelectedText(): string;
   selectRange(from: number, to: number, focus?: boolean): void;
   /** 动态开关语法高亮（D-4） */
   setHighlight(on: boolean): void;
@@ -295,15 +296,29 @@ export function createEditor(
       return /[rb]/.test(next) ? next : '';
     },
   });
-  function source(state: EditorState): string {
-    const text = state.doc.toString();
-    const codes = state.field(endings, false);
-    if (!codes) return text;
-    let index = 0;
+  function restoreNewlines(text: string, codes: string, index: number): string {
     return text.replace(/\n/g, () => {
       const code = codes[index++];
       return code === 'b' ? '\r\n' : code === 'r' ? '\r' : '\n';
     });
+  }
+
+  function source(state: EditorState): string {
+    const text = state.doc.toString();
+    const codes = state.field(endings);
+    return codes ? restoreNewlines(text, codes, 0) : text;
+  }
+
+  function clipboardText(text: string, state: EditorState): string {
+    const codes = state.field(endings);
+    if (!codes || !text.includes('\n')) return text;
+    const ranges = state.selection.ranges.filter(range => !range.empty);
+    if (!ranges.length) return text;
+    // CM6 会将各个非空选区用默认换行拼接。只复原选区内部的原文换行。
+    const chunks = ranges.map(range => state.sliceDoc(range.from, range.to));
+    if (chunks.join(state.lineBreak) !== text) return text;
+    return chunks.map((chunk, i) =>
+      restoreNewlines(chunk, codes, state.doc.lineAt(ranges[i].from).number - 1)).join(state.lineBreak);
   }
 
   const extensions = [
@@ -311,10 +326,12 @@ export function createEditor(
     lineNumbers(),
     highlightActiveLineGutter(),
     highlightSpecialChars(),
+    endings,
+    EditorView.clipboardOutputFilter.of(clipboardText),
     // v1.5.1 / N19：只读输出区不需要撤销栈。1M 文本每次 setDoc 都会往 history
     // 里塞一个巨型事务，纯浪费内存；输入区仍保留完整 undo/redo。
     ...(readOnly ? [] : [
-      history(), endings,
+      history(),
       invertedEffects.of(tr => {
         if (!tr.docChanged) return [];
         const before = tr.startState.field(endings);
@@ -401,7 +418,7 @@ export function createEditor(
     activate(doc, state) {
       // 恢复整个 EditorState，避免把切页记录进另一个工作区的撤销栈。
       view.setState(state ?? EditorState.create({
-        doc, extensions: readOnly ? extensions : [extensions, endings.init(() => lineEndings(doc))],
+        doc, extensions: [extensions, endings.init(() => lineEndings(doc))],
       }));
       currentLang = lang;
       highlightOn = true;
@@ -417,12 +434,17 @@ export function createEditor(
       // 收缩为零长被清理，无需显式 unfoldAll。
       view.dispatch({
         changes: { from: 0, to: view.state.doc.length, insert: text },
-        effects: readOnly ? [] : [restoreEndings.of(lineEndings(text))],
+        effects: [restoreEndings.of(lineEndings(text))],
         annotations: isolateHistory.of('full'),
       });
     },
     getDoc() {
       return source(view.state);
+    },
+    getSelectedText() {
+      const { state } = view;
+      const chunks = state.selection.ranges.filter(r => !r.empty).map(r => state.sliceDoc(r.from, r.to));
+      return clipboardText(chunks.join(state.lineBreak), state);
     },
     selectRange(from, to, focus = true) {
       const effects: StateEffect<unknown>[] = [];

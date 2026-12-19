@@ -6,7 +6,9 @@
  * ③ 自动全选 + 提示手动 Ctrl/Cmd+C
  */
 
-export type CopyMethod = 'clipboard-api' | 'exec-command' | 'manual';
+import { hasLoneSurrogate } from '../core/escape.js';
+
+export type CopyMethod = 'clipboard-api' | 'exec-command' | 'manual' | 'unsupported';
 
 export interface CopyResult {
   ok: boolean;
@@ -21,6 +23,10 @@ export interface CopyResult {
 export async function copyText(text: string): Promise<CopyResult> {
   if (!text) {
     return { ok: false, method: 'manual', message: '没有可复制内容' };
+  }
+
+  if (hasLoneSurrogate(text)) {
+    return { ok: false, method: 'unsupported', message: '值含孤立的 Unicode 代理项，无法无损复制。请复制带转义的原文节点' };
   }
 
   // ① Clipboard API
@@ -65,40 +71,30 @@ function execCommandCopy(text: string): boolean {
   ta.style.border = 'none';
   ta.style.outline = 'none';
   ta.style.opacity = '0';
-  document.body.appendChild(ta);
-
+  // showModal() 会使弹窗外的控件失去焦点能力。在活动弹窗内执行，避免误复制旧选区。
+  const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const host = opener?.closest('dialog[open]') ?? Array.from(document.querySelectorAll('dialog[open]')).at(-1) ?? document.body;
   const selection = document.getSelection();
-  const prevRange = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
-
-  ta.focus();
-  ta.select();
-  ta.setSelectionRange(0, ta.value.length);
-
-  let ok = false;
+  const prevRange = selection && selection.rangeCount > 0 ? selection.getRangeAt(0).cloneRange() : null;
+  ta.addEventListener('copy', (event) => {
+    if (!event.clipboardData) return;
+    // textarea.value 会把 CR 和 CRLF 都改成 LF，复制时仍要交付原始文本。
+    event.clipboardData.setData('text/plain', text);
+    event.preventDefault();
+  });
+  host.appendChild(ta);
   try {
-    ok = document.execCommand('copy');
-  } catch {
-    ok = false;
-  }
-
-  document.body.removeChild(ta);
-
-  // 恢复原有选区
-  if (prevRange && selection) {
-    selection.removeAllRanges();
-    selection.addRange(prevRange);
-  }
-  return ok;
-}
-
-/** ③ 失败时：把目标元素内容全选，便于用户手动复制（FR-E6） */
-export function selectAllIn(el: HTMLElement): void {
-  el.focus();
-  const range = document.createRange();
-  range.selectNodeContents(el);
-  const sel = window.getSelection();
-  if (sel) {
-    sel.removeAllRanges();
-    sel.addRange(range);
+    ta.focus({ preventScroll: true });
+    if (document.activeElement !== ta) return false;
+    ta.select();
+    ta.setSelectionRange(0, ta.value.length);
+    return document.execCommand('copy');
+  } finally {
+    ta.remove();
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
+    if (prevRange?.commonAncestorContainer.isConnected && selection) {
+      selection.removeAllRanges();
+      selection.addRange(prevRange);
+    }
   }
 }

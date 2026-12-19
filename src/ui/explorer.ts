@@ -441,7 +441,7 @@ export function showStructureExplorer(
     const result = await copyStructureValue(text);
     if (!dialog.el.open || token !== revision || node !== selection || !source.current()) return;
     status.textContent = result.ok ? `已复制${label}` : result.message;
-    if (!result.ok && text) openStructureCopy(text, `手动复制${label}`, trigger);
+    if (!result.ok && result.method === 'manual' && text) openStructureCopy(text, `手动复制${label}`, trigger);
   }
 
   grid.addEventListener('click', event => {
