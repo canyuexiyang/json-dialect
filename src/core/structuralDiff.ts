@@ -1,3 +1,4 @@
+import { decimalIdentity } from './decimal.js';
 import { COMPARE_OVER_LIMIT, MAX_COMPARE_CHARS } from './diff.js';
 import { errAt, ParseError } from './errors.js';
 import { keyToString, type JVal } from './ir.js';
@@ -62,18 +63,6 @@ function readJson(text: string): JVal {
   return parseJson(tokens, { strict: true, collectValues: false }).ir;
 }
 
-// 对十进制数做精确比较，避开 IEEE 754 的舍入和指数溢出。
-function numberIdentity(raw: string): string {
-  const [mantissa, exponent = '0'] = raw.toLowerCase().split('e');
-  const negative = mantissa.startsWith('-');
-  const [whole, fraction = ''] = (negative ? mantissa.slice(1) : mantissa).split('.');
-  const digits = (whole + fraction).replace(/^0+/, '');
-  if (!digits) return '0';
-  const significant = digits.replace(/0+$/, '');
-  const scale = BigInt(exponent) + BigInt(digits.length - significant.length - fraction.length);
-  return `${negative ? '-' : ''}${significant}e${scale}`;
-}
-
 function arrayIdentities(items: JVal[], field: string): Map<string, number> | null {
   const positions = new Map<string, number>();
   for (const [index, item] of items.entries()) {
@@ -84,7 +73,7 @@ function arrayIdentities(items: JVal[], field: string): Map<string, number> | nu
     let identity: string;
     switch (value.k) {
       case 'str': identity = 'str:' + value.value; break;
-      case 'num': identity = 'num:' + numberIdentity(value.raw); break;
+      case 'num': identity = 'num:' + decimalIdentity(value.raw); break;
       case 'bool': identity = 'bool:' + value.value; break;
       default: return null;
     }
@@ -233,7 +222,7 @@ export function compareStructure(leftText: string, rightText: string, options: S
       compareArrays(before.items, beforePath, after.items, afterPath);
     } else if ((before.k === 'str' && after.k === 'str' && before.value !== after.value)
         || (before.k === 'bool' && after.k === 'bool' && before.value !== after.value)
-        || (before.k === 'num' && after.k === 'num' && before.raw !== after.raw && numberIdentity(before.raw) !== numberIdentity(after.raw))) {
+        || (before.k === 'num' && after.k === 'num' && before.raw !== after.raw && decimalIdentity(before.raw) !== decimalIdentity(after.raw))) {
       addChange('modified', before, beforePath, after, afterPath);
     }
   }
