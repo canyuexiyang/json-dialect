@@ -10,6 +10,7 @@ import { createStructureCompare } from './structureCompare.js';
 import './compare.css';
 
 interface DialogOptions {
+  sample?: boolean;
   root?: HTMLElement;
   trigger?: HTMLElement | null;
   onClose: () => void;
@@ -120,7 +121,7 @@ function nonemptyLines(text: string): string[] {
 
 
 export function openIndependentCompare(leftInitial: string, rightInitial: string, options: DialogOptions): CompareDialog {
-  const dialog = createDialog('独立对比', options);
+  const dialog = createDialog(options.sample ? '独立对比 · 示例' : '独立对比', options);
   const hint = element('span', 'cmp__key-hint', 'Ctrl/Cmd + Enter 对比 · 仅本地处理');
   const workspace = element('div', 'cmp__workspace');
   const form = element('form', 'cmp__form');

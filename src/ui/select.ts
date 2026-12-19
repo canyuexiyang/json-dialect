@@ -142,7 +142,7 @@ export function decorateSelect(
   /** 触发器上显示当前选中项的文案 */
   function syncLabel(): void {
     const cur = native.options[native.selectedIndex];
-    valueEl.textContent = cur ? (cur.textContent ?? cur.value) : '';
+    valueEl.textContent = cur ? (cur.textContent ?? cur.value) : native.dataset.emptyLabel ?? '';
   }
 
   /** 选中某项：写回原生 select + 派发 change（控制器靠它响应） */

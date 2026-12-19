@@ -74,6 +74,8 @@ async function exercise(browser, base, { width, height, dark = false }) {
   await audit('empty', '#emptyHints');
   await page.click('[data-example=library]');
   await audit('examples', '.examples[open]');
+  await page.keyboard.type('no-such-example');
+  await audit('no-example', '.examples__preview');
   await esc();
   await page.click('.sel__trigger');
   await page.keyboard.press('End');

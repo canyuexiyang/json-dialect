@@ -17,6 +17,10 @@ import { nodeLabel, nodePreview, previewPath, previewText, TYPE_LABEL } from './
 import './explorer.css';
 
 export type StructureDialog = ToolDialog;
+export interface StructureGuide {
+  query: string;
+  tool?: 'table' | 'inspect' | 'extract';
+}
 
 export interface StructureSource {
   label: string;
@@ -47,6 +51,7 @@ export function showStructureExplorer(
   sources: readonly StructureSource[],
   initialSource: number,
   trigger?: HTMLElement,
+  guide?: StructureGuide,
 ): StructureDialog {
   const dialog = createDialog('structure-explorer', '结构浏览', trigger);
   const header = element('header', 'structure-explorer__header');
@@ -733,5 +738,15 @@ export function showStructureExplorer(
   chooseTreeNode(selection);
   dialog.show(viewport);
   renderSelection(true, false);
+  if (guide) {
+    input.value = guide.query;
+    applyQuery();
+    if (guide.tool) {
+      const button = { table, inspect, extract }[guide.tool];
+      if (!button.hidden) button.click();
+    } else {
+      input.focus();
+    }
+  }
   return dialog;
 }

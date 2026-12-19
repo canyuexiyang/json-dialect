@@ -22,7 +22,7 @@ import process from 'node:process';
 import { withBrowser, preparePage, selectAll } from './ui-harness.mjs';
 import {
   verifyProcessing, verifyLimits, verifyReview, verifyClipboard, verifyExtraction, verifyTable, verifyRedaction, verifyBatchReview,
-  verifyComparison, verifyRefresh, verifyStringExplorer, verifyTypeBatch, verifyEscapes, verifyEscapeFlow, verifyKeyboard, verifyFindPanel,
+  verifyComparison, verifyRefresh, verifyStringExplorer, verifyTypeBatch, verifyEscapes, verifyEscapeFlow, verifyKeyboard, verifyFindPanel, verifyExamples,
 } from './ui-workflows.mjs';
 
 const OUT = process.env.JSON_DIALECT_UI_SHOTS ?? '.tmp/verify-ui';
@@ -394,12 +394,13 @@ async function verifyPanel(browser, BASE, width) {
     const emptyState = await page.evaluate(() => {
       const hints = document.getElementById('emptyHints');
       const label = document.getElementById('fmtLabel')?.textContent?.trim();
-      const buttons = hints ? hints.querySelectorAll('[data-example]').length : 0;
+      const buttons = Array.from(hints?.querySelectorAll('[data-example]') ?? [])
+        .filter(node => node.getClientRects().length).map(node => node.dataset.example);
       return { visible: !!hints && !hints.hidden, label, buttons };
     });
     check(
       'D12/360px 空态示例可见且判定条为「待输入」',
-      emptyState.visible && emptyState.buttons === 3 && emptyState.label === '待输入',
+      emptyState.visible && emptyState.buttons.join() === 'json,python,java,map,library' && emptyState.label === '待输入',
       emptyState,
     );
     await page.click('[data-example="json"]');
@@ -1054,6 +1055,7 @@ await withBrowser(async (browser, base) => {
   await verifyEscapeFlow({ browser, base, check });
   await verifyKeyboard({ browser, base, check });
   await verifyFindPanel({ browser, base, check });
+  await verifyExamples({ browser, base, check });
 });
 
 const okCount = report.filter((r) => r.ok).length;

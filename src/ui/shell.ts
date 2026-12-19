@@ -85,7 +85,7 @@ __WIDTH_HINT__
        这个只读标签把语言变化明示出来，兑现「绝不静默改格式」 -->
   <span class="badge badge--kind" id="sameTargetLabel" hidden title="Map.toString() 不作为输出目标（有损），已按 Python 字面量输出">→ Python 字面量</span>
 
-  <select id="fmtSelect" aria-label="来源格式">
+  <select id="fmtSelect" aria-label="来源格式" data-empty-label="自动识别">
     <option value="json">标准 JSON</option>
     <option value="python">Python 字面量</option>
     <option value="java">Java 转义字符串</option>
@@ -167,10 +167,13 @@ __WIDTH_HINT__
   <div id="emptyHints" class="emptyhints" hidden>
     <span class="emptyhints__badge" aria-hidden="true">${ico('braces')}</span>
     <span class="emptyhints__title">粘贴内容，自动识别方言</span>
-    <span class="emptyhints__text">JSON · Python 字面量 · Java 转义串 · Map.toString()<br />识别后按同一套规则格式化或转换</span>
+    <span class="emptyhints__text">也可以拖入本地文件，或选择示例试用</span>
     <div class="emptyhints__btns">
-      <button class="btn btn--sm" type="button" data-example="json">示例：JSON</button>
-      <button class="btn btn--sm" type="button" data-example="python">示例：Python</button>
+      <button class="btn btn--sm" type="button" data-example="json" title="载入 JSON 示例">JSON</button>
+      <button class="btn btn--sm" type="button" data-example="python" title="载入 Python 字面量示例">Python</button>
+      <button class="btn btn--sm" type="button" data-example="java" title="载入 Java 转义字符串示例">Java</button>
+      <button class="btn btn--sm" type="button" data-example="map" title="载入 Map.toString() 示例">Map</button>
+      <button class="btn btn--sm" type="button" data-action="steps">试试多步转义</button>
       <button class="btn btn--sm" type="button" data-example="library">示例库…</button>
     </div>
     <span class="emptyhints__kbd"><kbd class="kbd">Ctrl / ⌘ V</kbd> 直接粘贴 · 内容不离开本机</span>
@@ -217,6 +220,7 @@ __WIDTH_HINT__
     <button id="btnBatch" class="btn btn--ghost" data-action="batch" type="button">批量处理</button>
     <button id="btnRedact" class="btn btn--ghost" data-action="redact" type="button">脱敏预览</button>
     <button id="btnIndependent" class="btn btn--ghost" data-action="independent" type="button">双文本对比</button>
+    <button id="btnExamples" class="btn btn--ghost" data-action="examples" type="button">示例库</button>
     <button id="btnSaveInput" class="btn btn--ghost" data-action="saveInput" type="button">下载输入原文</button>
     <button id="btnCompare" class="btn btn--ghost" title="并排对比输入与输出">对比</button>
     <span class="toolbar__sep" aria-hidden="true"></span>
@@ -263,7 +267,7 @@ const MORE_BLOCK = `
 const WIDTH_HINT_BLOCK = `
 <div id="widthHint" class="widthhint" hidden>
   <span class="widthhint__icon" aria-hidden="true">${ico('info')}</span>
-  <span class="widthhint__text">侧边栏宽度由 Chrome 控制（可拖动左边缘调宽）。需要更大空间？点右上角的展开图标（在标签页中打开）。</span>
+  <span class="widthhint__text">拖动边缘调宽，点右上角展开图标打开标签页。</span>
   <button id="widthHintClose" class="widthhint__close" type="button">知道了</button>
 </div>`;
 

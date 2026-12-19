@@ -331,3 +331,41 @@ it('清空第 2 行有错误的多行文档时同步移除装饰，下一次编�
   expect(JSON.parse(app.output)).toEqual({ x: 3 });
   expect(dom.btnCopy.disabled).toBe(false);
 });
+
+it('按工具用途和快捷键过滤，组合键不会匹配普通词中的字母，错误键位不可执行', async () => {
+  const { dom } = await setup('{"a":1}');
+  dom.btnCommands!.click();
+  const search = document.querySelector<HTMLInputElement>('.cmdhelp__search')!;
+  const filter = (query: string) => {
+    search.value = query;
+    search.dispatchEvent(new Event('input'));
+    return Array.from(document.querySelectorAll('.cmdhelp__row')).map(row => row.id.slice('command-'.length));
+  };
+  expect(filter('JSON 表格')).toEqual(['explore']);
+  expect(filter('JsonPointer')).toEqual(['explore']);
+  expect(filter('日志 jsonl')).toEqual(['batch']);
+  expect(filter('mask')).toEqual(['redact']);
+  expect(filter('DIFF 配对')).toEqual(['independent']);
+  expect(filter('alt 3')).toEqual(['tab-convert']);
+  expect(filter('Ｏｐｔｉｏｎ + ３')).toEqual(['tab-convert']);
+  expect(filter('⌥ 1')).toEqual(['tab-format']);
+  expect(filter('control + enter')).toEqual(['run']);
+  expect(filter('cmd f')).toEqual(['findIn', 'findOut']);
+  expect(filter('⌘F 输出')).toEqual(['findOut']);
+  expect(filter('Ctrl S')).toEqual([]);
+  expect(filter('批量调整')).toEqual(['typeBatch']);
+  expect(document.querySelector('.cmdhelp__empty')?.textContent).toContain('没有可用');
+  expect(search.hasAttribute('aria-activedescendant')).toBe(false);
+});
+
+it.each(['in', 'out'] as const)('在 %s 中打开命令默认选择本区查找，不会清空或修改文档', async pane => {
+  const { app, internal, dom } = await setup('{"a":1}');
+  internal[pane].view.focus();
+  dom.btnCommands!.click();
+  const search = document.querySelector<HTMLInputElement>('.cmdhelp__search')!;
+  const name = pane === 'in' ? 'In' : 'Out';
+  expect(search.getAttribute('aria-activedescendant')).toBe('command-find' + name);
+  search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  expect(document.activeElement?.matches('#editor' + name + ' input.cm-textfield')).toBe(true);
+  expect(app.input).toBe('{"a":1}');
+});

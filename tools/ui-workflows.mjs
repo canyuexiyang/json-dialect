@@ -1243,3 +1243,72 @@ export async function verifyFindPanel(ctx) {
     }, { panel, dark: panel, height: 800 });
   }
 }
+
+export async function verifyExamples(ctx) {
+  const { check } = ctx;
+  for (const width of [320, 1140]) {
+    const panel = width === 320;
+    await workflow(ctx, '示例库 ' + width, width, async page => {
+      const key = name => page.keyboard.press(name);
+      const visible = selector => page.waitForSelector(selector, { visible: true });
+      const open = async () => {
+        await page.click('#moreActions');
+        await page.click('#btnExamples');
+        await visible('.examples input');
+      };
+      const empty = await page.$eval('#emptyHints', hints => {
+        const buttons = [...hints.querySelectorAll('[data-example]')].map(node => {
+          const box = node.getBoundingClientRect();
+          const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+          return hit === node ? node.dataset.example : '';
+        });
+        return { buttons, overflow: hints.scrollHeight - hints.clientHeight, label: document.querySelector('.sel__value').textContent };
+      });
+      check(width + ' · 空白输入能点击四种来源和示例库，不残留上次来源',
+        empty.label === '自动识别' && empty.overflow <= 1 && empty.buttons.join() === 'json,python,java,map,library', empty);
+      await screenshot(page, 'empty-' + width);
+      await page.click('[data-example=library]');
+      await visible('.examples input');
+      await screenshot(page, 'examples-' + width);
+      await key('ArrowUp');
+      const last = await page.$eval('.examples input', field => {
+        const option = document.getElementById(field.getAttribute('aria-activedescendant'));
+        const item = option.getBoundingClientRect();
+        const list = option.parentNode.getBoundingClientRect();
+        return { id: option.id, visible: item.top >= list.top - 1 && item.bottom <= list.bottom + 1,
+          panes: document.querySelectorAll('.examples pre').length, bounds: [item.y, item.bottom, list.y, list.bottom],
+          scroll: [option.parentNode.scrollTop, option.parentNode.scrollHeight] };
+      });
+      check(width + ' · 方向键循环到末项，两篇对比原文并存', last.id === 'example-compare' && last.visible && last.panes === 2, last);
+      await page.keyboard.type('jsonpath');
+      await key('Enter');
+      await visible('.structure-explorer__viewport[role=listbox] [role=option]');
+      const hits = await page.$$eval('.structure-explorer__viewport [role=option]', rows => rows.map(row => row.textContent));
+      check(width + ' · 点一次示例直接查询真实订单', hits.length === 2 && hits[0].includes('101') && hits[1].includes('102'), hits);
+      await key('Escape');
+      const before = await copiedOutput(page);
+      await open();
+      await key('Enter');
+      const guarded = await page.$eval('.examples__start', button => button.disabled);
+      await page.keyboard.type('ndjson');
+      await page.click('#example-ndjson');
+      await key('Enter');
+      await visible('.batch-dialog [data-start]');
+      await page.click('.batch-dialog [data-start]');
+      await visible('.batch-dialog [data-summary]');
+      const summary = await page.$eval('.batch-dialog [data-summary]', node => node.textContent);
+      await key('Escape');
+      const preserved = await page.evaluate(() => document.activeElement.id === 'moreActions');
+      check(width + ' · 已有输入只试用独立批次，确认焦点与原始结果都恢复',
+        guarded && preserved && summary.includes('成功 2 · 失败 1') && await copiedOutput(page) === before, { guarded, preserved, summary });
+      await page.focus('#editorOut .cm-content');
+      await page.keyboard.down('Alt');
+      try { await key('k'); } finally { await page.keyboard.up('Alt'); }
+      await page.keyboard.type('cmd f');
+      const choice = await page.$eval('.cmdhelp__search', field => field.getAttribute('aria-activedescendant'));
+      await key('Enter');
+      const target = await page.evaluate(() => document.activeElement.matches('#editorOut .jd-find input'));
+      check(width + ' · 从输出区搜索命令优先打开只读查找', choice === 'command-findOut' && target, { choice, target });
+    }, { panel, dark: !panel, height: panel ? 640 : 780 });
+  }
+}

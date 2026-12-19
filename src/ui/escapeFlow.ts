@@ -7,9 +7,9 @@ import { openStructureCopy } from './copyDialog.js';
 import { downloadFile, timestamp } from './download.js';
 import { startProcessJob } from './processJob.js';
 import { createStepEditor } from './stepEditor.js';
+import { STEP_EXAMPLE } from './sampleData.js';
 import './escapeFlow.css';
 
-const EXAMPLE = 'IntcIm5hbWVcIjpcIuW8oOS4iVwiLFwiaWRcIjo5MDA3MTk5MjU0NzQwOTkzfSI%3D';
 const STALE = '转义区输入已改变，请关闭后重新打开';
 
 interface FlowSource {
@@ -23,7 +23,7 @@ export function openEscapeFlow(source: FlowSource, trigger?: HTMLElement): void 
   const dialog = createDialog('tool-dialog escape-flow', '多步转义', trigger);
   const { el } = dialog;
   const demo = !source.text;
-  const input = source.text || EXAMPLE;
+  const input = source.text || STEP_EXAMPLE;
   const initial = escapeFrame(input);
   el.innerHTML = '<header class="tool-dialog__head"><h2>多步转义</h2></header>' +
     '<div class="escape-flow__body">' +

@@ -818,6 +818,7 @@ body {
   flex: none;
 }
 
+.detectbar__label.is-idle ~ .auto-badge,
 .app[data-channel='escape'] .auto-badge,
 .app[data-channel='escape'] .target-hint,
 .app[data-channel='convert'] .target-hint {
@@ -2335,6 +2336,7 @@ body.theme-dark .cmp__dialog {
 
 /* ── 空态 ────────────────────────────────────────────────── */
 .emptyhints {
+  container: empty / size;
   position: absolute;
   top: var(--pane-head-h);
   left: 0;
@@ -2394,8 +2396,26 @@ body.theme-dark .cmp__dialog {
   justify-content: center;
   gap: 6px;
   margin-top: 4px;
-  /* 只有示例按钮接收事件；容器其余区域继续点穿到编辑器 */
   pointer-events: auto;
+}
+
+/* 按实际输入区高度收起辅助提示，兼容用户拖动分隔条。 */
+@container empty (max-height: 165px) {
+  .emptyhints__badge { display: none; }
+}
+@container empty (max-height: 112px) {
+  .app .emptyhints__kbd { display: none; }
+}
+@container empty (max-height: 90px) {
+  .emptyhints__text { display: none; }
+}
+@container empty (max-height: 60px) {
+  .emptyhints__title { display: none; }
+}
+@container empty (max-width: 269px) {
+  .emptyhints__btns [data-example="python"],
+  .emptyhints__btns [data-example="map"],
+  .emptyhints__btns [data-example="java"] { display: none; }
 }
 
 .emptyhints__kbd {
@@ -2927,6 +2947,8 @@ body.theme-dark .cmp__dialog {
 .cmdhelp__empty { padding: 12px 14px; color: var(--text-dim); }
 .cmdhelp__card {
   width: min(560px, 100%);
+  border-radius: var(--dsw-radius-md);
+  overflow: hidden;
   max-height: min(640px, 88vh);
   display: flex;
   flex-direction: column;
@@ -3108,6 +3130,8 @@ body.theme-dark .cmp__dialog {
 .typepanel__row.is-invalid::before { content: '不兼容'; color: var(--danger); }
 .typepanel__row.is-invalid .sel__trigger { border-color: var(--danger); }
 .cmdhelp__search {
+  flex: none;
+  min-inline-size: 0;
   margin: 10px 14px 0;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
@@ -3116,7 +3140,7 @@ body.theme-dark .cmp__dialog {
   font: inherit;
   padding: 8px 10px;
 }
-.cmdhelp__row.is-current { color: var(--signal); background: var(--signal-soft); }
+.cmdhelp__row.is-current { color: var(--text); background: var(--signal-soft); box-shadow: inset 3px 0 0 var(--signal); }
 .action-feedback {
   position: absolute;
   z-index: 99;
@@ -3132,22 +3156,9 @@ body.theme-dark .cmp__dialog {
   box-shadow: var(--lift);
 }
 .app[data-channel="escape"] [data-example]:not([data-example="library"]) { display: none; }
-.examples {
-  width: min(480px, 94vw);
-  max-height: 88vh;
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  color: var(--text);
-  background: var(--bg-panel);
-  box-shadow: var(--pop-shadow);
-}
-.examples::backdrop { background: color-mix(in srgb, var(--text) 20%, transparent); }
-.examples header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-.examples select, .snippetbar input { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--border-strong); border-radius: 5px; padding: 5px; }
-.examples select { width: 100%; }
-.examples pre, .snippetbar pre { background: var(--bg-recess); font: 12px/1.6 var(--mono); padding: 10px; overflow-wrap: anywhere; white-space: pre-wrap; }
-.examples p { font-size: 13px; line-height: 1.6; }
+.app:not([data-channel="escape"]) .emptyhints [data-action="steps"] { display: none; }
+.snippetbar input { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--border-strong); border-radius: 5px; padding: 5px; }
+.snippetbar pre { background: var(--bg-recess); font: 12px/1.6 var(--mono); padding: 10px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .snippetbar summary { cursor: pointer; color: var(--text-dim); font-weight: 500; }
 .snippetbar[open] summary { margin-bottom: 5px; }
 .snippetbar input { min-width: 0; max-width: 60%; }
@@ -3178,7 +3189,4 @@ body.theme-dark .cmp__dialog {
   .app .status { max-width: 100%; }
   .app .pane__head { gap: 4px; }
   .app .stats { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-}
-@media (max-height: 600px) {
-  .app .emptyhints__text, .app .emptyhints__kbd, .app .emptyhints__badge { display: none; }
 }

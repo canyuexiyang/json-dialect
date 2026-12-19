@@ -1,78 +1,181 @@
-import type { EscapeDir, EscapeStyle } from '../core/escapeText.js';
-import type { SourceFormat } from '../core/types.js';
 import type { TabId } from './controller.js';
+import { copyText } from './clipboard.js';
+import { openStructureCopy } from './copyDialog.js';
+import { containDialogFocus, createDialog, makeButton } from './dialogs.js';
+import { DOCUMENT_EXAMPLES, ESCAPE_EXAMPLES, TOOL_EXAMPLES, type Example, type ExampleAction } from './sampleData.js';
+import './examples.css';
 
-interface Example {
-  title: string;
-  input: string;
-  hint: string;
-  source?: SourceFormat;
-  escape?: [EscapeStyle, EscapeDir];
-  batch?: boolean;
+function actionLabel(action?: ExampleAction): string {
+  switch (action?.kind) {
+    case 'structure':
+      switch (action.tool) {
+        case 'table': return '打开表格';
+        case 'inspect': return '查看内层';
+        case 'extract': return '预览提取';
+        default: return '执行查询';
+      }
+    case 'compare': return '打开对比';
+    case 'batch': return '批量处理';
+    case 'redact': return '预览脱敏';
+    case 'typeBatch': return '调整类型';
+    case 'review': return '检查重复键';
+    case 'steps': return '多步转义';
+    default: return '载入示例';
+  }
 }
 
-export const quickExamples = {
-  json: '{"tool":"JSON Dialect","tags":["json","python"],"ok":true}',
-  python: "{'tool': 'JSON Dialect', 'tags': ('json', 'python'), 'ok': True}",
-  map: '{id=00042, tags=[json, python], ok=true}',
-};
+function standalone(action?: ExampleAction): boolean {
+  return action?.kind === 'batch' || action?.kind === 'compare' || action?.kind === 'steps';
+}
 
-const structure: Example[] = [
-  { title: '分页接口与订单', input: '{"orders":[{"id":101,"total":18.50},{"id":102,"total":46.00}],"page":1}',
-    hint: '查看两条订单。在结构查询中输入 $.orders[*].id，得到 101 和 102。' },
-  { title: 'Python 字典与元组', input: quickExamples.python, source: 'python',
-    hint: '在格式化页保留元组和 True，转换到 JSON 时输出数组和 true。' },
-  { title: 'Java 转义字符串', input: JSON.stringify('{"name":"Alice","ok":true}'), source: 'java',
-    hint: '锁定 Java 来源。格式化后保留外层引号，转换到 JSON 时得到对象。' },
-  { title: 'Map 编号保真', input: quickExamples.map, source: 'map',
-    hint: '展开类型调整，将 id 设为字符串以保留 00042 的前导零。' },
-  { title: '大整数与重复键', input: '{"id":900719925474099312345,"id":99}',
-    hint: '保留两个 id 和完整整数。点击第二个 id，复制值应得到 99。' },
-  { title: '多余的尾逗号', input: '{"name":"Alice",}', source: 'json',
-    hint: '严格档会指出语法问题，改用容错档后可查看逗号修正记录。' },
-  { title: '单条应用日志', input: 'INFO [main] {"requestId":"req-17","elapsed":24}',
-    hint: '确认剥离日志前缀后可处理对象，原始日志保留在输入区。' },
-  { title: 'NDJSON 部分失败', input: '{"id":1}\n{"id":}\n{"id":3}', batch: true,
-    hint: '打开批量处理，逐行检查 2 条成功记录和第 2 行错误。' },
-];
-const escape: Example[] = [
-  { title: '引号与换行', input: '他说："Hello!"\n下一行', escape: ['json', 'encode'],
-    hint: '双引号和换行会变成可嵌入字符串的转义序列。' },
-  { title: '多层转义', input: String.raw`{\"data\":\"{\\\"ok\\\":true}\"}`, escape: ['json', 'decode'],
-    hint: '每次去掉一层转义。可以使用结果转输入继续处理。' },
-  { title: 'URL 中文参数', input: '%E4%B8%AD%E6%96%87%20JSON', escape: ['url', 'decode'],
-    hint: '按 UTF-8 还原为“中文 JSON”。' },
-  { title: 'Base64 中文', input: '5L2g5aW9', escape: ['base64', 'decode'],
-    hint: '还原为“你好”。' },
-];
+export function openExamples(
+  tab: TabId,
+  canLoad: () => boolean,
+  apply: (example: Example, guided: boolean) => void,
+  trigger?: HTMLElement,
+): void {
+  const choices = [...(tab === 'escape' ? ESCAPE_EXAMPLES : DOCUMENT_EXAMPLES), ...TOOL_EXAMPLES];
+  const dialog = createDialog('tool-dialog examples', '示例库', trigger);
+  const { el } = dialog;
+  el.innerHTML = '<header class="tool-dialog__head"><h2>示例库</h2><span aria-live="polite"></span></header>' +
+    '<div class="examples__body">' +
+      '<section class="examples__choices"><input class="tool-field" role="combobox" aria-label="搜索示例" ' +
+        'autocomplete="off" spellcheck="false" aria-expanded="true" aria-autocomplete="list" ' +
+        'aria-controls="exampleList" placeholder="搜索示例、工具或字段名">' +
+        '<div id="exampleList" role="listbox" aria-label="场景"></div></section>' +
+      '<section class="examples__preview" tabindex="0" aria-label="示例预览">' +
+        '<h3></h3><p class="examples__hint"></p><div class="examples__samples"></div>' +
+      '</section></div>' +
+    '<p class="examples__notice" role="status"></p>' +
+    '<footer class="tool-dialog__foot"></footer>';
+  const close = makeButton('关闭');
+  close.addEventListener('click', dialog.close);
+  el.querySelector('header')!.append(close);
+  const count = el.querySelector('header span')!;
+  const search = el.querySelector('input')!;
+  const list = el.querySelector<HTMLElement>('#exampleList')!;
+  const preview = el.querySelector<HTMLElement>('.examples__preview')!;
+  const hint = el.querySelector('.examples__hint')!;
+  const samples = el.querySelector('.examples__samples')!;
+  const notice = el.querySelector('.examples__notice')!;
+  const footer = el.querySelector('footer')!;
+  const copy = makeButton('复制原文', 'btn btn--ghost examples__copy');
+  const copyRight = makeButton('复制右侧', 'btn btn--ghost examples__right');
+  const load = makeButton('仅载入', 'btn examples__load');
+  const start = makeButton('', 'btn btn--primary examples__start');
+  footer.append(copy, copyRight, load, start);
 
-export function openExamples(tab: TabId, apply: (example: Example) => void): void {
-  const dialog = document.createElement('dialog');
-  dialog.className = 'examples';
-  dialog.setAttribute('aria-label', '示例库');
-  dialog.innerHTML = `<header><strong>示例库</strong><button class="btn btn--ghost btn--xs">关闭</button></header>
-    <select aria-label="选择场景"></select><pre></pre><p></p>
-    <button class="btn btn--primary"></button>`;
-  const select = dialog.querySelector('select')!;
-  const submit = dialog.querySelector<HTMLButtonElement>('.btn--primary')!;
-  const choices = tab === 'escape' ? escape : structure;
-  for (const item of choices) select.add(new Option(item.title));
-  function preview(): void {
-    const item = choices[select.selectedIndex];
-    dialog.querySelector('pre')!.textContent = item.input;
-    dialog.querySelector('p')!.textContent = item.hint;
-    submit.textContent = item.batch ? '打开批量处理' : '载入示例';
+  let matches: Example[] = [];
+  let selected = 0;
+  let revision = 0;
+
+  function showSample(text: string, label?: string): void {
+    if (label) {
+      const name = document.createElement('span');
+      name.textContent = label;
+      samples.append(name);
+    }
+    const pre = document.createElement('pre');
+    pre.textContent = text;
+    samples.append(pre);
   }
-  preview();
-  select.onchange = preview;
-  dialog.querySelector('button')!.onclick = () => dialog.close();
-  submit.onclick = () => {
+
+  function select(index: number): void {
+    revision++;
+    notice.textContent = '';
+    samples.replaceChildren();
+    preview.scrollTop = 0;
+    const empty = !matches.length;
+    list.hidden = footer.hidden = empty;
+    search.setAttribute('aria-expanded', String(!empty));
+    const title = preview.querySelector('h3')!;
+    if (empty) {
+      title.textContent = '没有匹配的示例';
+      hint.textContent = '试着减少关键词，或清空搜索框查看全部示例。';
+      search.removeAttribute('aria-activedescendant');
+      return;
+    }
+    list.children[selected]?.setAttribute('aria-selected', 'false');
+    selected = (index + matches.length) % matches.length;
+    const row = list.children[selected];
+    row.setAttribute('aria-selected', 'true');
+    search.setAttribute('aria-activedescendant', row.id);
+    const { title: name, hint: help, input, action } = matches[selected];
+    title.textContent = name;
+    hint.textContent = help;
+    const pair = action?.kind === 'compare';
+    showSample(input, pair ? '左侧' : undefined);
+    if (pair) showSample(action.right, '右侧');
+    copy.textContent = pair ? '复制左侧' : '复制原文';
+    copyRight.hidden = !pair;
+    const separate = standalone(action);
+    load.hidden = !action || separate;
+    load.disabled = start.disabled = !separate && !canLoad();
+    start.textContent = actionLabel(action);
+    notice.textContent = separate ? '在独立窗口试用，当前输入保持不变。'
+      : start.disabled ? '已保留当前输入。清空后可载入示例。'
+      : action ? '先载入当前空白输入区，再打开工具。' : '示例将载入当前空白输入区。';
+    // 提示和底部按钮会改变列表高度，等布局确定后再保证当前项可见。
+    row.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  function render(): void {
+    const tokens = search.value.trim().toLowerCase().split(/\s+/);
+    matches = choices.filter(item => {
+      const text = [item.title, item.group, item.input, item.hint, actionLabel(item.action)].join(' ').toLowerCase();
+      return tokens.every(token => text.includes(token));
+    });
+    count.textContent = matches.length + ' / ' + choices.length;
+    list.replaceChildren();
+    matches.forEach((item, index) => {
+      const row = makeButton(item.title, 'examples__option');
+      row.tabIndex = -1;
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', 'false');
+      row.id = 'example-' + item.id;
+      const group = document.createElement('span');
+      group.textContent = item.group;
+      row.append(group);
+      row.addEventListener('click', () => { search.focus({ preventScroll: true }); select(index); });
+      list.append(row);
+    });
+    select(0);
+  }
+
+  async function copyExample(right: boolean): Promise<void> {
+    const item = matches[selected];
+    if (!item) return;
+    const value = right && item.action?.kind === 'compare' ? item.action.right : item.input;
+    const current = ++revision;
+    const result = await copyText(value);
+    if (!el.open || revision !== current) return;
+    if (result.method === 'manual') openStructureCopy(value, '复制示例', right ? copyRight : copy);
+    else notice.textContent = result.message;
+  }
+  function submit(guided: boolean): void {
+    const item = matches[selected];
+    if (!item) return;
+    if (!standalone(item.action) && !canLoad()) { select(selected); return; }
     dialog.close();
-    apply(choices[select.selectedIndex]);
-  };
-  dialog.onclose = () => dialog.remove();
-  dialog.onkeydown = e => { if (e.key === 'Escape') e.stopPropagation(); };
-  document.body.append(dialog);
-  dialog.showModal();
-  select.focus();
+    apply(item, guided);
+  }
+
+  search.addEventListener('input', render);
+  search.addEventListener('keydown', event => {
+    if (event.isComposing) return;
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      select(selected + (event.key === 'ArrowUp' ? -1 : 1));
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      if (matches.length) start.click();
+    }
+  });
+  copy.addEventListener('click', () => void copyExample(false));
+  copyRight.addEventListener('click', () => void copyExample(true));
+  load.addEventListener('click', () => submit(false));
+  start.addEventListener('click', () => submit(true));
+  containDialogFocus(el);
+  dialog.show(search);
+  render();
 }

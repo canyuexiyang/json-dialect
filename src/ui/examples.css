@@ -1,0 +1,129 @@
+.tool-dialog.examples {
+  inline-size: min(49rem, calc(100% - 16px));
+  block-size: min(37rem, calc(100dvh - 16px));
+}
+
+.examples .tool-dialog__head span {
+  font: 12px/1.4 var(--mono);
+  color: var(--text-dim);
+}
+
+.examples__body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 44% minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-block-size: 0;
+}
+
+.examples__choices {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-inline-size: 0;
+  padding: var(--tool-pad) 0 0;
+  border-inline-end: var(--rule) solid var(--dsw-alias-border-l1);
+}
+
+.examples__choices input {
+  margin: 0 var(--tool-pad);
+}
+
+#exampleList {
+  min-block-size: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.examples__option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  inline-size: 100%;
+  min-block-size: 35px;
+  padding: 6px var(--tool-pad);
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.examples__option span {
+  font: 11px/1.5 var(--mono);
+  color: var(--text-dim);
+  text-align: end;
+}
+
+.examples__option:hover { background: var(--bg-recess); }
+.examples__option[aria-selected="true"] {
+  background: var(--signal-soft);
+  box-shadow: inset 3px 0 0 var(--signal);
+  font-weight: 600;
+}
+
+.examples__option[aria-selected="true"] span { color: inherit; }
+
+.examples__preview {
+  min-inline-size: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--tool-pad);
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.tool-dialog .examples__preview:focus-visible { outline-offset: -3px; }
+.examples__preview h3 { margin: 0; font-size: 15px; }
+.examples__hint { margin: 6px 0 12px; }
+.examples__samples span { color: var(--text-dim); }
+.examples__samples pre {
+  margin: 0 0 8px;
+  padding: 10px;
+  border-radius: var(--dsw-radius-sm);
+  border: var(--rule) solid var(--dsw-alias-border-l1);
+  font: 12px/1.6 var(--mono);
+  background: var(--bg-recess);
+  white-space: break-spaces;
+  word-break: break-all;
+  user-select: text;
+}
+
+.examples__notice {
+  margin: 0;
+  padding: 8px var(--tool-pad);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+.examples__notice:empty { display: none; }
+.examples__copy { margin-inline-end: auto; }
+.examples .tool-dialog__foot { flex-wrap: wrap; }
+
+@media (max-width: 670px) {
+  .examples__body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: min(44%, 215px) minmax(0, 1fr);
+  }
+  .examples__choices {
+    border-inline-end: 0;
+    border-block-end: var(--rule) solid var(--dsw-alias-border-l1);
+    gap: 6px;
+    padding-top: 7px;
+    min-block-size: 0;
+  }
+  .examples__option { min-block-size: 31px; }
+  .examples__preview h3 { font-size: 14px; }
+  .examples__hint { margin: 3px 0 8px; }
+  .examples .tool-dialog__foot .btn { padding-inline: 7px; }
+}
+
+@media (max-height: 360px) {
+  .tool-dialog.examples { overflow: auto; }
+  .examples__body { min-block-size: 200px; }
+}

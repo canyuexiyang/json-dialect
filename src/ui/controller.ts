@@ -38,7 +38,7 @@ import { createEditor, type EditorHandle } from './editor.js';
 import { copyText } from './clipboard.js';
 import { copyStructureValue, openStructureCopy } from './copyDialog.js';
 import {
-  showStructureExplorer, type StructureDialog, type StructureSource,
+  showStructureExplorer, type StructureDialog, type StructureSource, type StructureGuide,
 } from './explorer.js';
 import { decodedSource } from './stringExplorer.js';
 import { downloadText, downloadLabel } from './download.js';
@@ -53,7 +53,8 @@ import { activeMenuTrigger, setupMoreMenu } from './moreMenu.js';
 import { ActionRegistry, regionOf, type ActionRegion } from './actions.js';
 import { openBatch } from './batch.js';
 import { showRedaction, type RedactionSource } from './redaction.js';
-import { quickExamples, openExamples } from './examples.js';
+import { openExamples } from './examples.js';
+import { quickExamples } from './sampleData.js';
 import { Snippets } from './snippets.js';
 import { containDialogFocus, createDialog, type ToolDialog } from './dialogs.js';
 import { bindFixbar, renderFixbar, showReview } from './review.js';
@@ -530,6 +531,8 @@ export class AppController {
     };
     const hasOutput = () => !!this.output;
     const hasInput = () => !!this.input;
+    register('findIn', '查找与替换输入', 'Ctrl/Cmd+F', () => this.in.openSearch(), undefined, 'input');
+    register('findOut', '查找输出', 'Ctrl/Cmd+F', () => this.out.openSearch(), undefined, 'output');
     register('copy', '复制输出', 'Alt+C', () => void this.handleCopy(), hasOutput);
     register('download', '下载结果', 'Alt+S', () => this.dom.btnDownload.click(), hasOutput);
     register('selectAll', '全选输出并聚焦', 'Alt+A', () => this.selectAllOutput(), hasOutput, 'output');
@@ -539,13 +542,7 @@ export class AppController {
       openInputFiles(() => this.snapshotState(), activeMenuTrigger(this.dom.root));
     }, undefined, 'input');
     register('snippet', '存为会话片段', '', () => this.snippets.save(this.input, this.tab), hasInput, 'input');
-    register('examples', '打开示例库', '', () => openExamples(this.tab, example => {
-      if (example.batch) { openBatch(example.input, { label: '示例数据' }); return; }
-      if (example.escape) this.setEscape(...example.escape);
-      this.panel.clear();
-      this.setLocked(example.source ?? null);
-      this.setInput(example.input);
-    }), () => this.tab === 'escape' ? !this.input : !this.input.trim(), 'input');
+    register('examples', '打开示例库', '', () => this.showExamples(), undefined, 'input');
     register('review', '逐项检查修正、重复键与转换冲突', '', () => this.openReview(),
       () => !!this.state && !!(this.state.fixes.length || this.state.duplicates) && !this.dom.fixbar.hidden, 'input');
     register('explore', '结构浏览与 JSONPath / JSON Pointer 查询', 'Alt+J', () => this.openStructureExplorer(), () => this.tab !== 'escape');
@@ -591,11 +588,46 @@ export class AppController {
     }
   }
 
-  private openSteps(): void {
+  private showExamples(): void {
+    const tab = this.tab;
+    const version = this.inputVersion;
+    const canLoad = () => this.tab === tab && version === this.inputVersion && !this.input.length;
+    openExamples(tab, canLoad, (example, guided) => {
+      const { input, action } = example;
+      if (action?.kind === 'batch') {
+        openBatch(input, { label: '示例数据', mode: action.mode });
+        return;
+      }
+      if (action?.kind === 'compare') {
+        this.openIndependentCompare(undefined, { left: input, right: action.right });
+        return;
+      }
+      if (action?.kind === 'steps') {
+        if (this.tab === 'escape') this.openSteps(true);
+        return;
+      }
+      if (!canLoad()) return;
+      if (example.escape) this.setEscape(...example.escape);
+      this.activePane = 'in';
+      this.panel.clear();
+      this.setLocked(example.source ?? null);
+      this.setInput(input);
+      this.in.view.focus();
+      if (!guided) return;
+      switch (action?.kind) {
+        case 'structure': this.openStructureExplorer(action); break;
+        case 'review': this.openReview(); break;
+        case 'redact': this.openRedaction(); break;
+        case 'typeBatch': this.panel.openBatch(); break;
+      }
+    }, activeMenuTrigger(this.dom.root));
+  }
+
+  private openSteps(sample = false): void {
     const version = this.inputVersion;
     const current = () => this.tab === 'escape' && this.inputVersion === version;
     openEscapeFlow({
-      text: this.input, current,
+      text: sample ? '' : this.input, current,
       initial: {
         style: this.escapeStyle, dir: this.escapeDir,
         options: { stripQuotes: this.stripQuotes, wrapQuotes: this.wrapQuotes, strictJson: this.strictJson },
@@ -867,7 +899,11 @@ export class AppController {
       btn.addEventListener('click', () => {
         if (btn.dataset.example === 'library') { this.actions.run('examples'); return; }
         const ex = quickExamples[btn.dataset.example as keyof typeof quickExamples];
-        if (ex) this.setInput(ex);
+        if (ex && !this.input && this.tab !== 'escape') {
+          this.setLocked(null);
+          this.setInput(ex);
+          this.in.view.focus();
+        }
       });
     });
 
@@ -1190,7 +1226,7 @@ export class AppController {
     showRedaction(sources, this.activePane === 'out' && output ? 1 : 0, trigger);
   }
 
-  private openStructureExplorer(): void {
+  private openStructureExplorer(guide?: StructureGuide): void {
     if (this.tab === 'escape' || this.structureExplorer?.el.open) return;
     const trigger = activeMenuTrigger(this.dom.root);
     trigger?.click();
@@ -1253,7 +1289,7 @@ export class AppController {
       this.setStatus(this.pathUnavailableReason(this.activePane) ?? '请先处理包含结构的文档', 'error');
       return;
     }
-    const explorer = showStructureExplorer(sources, preferred, trigger);
+    const explorer = showStructureExplorer(sources, preferred, trigger, guide);
     this.structureExplorer = explorer;
     explorer.el.addEventListener('close', () => {
       if (this.structureExplorer === explorer) this.structureExplorer = null;
@@ -1605,7 +1641,7 @@ export class AppController {
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey &&
           (e.code === 'KeyF' || e.key.toLowerCase() === 'f') && !focused?.closest('.cm-editor')) {
         e.preventDefault();
-        this.in.openSearch();
+        this.actions.run('findIn');
         return;
       }
       if (e.key === 'Escape') {
@@ -1671,13 +1707,14 @@ export class AppController {
     );
   }
 
-  private openIndependentCompare(trigger?: HTMLElement | null): void {
+  private openIndependentCompare(trigger?: HTMLElement | null, sample?: { left: string; right: string }): void {
     this.closeCompare();
     this.escArmedAt = 0;
     const active = document.activeElement;
     const restore = active instanceof HTMLElement && active !== document.body && !active.closest('#moreMenu')
       ? active : trigger;
-    this.compareEl = openIndependentCompare(this.input, this.output, {
+    this.compareEl = openIndependentCompare(sample?.left ?? this.input, sample?.right ?? this.output, {
+      sample: !!sample,
       root: this.dom.root,
       trigger: restore,
       onClose: () => this.closeCompare(),
@@ -2624,13 +2661,12 @@ export class AppController {
       // v1.8.1：转义是纯文本通道，提示文案不能继续写「自动识别方言」
       const title = this.dom.emptyHints.querySelector<HTMLElement>('.emptyhints__title');
       const text = this.dom.emptyHints.querySelector<HTMLElement>('.emptyhints__text');
-      if (title) title.textContent = this.tab === 'escape' ? '粘贴任意文本，按当前方向处理' : '粘贴内容，自动识别方言';
-      if (text) {
-        text.innerHTML = this.tab === 'escape'
-          ? '转义是纯文本通道：不解析结构，也不会自动识别方言。'
-          : 'JSON · Python 字面量 · Java 转义串 · Map.toString()<br />识别后按同一套规则格式化或转换';
-      }
-      this.dom.emptyHints.hidden = false;
+      if (title) title.textContent = this.tab === 'escape' ? '粘贴任意文本，按当前方向处理'
+        : this.locked ? '粘贴内容，已锁定来源' : '粘贴内容，自动识别方言';
+      if (text) text.textContent = this.tab === 'escape'
+        ? '纯文本通道，不解析结构。可连续编解码。'
+        : '也可以拖入本地文件，或选择示例试用';
+      this.dom.emptyHints.hidden = !!this.input;
     }
     if (this.dom.emptyOut) {
       // v1.8.1：转义 tab 的输出不是「转换结果」
@@ -2638,9 +2674,13 @@ export class AppController {
       this.dom.emptyOut.hidden = false;
     }
     if (this.dom.targetHint) this.dom.targetHint.hidden = true;
+    if (!this.locked && this.dom.fmtSelect.dataset.emptyLabel) {
+      this.dom.fmtSelect.selectedIndex = -1;
+      this.selects.find(handle => handle.native === this.dom.fmtSelect)?.sync();
+    }
     this.setFmtLabel('待输入');
     this.syncModeMeta();
-    this.updateStats('', '');
+    this.updateStats(this.input, '');
   }
 
   private updateStats(inText: string, outText: string, a = computeStats(inText)): void {
