@@ -7,7 +7,7 @@
  *
  * 【FR-I4 实测硬约束】
  * 原生 btoa('中文') 抛 InvalidCharacterError —— btoa 只接受 Latin-1。
- * 必须走 TextEncoder → btoa（编码）与 atob → TextDecoder（解码）。
+ * 编码先取 UTF-8 字节，解码严格校验字母表和补位后再用 TextDecoder。
  * 实测：'中文' → '5Lit5paH'，可逆。
  *
  * 【FR-I5 方向语义】
@@ -15,7 +15,7 @@
  */
 
 import { decodeStringBody, encodeJsonContent, hasLoneSurrogate } from './escape.js';
-import { checkOutputSize } from './limits.js';
+import { checkOutputSize, OutputBuilder } from './limits.js';
 import { EscapeInputError, jsonStringFailure, surrogateFailure, type EscapeRange } from './escapeError.js';
 import { base64Encode, base64Decode, urlEncode, urlDecode } from './byteEscapes.js';
 export { base64Encode, base64Decode } from './byteEscapes.js';
@@ -61,6 +61,20 @@ export function oppositeDir(dir: EscapeDir): EscapeDir {
 
 // ── 各风格编解码 ────────────────────────────────────────────────────────
 
+/** 控制字符可膨胀至六倍。分块校验预算，避免先物化过大的中间字符串。 */
+function encodeLiteral(text: string): string {
+  const chunk = 65_536;
+  if (text.length <= chunk) return encodeJsonContent(text);
+  const output = new OutputBuilder();
+  for (let from = 0; from < text.length;) {
+    let to = Math.min(text.length, from + chunk);
+    if (to < text.length && /[\ud800-\udbff]/.test(text[to - 1]) && /[\udc00-\udfff]/.test(text[to])) to--;
+    output.push(encodeJsonContent(text.slice(from, to)));
+    from = to;
+  }
+  return output.finish();
+}
+
 /**
  * 执行转义 / 反转义。
  * 失败一律抛 Error（FR-I3）—— 由调用方转成报错提示，绝不返回部分结果或空串。
@@ -70,7 +84,7 @@ export function applyEscape(text: string, style: EscapeStyle, dir: EscapeDir, on
     switch (style) {
       case 'json':
       case 'java':
-        return encodeJsonContent(text);
+        return encodeLiteral(text);
       case 'url':
         return urlEncode(text);
       case 'form':

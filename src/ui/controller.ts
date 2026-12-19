@@ -2160,7 +2160,7 @@ export class AppController {
       if (message.kind === 'escape') {
         this.clearPrefixHint();
         this.renderEscape(text, stats, message.result);
-      } else {
+      } else if (message.kind === 'convert') {
         this.renderConversion(text, message.result);
       }
     };
