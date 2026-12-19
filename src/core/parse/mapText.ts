@@ -5,6 +5,7 @@ import type { Mark, Token } from '../lexer.js';
 import { normalizeNumber } from '../escape.js';
 import type { ParseOptions, ParseOut, ValueSlot } from './engine.js';
 import { ParseError } from '../errors.js';
+import { lineBreakWidth } from '../lines.js';
 
 export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseOut {
   opts.deadline?.check(true);
@@ -12,7 +13,11 @@ export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseO
   const lines = [0];
   for (let i = 0; i < original.length; i++) {
     opts.deadline?.check();
-    if (original[i] === '\n') lines.push(i + 1);
+    const width = lineBreakWidth(original, i);
+    if (width) {
+      lines.push(i + width);
+      i += width - 1;
+    }
   }
   function span(start: number, end: number): Span {
     let lo = 0;
@@ -45,7 +50,7 @@ export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseO
       canQuote = false;
     } else if (ch === '#' && (i === 0 || /\s/.test(original[i - 1]))) {
       const start = i;
-      while (i < chars.length && original[i] !== '\n') { opts.deadline?.check(); chars[i++] = ' '; }
+      while (i < chars.length && !lineBreakWidth(original, i)) { opts.deadline?.check(); chars[i++] = ' '; }
       const p = span(start, i);
       marks.push({ type: 'comment_stripped', line: p.line, col: p.col, before: original.slice(start, i), after: '' });
     } else if (!/\s/.test(ch)) {

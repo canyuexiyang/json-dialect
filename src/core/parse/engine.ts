@@ -14,6 +14,7 @@ import { normalizeNumber, decodeStringBody, encodeJsonContent, UnrepresentablePy
 import type { Mark, Token } from '../lexer.js';
 import type { SourceFormat } from '../types.js';
 import { ParseError, TimeoutError, errAt, type Deadline } from '../errors.js';
+import { lineBreakWidth } from '../lines.js';
 
 export interface ParseOptions {
   strict: boolean;
@@ -125,7 +126,9 @@ export function parseValue(
     let col = last?.col ?? 0;
     for (let i = opts.rawText === undefined ? 0 : start; i < text.length; i++) {
       opts.deadline?.check();
-      if (text[i] === '\n') {
+      const width = lineBreakWidth(text, i);
+      if (width) {
+        i += width - 1;
         line++;
         col = 0;
       } else col++;
@@ -188,7 +191,9 @@ export function parseValue(
     try {
       if (strict && !isPy) return JSON.parse(t.raw) as string;
       const body = t.body ?? t.raw.slice(t.triple ? 3 : 1, t.closed === false ? undefined : t.triple ? -3 : -1);
-      return decodeStringBody(body, isPy ? 'python' : 'json', strict, opts.deadline, {
+      // Python 在词法阶段统一源码换行；字面量中的反斜杠 r 仍需解码成 CR。
+      const content = isPy ? body.replace(/\r\n?/g, '\n') : body;
+      return decodeStringBody(content, isPy ? 'python' : 'json', strict, opts.deadline, {
         preservePythonCodePoints: isPy,
         onInvalidEscape: isPy ? undefined : (before, value) => {
           marks.push(mk('escape_normalized', t, before, encodeJsonContent(value, opts.deadline)));

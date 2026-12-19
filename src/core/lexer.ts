@@ -9,6 +9,7 @@
 
 import { decodeStringBody } from './escape.js';
 import type { Deadline } from './errors.js';
+import { lineBreakWidth } from './lines.js';
 
 export type TokenType =
   | 'punct' // { } [ ] ( ) , : =
@@ -152,16 +153,17 @@ export function lex(text: string, opts: LexOptions = {}): LexResult {
     }
 
     // 换行：增量维护行列（O(1)，不回扫）
-    if (ch === '\n') {
-      lt.newline(i);
-      i++;
+    const lineBreak = lineBreakWidth(text, i);
+    if (lineBreak) {
+      i += lineBreak;
+      lt.newline(i - 1);
       continue;
     }
 
     // 空白
-    if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\f' || ch === '\v') {
+    if (ch === ' ' || ch === '\t' || ch === '\f' || ch === '\v') {
       const s = i;
-      while (i < text.length && /[ \t\r\f\v]/.test(text[i])) { opts.deadline?.check(); i++; }
+      while (i < text.length && /[ \t\f\v]/.test(text[i])) { opts.deadline?.check(); i++; }
       push('ws', s, text.slice(s, i));
       continue;
     }
@@ -169,7 +171,7 @@ export function lex(text: string, opts: LexOptions = {}): LexResult {
     // 注释（Python # 行注释）
     if (ch === '#' && allowComment) {
       const s = i;
-      while (i < text.length && text[i] !== '\n') { opts.deadline?.check(); i++; }
+      while (i < text.length && !lineBreakWidth(text, i)) { opts.deadline?.check(); i++; }
       const raw = text.slice(s, i);
       const pos = lt.pos(s);
       const mk: Mark[] = [
@@ -222,22 +224,17 @@ export function lex(text: string, opts: LexOptions = {}): LexResult {
       const tripleQ = text.slice(i, i + 3) === q + q + q;
       const qLen = tripleQ ? 3 : 1;
       let j = i + qLen;
-      let body = '';
       let closed = false;
       const mk: Mark[] = [];
       while (j < text.length) {
         opts.deadline?.check();
         const c = text[j];
         if (c === '\\') {
-          const nx = text[j + 1];
-          if (nx !== undefined) {
-            body += c + nx;
-            if (nx === '\n') lt.newline(j + 1);
-            j += 2;
-            continue;
-          }
-          body += c;
           j++;
+          if (j === text.length) break;
+          const width = lineBreakWidth(text, j);
+          j += width || 1;
+          if (width) lt.newline(j - 1);
           continue;
         }
         if (c === q) {
@@ -251,11 +248,11 @@ export function lex(text: string, opts: LexOptions = {}): LexResult {
             closed = true;
             break;
           }
-          body += c;
           j++;
           continue;
         }
-        if (c === '\n' && !tripleQ) {
+        const width = lineBreakWidth(text, j);
+        if (width && !tripleQ) {
           // 单行字符串遇到换行 → 未闭合，容错继续（标记）
           const p = lt.pos(j);
           mk.push({
@@ -268,18 +265,15 @@ export function lex(text: string, opts: LexOptions = {}): LexResult {
           break;
         }
         // 三引号字符串可跨行：同步推进行列，否则后续 token 的行号会漂移
-        if (tripleQ && c === '\n') {
-          lt.newline(j);
-        }
-        body += c;
-        j++;
+        j += width || 1;
+        if (width) lt.newline(j - 1);
       }
       const raw = text.slice(s, j);
+      const body = text.slice(s + qLen, closed ? j - qLen : j);
       if (!closed) {
         mk.push({
           type: 'quote_fixed',
-          line: lt.pos(s).line,
-          col: lt.pos(s).col,
+          ...startPos,
           before: '(未闭合引号)',
           after: '(已容错闭合)',
         });

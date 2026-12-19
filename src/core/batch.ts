@@ -43,24 +43,22 @@ export type BatchMessage =
   | { type: 'complete'; result: BatchResult };
 
 function* lineRanges(text: string): Generator<LineRange> {
+  const breaks = /\r\n?|\n/g;
   let start = 0;
   for (let line = 1; start < text.length; line++) {
-    const newline = text.indexOf('\n', start);
-    const boundary = newline < 0 ? text.length : newline;
-    const end = newline >= 0 && text[boundary - 1] === '\r' ? boundary - 1 : boundary;
-    yield { line, start, end };
-    start = boundary + 1;
+    const newline = breaks.exec(text);
+    yield { line, start, end: newline?.index ?? text.length };
+    if (!newline) break;
+    start = breaks.lastIndex;
   }
 }
 
 function exceedsLineLimit(text: string): boolean {
-  let start = 0;
-  for (let i = 0; i < MAX_BATCH_LINES && start < text.length; i++) {
-    const newline = text.indexOf('\n', start);
-    if (newline < 0) return false;
-    start = newline + 1;
+  const breaks = /\r\n?|\n/g;
+  for (let i = 0; i < MAX_BATCH_LINES; i++) {
+    if (!breaks.test(text)) return false;
   }
-  return start < text.length;
+  return breaks.lastIndex < text.length;
 }
 
 interface LogRange extends LineRange {

@@ -134,9 +134,14 @@ const PARSERS: Record<
 export function computeStats(text: string): { lines: number; chars: number } {
   let lines = 1;
   let chars = 0;
-  for (const ch of text) {
+  for (let i = 0; i < text.length; i++) {
     chars++;
-    if (ch === '\n') lines++;
+    const unit = text.charCodeAt(i);
+    if (unit === 10 || (unit === 13 && text.charCodeAt(i + 1) !== 10)) lines++;
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) i++;
+    }
   }
   return { lines, chars };
 }
@@ -267,7 +272,7 @@ function convertWithDeadline(
         type: 'prefix_stripped', line: 1, col: 0, before: candidate.prefix, after: '',
       });
       const offsetLine = computeStats(candidate.prefix).lines - 1;
-      const offsetCol = candidate.start - candidate.prefix.lastIndexOf('\n') - 1;
+      const offsetCol = candidate.start - Math.max(candidate.prefix.lastIndexOf('\r'), candidate.prefix.lastIndexOf('\n')) - 1;
       const original = <T extends { line: number; col: number }>(item: T): T => ({
         ...item, line: item.line + offsetLine, col: item.col + (item.line === 1 ? offsetCol : 0),
       });
