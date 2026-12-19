@@ -29,8 +29,30 @@
 }
 
 .record-table__summary {
-  gap: 12px;
-  padding-block: 10px;
+  gap: 8px;
+  padding-block: 5px;
+  min-block-size: 36px;
+}
+
+.record-table .record-table__scroll {
+  flex: none;
+  gap: 4px;
+}
+
+.record-table__scroll .btn {
+  min-inline-size: 28px;
+  block-size: 24px;
+  padding: 0;
+  font-size: 14px;
+}
+
+.record-table__scroll .btn[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+@media (forced-colors: active) {
+  .record-table__scroll .btn[aria-disabled="true"] { color: GrayText; opacity: 1; }
 }
 
 .record-table__summary strong {

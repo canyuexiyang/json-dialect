@@ -133,3 +133,56 @@ export function renderTableGrid(
   host.scrollTop = 0;
   host.scrollLeft = 0;
 }
+
+/**
+ * 侧栏和触控板隐藏滚动条时，表头可能恰好在一列的边界被裁切。
+ * 只在当前这组列溢出时显示横移入口，横移与选中单元格、选列导出彼此独立。
+ */
+export function tableScroller(grid: HTMLElement, summary: HTMLElement) {
+  const nav = document.createElement('nav');
+  nav.className = 'record-table__scroll';
+  nav.hidden = true;
+  nav.setAttribute('aria-label', '查看左右隐藏列');
+  const left = makeButton('←', 'btn btn--xs');
+  const right = makeButton('→', 'btn btn--xs');
+  left.setAttribute('aria-label', left.title = '向左查看表格列');
+  right.setAttribute('aria-label', right.title = '向右查看表格列');
+  nav.append(left, right);
+  summary.appendChild(nav);
+
+  function update(): void {
+    const max = grid.scrollWidth - grid.clientWidth;
+    nav.hidden = max <= 1;
+    // 到达边缘后保留键盘焦点。当前可操作性与原生横向滚动同步。
+    left.setAttribute('aria-disabled', String(grid.scrollLeft <= 1));
+    right.setAttribute('aria-disabled', String(grid.scrollLeft >= max - 1));
+  }
+
+  function move(direction: number): void {
+    const button = direction < 0 ? left : right;
+    if (grid.inert || button.getAttribute('aria-disabled') === 'true') return;
+    const sticky = grid.querySelector('th')?.clientWidth ?? 0;
+    // 下一屏保留少量重叠，避免跳过被固定序号遮挡的片段。
+    grid.scrollLeft += direction * Math.max(32, grid.clientWidth - sticky - 24);
+    update();
+  }
+
+  left.addEventListener('click', () => move(-1));
+  right.addEventListener('click', () => move(1));
+  grid.addEventListener('scroll', update, { passive: true });
+  const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(update) : undefined;
+  return {
+    nav,
+    refresh() {
+      observer?.disconnect();
+      observer?.observe(grid);
+      const table = grid.querySelector('table');
+      if (table) observer?.observe(table);
+      update();
+    },
+    destroy() {
+      observer?.disconnect();
+      grid.removeEventListener('scroll', update);
+    },
+  };
+}

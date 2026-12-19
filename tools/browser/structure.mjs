@@ -172,6 +172,40 @@ export async function verifyTable(ctx) {
         info.visible && info.fits && info.focus === '筛选值' && info.rows === 40 && info.count === '94 / 94 行' &&
         info.columns[0] === 'id #1' && info.columns.at(-2) === 'id #2' && info.columns.at(-1) === 'owner', info);
       await screenshot(page, 'table-' + width);
+      const arrows = '.record-table__scroll';
+      if (panel) {
+        await page.waitForSelector(arrows, { visible: true });
+        const position = () => page.evaluate(() => {
+          const grid = document.querySelector('.table-grid');
+          const nav = document.querySelector('.record-table__scroll');
+          return {
+            x: grid.scrollLeft, last: grid.scrollWidth - grid.clientWidth,
+            left: nav.firstElementChild.getAttribute('aria-disabled'), right: nav.lastElementChild.getAttribute('aria-disabled'),
+            row: document.querySelector('.table-grid [aria-current]').textContent,
+            count: document.querySelector('.record-table__extract').textContent,
+          };
+        });
+        const start = await position();
+        await page.focus(arrows + ' button:last-child');
+        await page.keyboard.press('Enter');
+        const advanced = await position();
+        await page.$eval('.table-grid', grid => { grid.scrollLeft = grid.scrollWidth; });
+        await page.waitForSelector(arrows + ' button:last-child[aria-disabled=true]');
+        const end = await position();
+        await page.click(arrows + ' button:first-child');
+        const back = await position();
+        check('横移支持键盘和鼠标，自由滚动同步两端状态，选中值与提取范围保持不变',
+          start.left === 'true' && advanced.x > start.x && end.right === 'true' && end.x === end.last &&
+          back.x < end.x && [start, advanced, end, back].every(pos => pos.row === id(0) && pos.count === '提取 94 行'),
+          { start, advanced, end, back });
+        await page.setViewport({ width: 1140, height: 780 });
+        await page.waitForSelector(arrows, { hidden: true });
+        await page.setViewport({ width: 320, height: 780 });
+        await page.waitForSelector(arrows, { visible: true });
+        check('表格由窄变宽后自动收起横移按钮，再次变窄后恢复', (await position()).x === 0);
+      } else {
+        check('宽屏列可完整展示时不占用额外导航位置', await page.$eval(arrows, el => el.hidden));
+      }
       await page.click('.table-grid__cell');
       await page.keyboard.down('Control');
       try { await page.keyboard.press('End'); }

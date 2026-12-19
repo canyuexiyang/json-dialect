@@ -11,7 +11,7 @@ import { SliceTask } from './sliceTask.js';
 import { chooseColumns, columnLabel } from './tableColumns.js';
 import { tableFilters } from './tableFilters.js';
 import { showTableProfile } from './tableProfile.js';
-import { renderTableGrid, type SelectedCell } from './tableGrid.js';
+import { renderTableGrid, tableScroller, type SelectedCell } from './tableGrid.js';
 import './table.css';
 
 const ROWS_PER_PAGE = 40;
@@ -48,6 +48,7 @@ export function showRecordTable(source: TableSource, trigger: HTMLElement): void
   const filters = el.querySelector<HTMLElement>('.record-table__filters')!;
   const hint = el.querySelector<HTMLElement>('.record-table__hint')!;
   const grid = el.querySelector<HTMLElement>('.table-grid')!;
+  const scroll = tableScroller(grid, el.querySelector<HTMLElement>('.record-table__summary')!);
   const detail = el.querySelector<HTMLElement>('.record-table__detail')!;
   const path = detail.querySelector('code')!;
   const type = detail.querySelector('span')!;
@@ -93,7 +94,7 @@ export function showRecordTable(source: TableSource, trigger: HTMLElement): void
     hint.textContent = '文档或选取范围已变更，请重新打开表格。';
     hint.classList.add('is-error');
     bar.disable();
-    grid.inert = detail.inert = footer.inert = columnsNav.inert = true;
+    grid.inert = detail.inert = footer.inert = columnsNav.inert = scroll.nav.inert = true;
     profile.disabled = columnsButton.disabled = extract.disabled = true;
     el.removeAttribute('aria-busy');
     return false;
@@ -102,7 +103,7 @@ export function showRecordTable(source: TableSource, trigger: HTMLElement): void
   function busy(value: boolean): void {
     if (value) el.setAttribute('aria-busy', 'true');
     else el.removeAttribute('aria-busy');
-    grid.inert = detail.inert = footer.inert = columnsNav.inert = value;
+    grid.inert = detail.inert = footer.inert = columnsNav.inert = scroll.nav.inert = value;
     profile.disabled = columnsButton.disabled = extract.disabled = value;
   }
 
@@ -152,6 +153,7 @@ export function showRecordTable(source: TableSource, trigger: HTMLElement): void
     extract.title = '提取筛选后的全部 ' + rows.length + ' 行，保留所选的 ' + shown.length + ' 列';
     renderTableGrid(grid, rows.slice(firstRow, firstRow + ROWS_PER_PAGE), visibleCols, bar.column, bar.setField,
       selectCell, invalid ? '补全数字后将显示匹配的行。' : undefined);
+    scroll.refresh();
   }
 
   function progress(done: number): void {
@@ -193,7 +195,7 @@ export function showRecordTable(source: TableSource, trigger: HTMLElement): void
   }
 
   close.addEventListener('click', dialog.close);
-  el.addEventListener('close', stop, { once: true });
+  el.addEventListener('close', () => { stop(); scroll.destroy(); }, { once: true });
   profile.addEventListener('click', () => {
     if (!current() || grid.inert || !rows.length) return;
     const token = revision;
