@@ -28,9 +28,12 @@ export class OutputBuilder {
   private readonly parts: string[] = [];
   private units = 0;
 
+  constructor(private readonly limit = MAX_OUTPUT_UNITS) {}
+
   push(text: string): void {
     this.units += text.length;
     checkOutputSize(this.units);
+    if (this.units > this.limit) throw new ProcessingLimitError('output_limit');
     this.parts.push(text);
   }
 

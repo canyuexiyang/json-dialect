@@ -21,6 +21,8 @@ export interface SerializeOptions {
   minify?: boolean;
   deadline?: Deadline;
   indent?: number;
+  /** 可选的更小输出上限，例如要求能完整展示的预览。 */
+  maxUnits?: number;
 }
 
 export function toJson(ir: JVal, opts: SerializeOptions = {}): string {
@@ -31,7 +33,7 @@ export function toJson(ir: JVal, opts: SerializeOptions = {}): string {
   const inline = compact || minify;
   const sep = minify ? ',' : (compact ? ', ' : ',');
   const colon = minify ? ':' : ': ';
-  const out = new OutputBuilder();
+  const out = new OutputBuilder(opts.maxUnits);
   const indents: string[] = [''];
   const indent = (depth: number) => indents[depth] ??= ' '.repeat(depth * step);
 
