@@ -1,8 +1,8 @@
 {
   "name": "json-dialect",
-  "version": "1.15.0",
+  "version": "1.16.0",
   "private": true,
-  "description": "本地处理 JSON、Python 字面量、Java 转义串与 Map 日志，输出 JSON、Python 或 Java，支持结构查询、批处理和对比",
+  "description": "本地处理 JSON、Python 字面量、Java 转义串与 Map 日志，支持结构查询、表格筛选、多文件批处理、脱敏预览和对比",
   "type": "module",
   "scripts": {
     "build": "vite build && node tools/copy-manifest.mjs",

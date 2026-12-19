@@ -1,1 +1,1 @@
-function e(){typeof chrome>"u"||!chrome.sidePanel||chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:!0}).catch(()=>{})}chrome.runtime.onInstalled.addListener(e);chrome.runtime.onStartup.addListener(e);e();
+async function n(){var e,t;try{await((t=(e=chrome.sidePanel)==null?void 0:e.setPanelBehavior)==null?void 0:t.call(e,{openPanelOnActionClick:!0}))}catch{}}chrome.runtime.onInstalled.addListener(n);chrome.runtime.onStartup.addListener(n);n();
