@@ -130,6 +130,17 @@ async function exercise(browser, base, { width, height, dark = false }) {
   await audit('batch', '.batch-dialog[open]');
   await page.click('.batch-dialog [data-start]');
   await audit('batch-done', '.batch-dialog [data-summary]');
+  await page.click('.batch-dialog [data-files]');
+  await audit('batch-files', '.batch-files[open]');
+  await page.$eval('.batch-files', dialog => {
+    const data = new DataTransfer();
+    data.items.add(new File(['INFO {"id":2}\r\n{"id":}'], '订单.log'));
+    data.items.add(new File(['{"id":3}'], '补录.log'));
+    dialog.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+  });
+  await audit('batch-list', '.batch-files__start:enabled');
+  await page.click('.batch-files__start');
+  await audit('batch-multi', '.batch-records tr[data-file="2"]');
   await esc();
   await open('#btnIndependent', true);
   await audit('compare', '.cmp__inputs');

@@ -1,11 +1,13 @@
 import type { BatchRow } from '../core/batch.js';
 import { lineRange } from './batchRepair.js';
+import { fileLabel } from './batchFiles.js';
 import { makeButton } from './dialogs.js';
 
 const STATUS_LABEL = { success: '成功', error: '失败', candidate: '待确认', skipped: '已跳过' };
 
 interface RowActions {
   selected: Set<number>;
+  filenames?: readonly string[];
   changeSelection(): void;
   reveal?(start: number, end: number): void;
   copy(text: string, kind: string, trigger: HTMLElement): void;
@@ -62,7 +64,16 @@ export function renderBatchRow(input: string, row: BatchRow, actions: RowActions
   tr.dataset.line = String(row.line);
   const line = document.createElement('th');
   line.scope = 'row';
-  line.textContent = lineRange(row);
+  const source = row.fileNo && actions.filenames ? fileLabel(row.fileNo, actions.filenames[row.fileNo - 1]) : '';
+  if (row.fileNo) {
+    tr.dataset.file = String(row.fileNo);
+    const number = document.createElement('span');
+    number.textContent = '#' + row.fileNo;
+    line.append(number);
+    line.title = source + ' · 第 ' + lineRange(row) + ' 行';
+    line.setAttribute('aria-label', line.title);
+  }
+  line.append(lineRange(row));
   const status = document.createElement('td');
   status.dataset.status = row.status;
   status.textContent = row.status === 'success' && row.repairedFrom ? '已修订' : STATUS_LABEL[row.status];
@@ -76,11 +87,11 @@ export function renderBatchRow(input: string, row: BatchRow, actions: RowActions
   } else if (row.status === 'candidate') {
     const select = document.createElement('input');
     select.type = 'checkbox';
-    select.checked = actions.selected.has(row.line);
-    select.setAttribute('aria-label', '选择第 ' + lineRange(row) + ' 行的日志前缀');
+    select.checked = actions.selected.has(row.start);
+    select.setAttribute('aria-label', '选择' + (source ? ' ' + source + ' ' : '') + '第 ' + lineRange(row) + ' 行的日志前缀');
     select.addEventListener('change', () => {
-      if (select.checked) actions.selected.add(row.line);
-      else actions.selected.delete(row.line);
+      if (select.checked) actions.selected.add(row.start);
+      else actions.selected.delete(row.start);
       actions.changeSelection();
     });
     status.prepend(select);
@@ -96,7 +107,7 @@ export function renderBatchRow(input: string, row: BatchRow, actions: RowActions
     if (!details.open || details.children.length > 1) return;
     const errorAt = batchErrorOffset(input, row);
     const width = row.status === 'error' ? row.error.width : undefined;
-    snippet(details, '原文', input, row.start, row.end, errorAt, width);
+    snippet(details, source ? source + ' · 原文' : '原文', input, row.start, row.end, errorAt, width);
     if (row.status === 'success') snippet(details, '导出内容', row.json, 0, row.json.length);
     const buttons = document.createElement('div');
     buttons.className = 'batch-row__actions';

@@ -6,6 +6,7 @@ import { copyText } from './clipboard.js';
 import { downloadFile, timestamp } from './download.js';
 import { openStructureCopy } from './copyDialog.js';
 import { askDiscard } from './dialogs.js';
+import { fileLabel, showBatchFiles, type BatchFiles } from './batchFiles.js';
 import { runBatchJob } from './batchJob.js';
 import { createBatchLayout } from './batchLayout.js';
 import { showBatchRepair, lineRange } from './batchRepair.js';
@@ -17,12 +18,15 @@ export interface BatchOptions {
   trigger?: HTMLElement;
   label?: string;
   mode?: BatchMode;
+  initialFiles?: readonly File[];
   current?(): boolean;
   reveal?(from: number, to: number): void;
   replace?(text: string): void;
 }
 
-export function openBatch(input: string, options: BatchOptions = {}): void {
+export function openBatch(original: string, options: BatchOptions = {}): void {
+  let input = original;
+  let files: BatchFiles | undefined;
   const ui = createBatchLayout(options.trigger);
   const { dialog, el, status, mode, search, filter, partial } = ui;
   ui.source.textContent = options.label ?? '当前输入';
@@ -47,7 +51,8 @@ export function openBatch(input: string, options: BatchOptions = {}): void {
   let version = 0;
 
   function helpText(): string {
-    if (!input.length) return '请先在输入区粘贴多行数据。';
+    if (!input.length) return '可以选择本地文件，或先在输入区粘贴多行数据。';
+    if (mode.value === 'documents') return '将每份文件作为一个完整的标准 JSON 值读取。';
     return mode.value === 'logs' ? '识别单行日志和跨行容器。剥离前缀前需要确认。' : '每行读取一个完整的标准 JSON 值，跳过空白行。';
   }
 
@@ -88,7 +93,8 @@ export function openBatch(input: string, options: BatchOptions = {}): void {
     ui.start.disabled = busy || !input.length;
     ui.start.hidden = processing;
     ui.stop.hidden = !processing;
-    mode.disabled = busy;
+    mode.disabled = ui.files.disabled = ui.back.disabled = busy;
+    ui.file.disabled = stale || processing || !result;
     search.disabled = filter.disabled = ui.reset.disabled = stale || processing;
     ui.records.inert = busy;
     ui.candidates.hidden = !candidates.length;
@@ -108,10 +114,10 @@ export function openBatch(input: string, options: BatchOptions = {}): void {
     if (counts) {
       if (edits) notes.push('修订仅本次有效，切换方式、重跑或关闭将清除。');
       if (counts.success) {
-        if (incomplete && !partial.checked) notes.push('仍有 ' + (counts.error + counts.candidate) + ' 条未处理，请先修订、确认或选择仅导出成功行。');
+        if (incomplete && !partial.checked) notes.push('还有 ' + (counts.error + counts.candidate) + ' 条待处理，可修订、确认或仅导出成功行。');
         else notes.push('导出全部 ' + counts.success + ' 条成功记录' +
           (incomplete ? '，跳过 ' + (counts.error + counts.candidate) + ' 条未处理记录' : '') +
-          (filter.value === 'all' && !search.value ? '。' : '。列表筛选不改变导出范围。'));
+          (filter.value === 'all' && !search.value && !ui.file.value ? '。' : '。列表筛选不改变导出范围。'));
       }
     }
     ui.scope.textContent = notes.join(' ');
@@ -164,13 +170,15 @@ export function openBatch(input: string, options: BatchOptions = {}): void {
   function renderPage(): void {
     const pages = Math.ceil(displayed.length / ROWS_PER_PAGE);
     page = Math.min(page, Math.max(0, pages - 1));
+    ui.pager.toggleAttribute('data-single', pages <= 1);
+    ui.pager.hidden = pages <= 1 && !ui.file.value && filter.value === 'all' && !search.value;
     ui.count.textContent = '显示 ' + displayed.length + ' 条';
     ui.pageLabel.textContent = (displayed.length ? page + 1 : 0) + ' / ' + pages;
     const fragment = document.createDocumentFragment();
     for (const row of displayed.slice(page * ROWS_PER_PAGE, (page + 1) * ROWS_PER_PAGE)) {
       fragment.append(renderBatchRow(input, row, {
-        selected, changeSelection: controls, edit, undo, copy,
-        reveal: options.reveal ? (start, end) => {
+        selected, filenames: files?.names, changeSelection: controls, edit, undo, copy,
+        reveal: options.reveal && !files ? (start, end) => {
           if (!current() || ui.records.inert) return;
           leaveBatch('放弃并定位', () => {
             if (!current()) return;
@@ -181,6 +189,7 @@ export function openBatch(input: string, options: BatchOptions = {}): void {
       }));
     }
     ui.empty.hidden = !!displayed.length;
+    ui.table.closest('table')!.hidden = !displayed.length;
     ui.table.replaceChildren(fragment);
     ui.records.scrollTop = 0;
     controls();
@@ -195,7 +204,7 @@ export function openBatch(input: string, options: BatchOptions = {}): void {
     pending = true;
     controls();
     const source = result;
-    const job = () => filtering.run(searchBatch(input, source, filter.value as BatchFilter, search.value), rows => {
+    const job = () => filtering.run(searchBatch(input, source, filter.value as BatchFilter, search.value, Number(ui.file.value) || undefined), rows => {
       if (source !== result || !current()) return;
       pending = false;
       displayed = rows;
@@ -237,7 +246,7 @@ export function openBatch(input: string, options: BatchOptions = {}): void {
     exported = false;
     result = undefined;
     filter.value = 'all';
-    search.value = '';
+    ui.file.value = search.value = '';
     selected.clear();
     partial.checked = false;
     status.textContent = helpText();
@@ -288,8 +297,45 @@ export function openBatch(input: string, options: BatchOptions = {}): void {
     return batchOutputParts(result, format, partial.checked);
   }
 
+  function selectSource(next?: BatchFiles): void {
+    if (!current()) return;
+    files = next;
+    input = files?.input ?? original;
+    ui.fileScope.hidden = !files;
+    ui.back.textContent = '返回' + (options.label ?? '原输入');
+    ui.originHeading.textContent = files ? '来源' : '行号';
+    ui.file.replaceChildren(new Option('全部文件', ''));
+    ui.source.textContent = files ? files.names.length + ' 份文件' : options.label ?? '当前输入';
+    ui.issues.textContent = files ? '下载清单（含文件名和原文）' : '下载问题清单（含原文）';
+    mode.querySelector('option[value="documents"]')?.remove();
+    if (files) {
+      files.names.forEach((name, index) => ui.file.add(new Option(fileLabel(index + 1, name), String(index + 1))));
+      mode.add(new Option('每份 JSON', 'documents'));
+    }
+    mode.value = lastMode = files?.mode ?? options.mode ?? 'ndjson';
+    if (files) run({ input, fileEnds: files.fileEnds, mode: files.mode });
+    else { resetBatch(); mode.focus(); }
+  }
+
+  function chooseFiles(initial?: readonly File[]): void {
+    if (ui.files.disabled || !current()) return;
+    const token = version;
+    const valid = () => token === version && current();
+    showBatchFiles(ui.files, {
+      initial, mode: mode.value as BatchMode, current: valid,
+      cancel: initial ? dialog.close : undefined,
+      load: payload => {
+        if (!valid()) return;
+        leaveBatch('放弃并载入', () => { if (valid()) selectSource(payload); });
+      },
+    });
+  }
+
   dialog.dismiss = () => leaveBatch('放弃并关闭', dialog.close);
   ui.close.addEventListener('click', dialog.dismiss);
+  ui.files.addEventListener('click', () => chooseFiles());
+  ui.back.addEventListener('click', () => leaveBatch('放弃并返回', () => selectSource()));
+  ui.file.addEventListener('change', () => applyFilter());
   el.addEventListener('close', stopJobs, { once: true });
   mode.addEventListener('change', () => {
     const next = mode.value;
@@ -301,7 +347,7 @@ export function openBatch(input: string, options: BatchOptions = {}): void {
     });
   });
   ui.start.addEventListener('click', () =>
-    leaveBatch('放弃并重跑', () => run({ input, mode: mode.value as BatchMode })));
+    leaveBatch('放弃并重跑', () => run({ input, fileEnds: files?.fileEnds, mode: mode.value as BatchMode })));
   ui.stop.addEventListener('click', () => {
     stopJobs();
     controls();
@@ -316,7 +362,7 @@ export function openBatch(input: string, options: BatchOptions = {}): void {
   });
   ui.reset.addEventListener('click', () => {
     filter.value = 'all';
-    search.value = '';
+    ui.file.value = search.value = '';
     applyFilter();
     search.focus();
   });
@@ -324,13 +370,13 @@ export function openBatch(input: string, options: BatchOptions = {}): void {
   ui.next.addEventListener('click', () => { page++; renderPage(); if (ui.next.disabled) ui.prev.focus(); });
   ui.selectAll.addEventListener('click', () => {
     if (selected.size) selected.clear();
-    else for (const row of candidates) selected.add(row.line);
+    else for (const row of candidates) selected.add(row.start);
     renderPage();
     if (selected.size) ui.confirm.focus();
   });
   ui.confirm.addEventListener('click', () => {
     if (!result || !selected.size) return;
-    const approved = candidates.filter(row => selected.has(row.line));
+    const approved = candidates.filter(row => selected.has(row.start));
     if (approved.length) run({ input, mode: 'logs', candidates: approved });
   });
   partial.addEventListener('change', () => {
@@ -362,7 +408,7 @@ export function openBatch(input: string, options: BatchOptions = {}): void {
     reportingIssues = true;
     status.textContent = '正在生成问题清单…';
     controls();
-    reporting.run(batchIssues(input, result), report => {
+    reporting.run(batchIssues(input, result, files?.names), report => {
       if (!current()) return;
       reportingIssues = false;
       controls();
@@ -396,4 +442,5 @@ export function openBatch(input: string, options: BatchOptions = {}): void {
   status.textContent = helpText();
   controls();
   dialog.show(mode);
+  if (options.initialFiles?.length) chooseFiles(options.initialFiles);
 }

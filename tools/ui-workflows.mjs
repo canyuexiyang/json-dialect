@@ -1470,3 +1470,95 @@ export async function verifyTableProfile(ctx) {
     }, { panel, dark: !panel, height: panel ? 640 : 780 });
   }
 }
+
+export async function verifyBatchFiles(ctx) {
+  const { check } = ctx;
+  const base = path.resolve('.tmp', 'batch-input');
+  fs.mkdirSync(base, { recursive: true });
+  const files = fs.mkdtempSync(path.join(base, 'case-'));
+  const group = [
+    ['订单服务.log', 'INFO {"id":9007199254740993}\r{"id":44}\r{"id":}'],
+    ['订单服务.log', 'WARN [\r\n  1,\r\n  2\r\n]\r\n{"id":23.50}'],
+    ['补录.log', '{"id":55}\n{"id":56}\n{"id":57}'],
+  ];
+  const paths = group.map(([name, text], i) => {
+    const dir = path.join(files, String(i));
+    fs.mkdirSync(dir);
+    const entry = path.join(dir, name);
+    fs.writeFileSync(entry, text);
+    return entry;
+  });
+  for (const width of [320, 1120]) {
+    const panel = width === 320;
+    await workflow(ctx, '文件批次 ' + width, width, async (page, workers) => {
+      const input = '{"workspace":"保留"}\r\n';
+      await pasteIntoEmpty(page, input);
+      await page.waitForSelector('#btnCopy:enabled');
+      await watchWrites(page);
+      if (panel) {
+        await page.$eval('#editorIn .cm-content', (editor, group) => {
+          const data = new DataTransfer();
+          for (const [name, text] of group) data.items.add(new File([text], name));
+          editor.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+        }, group);
+      } else {
+        const picker = page.waitForFileChooser();
+        await page.click('#btnOpenFile');
+        await (await picker).accept(paths);
+      }
+      await page.waitForSelector('.batch-files__start:enabled');
+      await page.click('.batch-files li:last-child .batch-files__up');
+      const ordered = await page.$eval('.batch-files', dialog => ({
+        labels: [...dialog.querySelectorAll('bdi')].map(node => node.textContent),
+        mode: dialog.querySelector('select').value,
+        fits: dialog.scrollWidth === dialog.clientWidth,
+      }));
+      check(width + ' · 多选或拖入后按屏幕顺序分配同名文件编号并建议日志',
+        ordered.mode === 'logs' && ordered.fits && ordered.labels.join(' / ') === '#1 订单服务.log / #2 补录.log / #3 订单服务.log', ordered);
+      await screenshot(page, 'batch-files-' + width);
+      await page.click('.batch-files__start');
+      await page.waitForSelector('.batch-records [data-file="3"] input');
+      const layout = await page.$eval('.batch-dialog', dialog => ({
+        summary: dialog.querySelector('[data-summary]').textContent,
+        first: [...dialog.querySelectorAll('tbody tr[data-line="1"] th')].map(node => node.title),
+        block: dialog.querySelector('[data-download]').disabled,
+        fits: dialog.scrollWidth <= dialog.clientWidth && dialog.scrollHeight <= dialog.clientHeight + 1,
+        writes: window.__writeCounts,
+      }));
+      check(width + ' · 各文件从第 1 行独立处理，禁用部分导出，处理不写存储或剪贴板',
+        layout.summary.includes('成功 5 · 失败 1 · 待确认 2') && layout.first.length === 3 &&
+        layout.first[2].endsWith('第 1–4 行') && layout.block && layout.fits && Object.values(layout.writes).every(value => !value), layout);
+      await screenshot(page, 'batch-multi-' + width);
+      await page.select('.batch-dialog [data-source-filter]', '3');
+      await page.click('.batch-dialog [data-select-all]');
+      await page.click('.batch-dialog [data-confirm]');
+      await page.waitForFunction(() => document.querySelector('[data-summary]')?.textContent.includes('成功 6 · 失败 1 · 待确认 1'));
+      await page.click('.batch-records summary');
+      await page.waitForSelector('.batch-row__label');
+      const row = await page.$eval('.batch-records', table => ({
+        label: table.querySelector('.batch-row__label').textContent, data: table.querySelector('pre').textContent,
+        records: table.querySelectorAll('tbody tr').length,
+      }));
+      check(width + ' · 单文件筛选后只剥离该文件首条日志，原文保留 CRLF',
+        row.records === 2 && row.label === '#3 订单服务.log · 原文' && row.data === 'WARN [\r\n  1,\r\n  2\r\n]', row);
+      const issueFile = await downloaded(page, '.batch-dialog [data-issues]');
+      const issues = issueFile.text.trimEnd().split('\n').map(line => JSON.parse(line));
+      check(width + ' · 问题清单包含准确的未处理文件号、原名、行号和原文',
+        issues.length === 2 && issues.every(item => item.fileNo === 1 && item.fileName === '订单服务.log') &&
+        issues[0].line === 1 && issues[0].source === 'INFO {"id":9007199254740993}' &&
+        issues[1].line === 3 && issues[1].error.line === 3 && issues[1].source === '{"id":}', issues);
+      await page.click('.batch-dialog [data-partial]');
+      const { text } = await downloaded(page, '.batch-dialog [data-download]');
+      check(width + ' · 明确选择仅导出成功行后按调整后的文件顺序下载，保留数字写法',
+        text === '{"id":44}\n{"id":55}\n{"id":56}\n{"id":57}\n[1,2]\n{"id":23.50}\n' &&
+        workers.filter(file => file.includes('batch.worker-')).length === 2, { text, workers });
+      await page.click('.batch-dialog [data-return]');
+      await page.click('.batch-dialog [data-close]');
+      const focus = await page.evaluate(() => document.activeElement.id);
+      await page.focus('#editorIn .cm-content');
+      const raw = await editorClipboardEvent(page);
+      check(width + ' · 退出多文件批次恢复打开按钮焦点与编辑器原始换行',
+        (panel || focus === 'btnOpenFile') && raw === input, { focus, raw });
+    }, { panel, dark: !panel, height: panel ? 640 : 780 });
+  }
+}

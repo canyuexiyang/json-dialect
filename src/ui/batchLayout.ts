@@ -6,11 +6,15 @@ export function createBatchLayout(trigger?: HTMLElement) {
   const dialog = createDialog('tool-dialog batch-dialog', '批量处理', trigger);
   const { el } = dialog;
   el.innerHTML = '<header class="tool-dialog__head"><h2>批量处理</h2><span class="batch-source"></span>' +
+    '<button type="button" class="btn" data-files title="载入一份或多份本地文件">选择文件…</button>' +
     '<button type="button" class="btn btn--ghost" data-close>关闭</button></header>' +
     '<div class="batch-controls batch-mode">' +
       '<label>读取方式 <select class="tool-field" data-mode><option value="ndjson">NDJSON</option><option value="logs">逐行日志</option></select></label>' +
       '<button type="button" class="btn btn--primary" data-start>开始处理</button>' +
       '<button type="button" class="btn" data-stop hidden>停止处理</button></div>' +
+    '<div class="batch-controls batch-source-filter" hidden>' +
+      '<select class="tool-field" aria-label="按文件筛选" data-source-filter></select>' +
+      '<button type="button" class="btn btn--ghost" data-return>返回原输入</button></div>' +
     '<p class="batch-status" role="status"></p>' +
     '<section data-results hidden>' +
       '<p class="batch-summary" data-summary aria-live="polite"></p>' +
@@ -31,6 +35,7 @@ export function createBatchLayout(trigger?: HTMLElement) {
       '<nav class="batch-controls batch-pager" aria-label="记录分页">' +
         '<span data-count></span><button type="button" class="btn btn--ghost" data-prev>上一页</button>' +
         '<span data-page aria-live="polite"></span><button type="button" class="btn btn--ghost" data-next>下一页</button></nav>' +
+      '<div class="batch-actions">' +
       '<div class="batch-controls batch-partial" hidden>' +
         '<label data-partial-label hidden><input type="checkbox" data-partial>仅导出成功行</label>' +
         '<button type="button" class="btn btn--ghost" data-issues>下载问题清单（含原文）</button></div>' +
@@ -43,11 +48,14 @@ export function createBatchLayout(trigger?: HTMLElement) {
         '<p>替换为 JSON 数组并重置来源锁定和类型调整。可撤销恢复原文。</p>' +
         '<button type="button" class="btn btn--ghost" data-cancel>取消</button>' +
         '<button type="button" class="btn btn--primary" data-apply>确认替换</button></footer>' +
-    '</section>';
+      '</div></section>';
   const button = (key: string) => el.querySelector<HTMLButtonElement>('[data-' + key + ']')!;
   return {
     dialog, el,
     source: el.querySelector<HTMLElement>('.batch-source')!,
+    files: button('files'), back: button('return'),
+    fileScope: el.querySelector<HTMLElement>('.batch-source-filter')!,
+    file: el.querySelector<HTMLSelectElement>('[data-source-filter]')!,
     mode: el.querySelector<HTMLSelectElement>('[data-mode]')!,
     close: button('close'), start: button('start'), stop: button('stop'),
     status: el.querySelector<HTMLElement>('.batch-status')!,
@@ -59,7 +67,9 @@ export function createBatchLayout(trigger?: HTMLElement) {
     candidates: el.querySelector<HTMLElement>('.batch-candidates')!,
     records: el.querySelector<HTMLElement>('.batch-records')!,
     table: el.querySelector<HTMLTableSectionElement>('tbody')!,
+    originHeading: el.querySelector<HTMLTableCellElement>('thead th')!,
     empty: el.querySelector<HTMLElement>('[data-empty]')!,
+    pager: el.querySelector<HTMLElement>('.batch-pager')!,
     count: el.querySelector<HTMLElement>('[data-count]')!,
     prev: button('prev'), next: button('next'),
     pageLabel: el.querySelector<HTMLElement>('[data-page]')!,

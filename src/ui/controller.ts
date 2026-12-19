@@ -989,9 +989,7 @@ export class AppController {
     // v1.9 / X-6：输入区可见的本地文件入口（复用拖文件链路，纯本地读取）
     this.dom.btnOpenFile?.addEventListener('click', () => this.actions.run('openFile'));
     this.dom.fileInput?.addEventListener('change', () => {
-      const file = this.dom.fileInput?.files?.[0];
-      if (!file) return;
-      this.readLocalFile(file);
+      this.openLocalFiles(this.dom.fileInput?.files);
       if (this.dom.fileInput) this.dom.fileInput.value = '';
     });
 
@@ -1064,10 +1062,12 @@ export class AppController {
     // v1.5 / D26：拖文件进输入区（扩展页内 FileReader，零网络；文件只进内存）
     this.dom.editorIn.addEventListener('dragover', (e) => e.preventDefault());
     this.dom.editorIn.addEventListener('drop', (e) => {
+      if (!e.dataTransfer?.files?.length) return;
+      // 在编辑器内置的文件拖放处理之前接管，保证两个入口使用同一套限额与编码校验。
       e.preventDefault();
-      const file = e.dataTransfer?.files?.[0];
-      if (file) this.readLocalFile(file);
-    });
+      e.stopPropagation();
+      this.openLocalFiles(e.dataTransfer.files);
+    }, true);
 
     bindFixbar(this.dom.fixbar, () => this.actions.run('review'));
   }
@@ -1195,13 +1195,13 @@ export class AppController {
     this.setStatus(result.ok ? '已复制' + label : result.message, result.ok ? 'ready' : 'error');
   }
 
-  private openInputBatch(): void {
+  private openInputBatch(initialFiles?: readonly File[]): void {
     const version = this.inputVersion;
     const tab = this.tab;
     const current = () => version === this.inputVersion && tab === this.tab;
     const trigger = activeMenuTrigger(this.dom.root);
     openBatch(this.input, {
-      trigger, current,
+      trigger, current, initialFiles,
       reveal: (from, to) => {
         if (!current()) return;
         const coordinates = sourceCoordinates(this.input);
@@ -1349,6 +1349,13 @@ export class AppController {
       handle.selectRange(coordinates.toEditor(start + offset), coordinates.toEditor(end + offset), false);
       return true;
     });
+  }
+
+  private openLocalFiles(files?: FileList | null): void {
+    if (!files?.length) return;
+    if (files.length === 1) { void this.readLocalFile(files[0]); return; }
+    this.fileReadId++;
+    this.openInputBatch(Array.from(files));
   }
 
   /** v1.9 / X-6：本地文件读取的统一实现（拖入与文件选择共用，零网络） */

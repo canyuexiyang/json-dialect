@@ -16,7 +16,7 @@ export function showBatchRepair(
 ): void {
   const original = row.status === 'error' ? row.error : row.status === 'success' ? row.repairedFrom : undefined;
   if (!original) return;
-  const title = '修订第 ' + lineRange(row) + ' 行';
+  const title = '修订' + (row.fileNo ? '文件 #' + row.fileNo + ' ' : '') + '第 ' + lineRange(row) + ' 行';
   const dialog = createDialog('tool-dialog batch-repair', title, trigger);
   const { el } = dialog;
   el.innerHTML = '<header class="tool-dialog__head"><h2></h2></header>' +

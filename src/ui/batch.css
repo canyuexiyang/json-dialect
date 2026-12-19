@@ -1,6 +1,8 @@
 .batch-dialog {
   inline-size: min(55rem, calc(100% - 16px));
   block-size: min(46rem, calc(100dvh - 16px));
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .batch-dialog:has([data-results][hidden]) {
@@ -74,10 +76,7 @@
 }
 
 .batch-dialog [data-results] {
-  flex: 1;
-  min-block-size: 0;
-  display: flex;
-  flex-direction: column;
+  display: contents;
 }
 
 .batch-filter input {
@@ -90,11 +89,10 @@
 }
 
 .batch-records {
-  flex: 1;
-  min-block-size: 7.5rem;
+  flex: 1 0 9rem;
+  min-block-size: 9rem;
   margin-block-start: 7px;
   overflow: auto;
-  overscroll-behavior: contain;
   scroll-padding-block-start: 2.3rem;
   border-block: var(--rule) solid var(--dsw-alias-border-l1);
   font-size: 12.5px;
@@ -235,6 +233,8 @@
   margin-block-start: 1.25rem;
 }
 
+.batch-pager[data-single] > :not([data-count]) { display: none; }
+
 .batch-pager [data-count],
 .batch-export [data-replace],
 .batch-repair__reset {
@@ -351,9 +351,27 @@
 }
 
 @media (max-height: 570px) {
-  .batch-dialog[open],
   .batch-repair[open] { overflow: auto; }
+}
 
-  .batch-dialog [data-results] { flex: 1 0 auto; }
-  .batch-records { flex: 1 0 10rem; max-block-size: 47dvh; }
+.batch-dialog .tool-dialog__head h2 { flex: none; }
+.batch-source { min-inline-size: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.batch-source-filter select { flex: 1; }
+.batch-records th span { display: block; font-size: 11.5px; color: var(--text); font-weight: 550; }
+.batch-row__label { overflow-wrap: anywhere; }
+.batch-dialog .batch-records :is(pre, summary) { unicode-bidi: plaintext; }
+
+@media (max-width: 460px) {
+  .batch-dialog .batch-controls { padding-block: 4px; }
+  .batch-dialog .batch-status:not(:empty) { padding-block-end: 5px; }
+  .batch-dialog .batch-mode { padding-block-start: 7px; }
+}
+.batch-actions {
+  flex: none;
+  background: var(--bg);
+  border-block-start: var(--rule) solid var(--dsw-alias-border-l1);
+}
+@media (min-height: 450px) and (max-height: 670px) {
+  .batch-dialog { scroll-padding-block-end: 9rem; }
+  .batch-actions { position: sticky; bottom: 0; z-index: 2; }
 }

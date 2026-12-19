@@ -158,8 +158,8 @@ __WIDTH_HINT__
     <span class="pane__title" id="inputTitle">输入</span>
     <span class="pane__kicker">EDIT</span>
     <span class="stats" id="statsIn">行 1 · 字符 0</span>
-    <button id="btnOpenFile" class="btn btn--ghost btn--xs pane__open" type="button" title="打开本地文件（纯本地读取）" aria-label="打开本地文件">打开文件</button>
-    <input id="fileInput" type="file" hidden aria-hidden="true" />
+    <button id="btnOpenFile" class="btn btn--ghost btn--xs pane__open" type="button" title="打开本地文件，选择多份可批量处理" aria-label="打开本地文件">打开文件</button>
+    <input id="fileInput" type="file" multiple hidden aria-hidden="true" />
     <button id="btnClear" class="btn btn--ghost btn--xs pane__clear" type="button" title="清空输入" aria-label="清空输入">清空</button>
   </div>
   <div id="editorIn" class="editor"></div>

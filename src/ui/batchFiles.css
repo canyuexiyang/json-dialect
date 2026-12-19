@@ -1,0 +1,83 @@
+.tool-dialog.batch-files {
+  inline-size: min(38rem, calc(100% - 16px));
+  block-size: min(34rem, calc(100dvh - 16px));
+  overflow: auto;
+  line-height: 1.55;
+}
+
+.batch-files__toolbar, .batch-files__options, .batch-files__options label,
+.batch-files ol li {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-inline-size: 0;
+}
+
+.batch-files__toolbar {
+  margin: 12px var(--tool-pad) 6px;
+  flex-wrap: wrap;
+}
+.batch-files__toolbar span {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.batch-files__note, .batch-files__status {
+  margin: 0 var(--tool-pad);
+  overflow-wrap: anywhere;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.batch-files__note { margin-block-end: 8px; }
+.batch-files__status:not(:empty) { margin-block-end: 10px; }
+.batch-files__status.is-error { color: var(--danger); }
+
+.batch-files ol, .batch-files__empty {
+  flex: 1;
+  min-block-size: 6rem;
+  margin: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-block: var(--rule) solid var(--dsw-alias-border-l1);
+}
+.batch-files ol { padding: 0; list-style: none; }
+.batch-files__empty {
+  padding: var(--tool-pad);
+  display: grid;
+  text-align: center;
+  align-items: center;
+  font-size: 13px;
+  color: var(--text-dim);
+  background: var(--bg-inset);
+}
+.batch-files ol li {
+  padding: 8px var(--tool-pad);
+  border-block-end: var(--rule) solid var(--dsw-alias-border-l1);
+}
+.batch-files li:last-child { border: 0; }
+.batch-files li:hover { background: var(--bg-inset); }
+.batch-files li div { flex: 1; min-inline-size: 0; }
+.batch-files li bdi {
+  display: block;
+  font: 12.5px/1.6 var(--mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.batch-files li span { font-size: 12px; color: var(--text-dim); }
+.batch-files .btn--xs { min-block-size: 26px; }
+
+.batch-files__options { padding: 10px var(--tool-pad); font-size: 12px; gap: 12px; }
+.batch-files__options label { flex: none; }
+.batch-files__options span { color: var(--text-dim); }
+.batch-files footer { position: sticky; bottom: 0; justify-content: flex-end; }
+.batch-files > :not(ol, .batch-files__empty) { flex: none; }
+
+@media (max-width: 490px) {
+  .batch-files .btn, .batch-files .tool-field { padding-inline: 6px; font-size: 12px; }
+  .batch-files ol li { gap: 4px; }
+  .batch-files__options { flex-direction: column; align-items: stretch; gap: 5px; }
+  .batch-files__options select { flex: 1; }
+  .batch-files__toolbar { margin-block-start: 8px; gap: 4px; }
+}

@@ -258,3 +258,190 @@ describe('批次审阅与修订', () => {
     expect(app.input).toBe(text);
   });
 });
+
+describe('多文件批次', () => {
+  const picker = '.batch-files input[type="file"]';
+  const files = () => Array.from(document.querySelectorAll('.batch-files li bdi'), node => node.textContent);
+  const message = () => query('.batch-files__status').textContent;
+  const mode = () => query<HTMLSelectElement>('.batch-files select');
+  const begin = () => query<HTMLButtonElement>('.batch-files__start');
+  const first = () => new File(['{\r\n  "id": 9007199254740993\r\n}'], '第一份.json');
+  const second = () => new File(['{"k":1,"k":-0}'], '第二份.JSON');
+
+  function pick(...items: File[]) {
+    const input = query<HTMLInputElement>(query('.batch-files') ? picker : '#fileInput');
+    expect(input.multiple).toBe(true);
+    Object.defineProperty(input, 'files', { value: items, configurable: true });
+    input.dispatchEvent(new Event('change'));
+  }
+  function drop(selector: string, ...items: File[]) {
+    const event = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'dataTransfer', { value: { files: items } });
+    query(selector).dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+  }
+  async function load() {
+    begin().click();
+    await vi.waitFor(() => {
+      expect(query('.batch-files')).toBeNull();
+      expect(query('.batch-records [data-file]')).toBeTruthy();
+    });
+  }
+
+  it('单文件直接打开，拖入多份先显示列表，取消回到输入而不改变编辑器', async () => {
+    drop('#editorIn .cm-content', second());
+    await vi.waitFor(() => expect(app.input).toBe('{"k":1,"k":-0}'));
+    drop('#editorIn .cm-content', first(), second());
+    expect(files()).toEqual(['#1 第一份.json', '#2 第二份.JSON']);
+    expect(query('.batch-files select:focus')).toBeTruthy();
+    escape('.batch-files');
+    expect(query('.batch-files')).toBeNull();
+    expect(query('.batch-dialog')).toBeNull();
+    expect(app.input).toBe('{"k":1,"k":-0}');
+  });
+
+  it('列表可调整、移除，按界面顺序加载跨行 JSON，切回原输入时清除文件选项', async () => {
+    app.setInput(original);
+    pick(first(), second());
+    expect(mode().value).toBe('documents');
+    query('.batch-files__down').click();
+    expect(files()).toEqual(['#1 第二份.JSON', '#2 第一份.json']);
+    drop('.batch-files', new File(['0'], '<b>说明\u202E</b>.json'));
+    expect(query('.batch-files li b')).toBeNull();
+    expect(files().at(-1)).toBe('#3 <b>说明⟨U+202E⟩</b>.json');
+    query('.batch-files li:last-child .batch-files__remove').click();
+    await load();
+    expect(stats()).toContain('成功 2 · 失败 0');
+    expect(stats()).toContain('重复键 1');
+    expect(query('[data-file="2"] th').title).toBe('#2 第一份.json · 第 1–3 行');
+    choose('source-filter', '2');
+    await expand(1);
+    expect(query('.batch-row__label').textContent).toBe('#2 第一份.json · 原文');
+    expect(query('.batch-row__actions').textContent).not.toContain('定位');
+    expect(query('[data-scope]').textContent).toContain('列表筛选不改变导出范围');
+    button('copy').click();
+    expect(writeText).toHaveBeenLastCalledWith('[\n{"k":1,"k":-0},\n{"id":9007199254740993}\n]\n');
+    button('return').click();
+    expect(query('.batch-source-filter').hidden).toBe(true);
+    expect(query('[data-mode] option[value="documents"]')).toBeNull();
+    expect(query('[data-results]').hidden).toBe(true);
+    button('start').click();
+    await vi.waitFor(() => expect(stats()).toContain('成功 2 · 失败 1'));
+    expect(records()).toEqual(['1', '2', '3']);
+    expect(app.input).toBe(original);
+  });
+
+  it('同名、同行号的待确认日志独立选择，确认一条时另一份保持原状', async () => {
+    pick(new File(['INFO {"x":1}\r{"x":2}'], '同名.log'), new File(['INFO {"x":3}'], '同名.log'));
+    expect(mode().value).toBe('logs');
+    await load();
+    expect(stats()).toContain('待确认 2');
+    query('[data-file="2"] input').click();
+    expect(button('confirm').textContent).toContain('1 条');
+    button('confirm').click();
+    await vi.waitFor(() => expect(stats()).toContain('成功 2 · 失败 0 · 待确认 1'));
+    expect(query('[data-file="1"] input')).toBeTruthy();
+    expect(query('[data-file="2"] input')).toBeNull();
+    choose('source-filter', '1');
+    choose('filter', 'candidate');
+    button('select-all').click();
+    button('confirm').click();
+    await vi.waitFor(() => expect(stats()).toContain('成功 3 · 失败 0 · 待确认 0'));
+    expect(records()).toEqual([]);
+    button('copy').click();
+    expect(writeText).toHaveBeenLastCalledWith('[\n{"x":1},\n{"x":2},\n{"x":3}\n]\n');
+    button('reset').click();
+    expect(records()).toEqual(['1', '2', '1']);
+  });
+
+  it('添加或移除文件可更新默认方式，人工指定后不再改写', () => {
+    query('#btnBatch').click();
+    button('files').click();
+    expect(begin().disabled).toBe(true);
+    pick(new File(['{}'], '数据.jsonl'));
+    expect(mode().value).toBe('ndjson');
+    query('.batch-files__clear').click();
+    pick(first());
+    expect(mode().value).toBe('documents');
+    mode().value = 'logs';
+    mode().dispatchEvent(new Event('change'));
+    pick(second());
+    expect(mode().value).toBe('logs');
+    escape('.batch-files');
+    expect(document.activeElement).toBe(button('files'));
+    expect(button('start').disabled).toBe(true);
+  });
+
+  it('超出份数、合计字节或总行数时整次拒绝，保留已有批次及手动修订', async () => {
+    await open();
+    await repair();
+    button('files').click();
+    pick(first());
+    pick(...Array<File>(100).fill(second()));
+    expect(message()).toContain('最多 100 份');
+    expect(files()).toEqual(['#1 第一份.json']);
+    const big = second();
+    Object.defineProperty(big, 'size', { value: 20 * 1024 * 1024 });
+    pick(big);
+    expect(begin().disabled).toBe(true);
+    expect(message()).toContain('20 MiB');
+    query('.batch-files li:last-child .batch-files__remove').click();
+    pick(new File(['\n'.repeat(99998)], '过长.json'));
+    begin().click();
+    await vi.waitFor(() => expect(message()).toContain('100,000 行'));
+    expect(query('.discard-dialog')).toBeNull();
+    query('.batch-files li:last-child .batch-files__remove').click();
+    begin().click();
+    await vi.waitFor(() => expect(query('.discard-dialog__keep')).toBeTruthy());
+    query('.discard-dialog__keep').click();
+    expect(stats()).toContain('已修订 1');
+    expect(app.input).toBe(original);
+  });
+
+  it.each([[255], [0]])('不含半批结果，无法解码或含 NUL 时标明具体文件（字节 %i）', async byte => {
+    await open();
+    button('files').click();
+    pick(first(), new File([new Uint8Array([byte])], '出错.json'));
+    begin().click();
+    await vi.waitFor(() => expect(message()).toContain('#2 出错.json 无法读取'));
+    expect(document.activeElement).toBe(query('.batch-files li:last-child .batch-files__remove'));
+    expect(stats()).toContain('成功 2 · 失败 1');
+    query('.batch-files li:last-child .batch-files__remove').click();
+    await load();
+    expect(stats()).toContain('成功 1 · 失败 0');
+    expect(app.input).toBe(original);
+  });
+
+  it('用户停止后可清空重来；原请求即使随后读完也不执行', async () => {
+    const pending = first();
+    let finish!: (bytes: ArrayBuffer) => void;
+    vi.spyOn(pending, 'arrayBuffer').mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    pick(pending, second());
+    begin().click();
+    expect(document.activeElement).toBe(query('.batch-files__stop'));
+    query('.batch-files__stop').click();
+    expect(message()).toContain('已停止');
+    query('.batch-files__clear').click();
+    pick(second());
+    await load();
+    finish(new ArrayBuffer(1));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(stats()).toContain('成功 1 · 失败 0');
+    expect(query('.batch-files')).toBeNull();
+    expect(query('.batch-source').textContent).toBe('1 份文件');
+  });
+
+  it.each([true, false])('开始读取前或等待中输入失效均提示并阻断（已开始 %s）', async reading => {
+    app.setInput(original);
+    pick(first(), second());
+    if (reading) begin().click();
+    app.setInput('42');
+    if (!reading) begin().click();
+    await vi.waitFor(() => expect(message()).toContain('输入或批次已更新'));
+    expect(begin().disabled).toBe(true);
+    expect(query('[data-results]').hidden).toBe(true);
+    escape('.batch-files');
+    expect(app.input).toBe('42');
+  });
+});

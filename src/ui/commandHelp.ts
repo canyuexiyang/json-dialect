@@ -14,7 +14,7 @@ const ALIASES: Record<string, string> = {
   review: 'review repair duplicate 重名 修复 键名',
   explore: 'query tree path pointer jsonpath jsonpointer table extract 树 表格 筛选 提取 导出列 内层 字符串 指针',
   redact: 'redact mask privacy secret token 敏感字段 遮盖 隐私 掩码',
-  batch: 'batch logs jsonl jsonlines 多行 逐行 前缀 修订',
+  batch: 'batch logs jsonl jsonlines files 多文件 本地文件 多行 逐行 前缀 修订',
   steps: 'steps pipeline base64 url 连续 解码 编码',
   independent: 'diff compare 两份 差异 比较 配对', compare: 'diff compare input output 差异 比较',
   minify: 'minify 紧凑', compact: 'compact pretty 缩进', typeBatch: 'type 字符串 数字 批量覆盖 前导零',
