@@ -17,6 +17,8 @@
 3. 点击扩展图标，或从 Chrome 侧边栏菜单选择 JSON Dialect。按 `Alt+K` 搜索「示例库」。在 macOS 上用 `Option` 代替 `Alt`。
 4. 在空白的格式化或转换工作区选择「筛选订单与导出列」，点击「打开表格」。输入「已付」能看到 101 和 103 两笔订单。下文给出[导出方法](#从示例开始)。
 
+想自己试一次多文件处理，可以用[两份订单练习文件](samples/orders/README.md)。其中一行故意缺少金额。修订后筛出已付订单，遮盖编号，再用三份对照文件检查下载结果。
+
 > 请先保存需要保留的输入与结果。独立页有刷新恢复能力，临时片段和批量修订仅存在于当前页面，详见[隐私与安全](#隐私与安全)。
 
 ### 作为开发者
@@ -48,8 +50,11 @@ npm install --prefix .tmp/browser --no-save --package-lock=false puppeteer-core@
 export JSON_DIALECT_PUPPETEER_MODULE="$PWD/.tmp/browser/node_modules/puppeteer-core/lib/esm/puppeteer/puppeteer-core.js"
 export JSON_DIALECT_AXE_SCRIPT="$PWD/.tmp/browser/node_modules/axe-core/axe.min.js"
 npm run verify:ui
+npm run verify:orders
 npm run verify:a11y
 ```
+
+`npm run verify:orders` 用浏览器自动化接口选取上述两份本地练习文件，分别在窄栏和独立页逐字核对修订、筛选和脱敏后的下载内容。
 
 找不到浏览器时把 `JSON_DIALECT_CHROME` 指向可执行文件。`npm run verify:ui -- --list` 列出分组，`npm run verify:ui -- --only verifyTyping verifyPolicy` 可单独复验。性能实测见[对照结果与复现方法](docs/06-迭代/v1.16.0-迭代验收.md)。
 
@@ -221,7 +226,7 @@ src/ui/                   界面层
   └─ editor / controller / clipboard / download …
 tests/                    unit · prop · acceptance · bench · tools · setup
 tools/                    构建与归档、许可与隐私检查、样本校验、浏览器回归和基准
-samples/                  67 组历史转换样本、6 组独立黄金样本（golden/）、22 条转义链路（escape/）
+samples/                  67 组历史转换样本、6 组独立黄金样本（golden/）、22 条转义链路（escape/）和多文件练习（orders/）
 docs/                     全过程文档（见下）
 ```
 
