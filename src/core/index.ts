@@ -61,7 +61,7 @@ export interface ConvertResult {
   duplicates?: DuplicateInfo;
   /** 首个由转换引入的键冲突。 */
   keyConflict?: { line: number; col: number; key: string };
-  error?: { kind: string; line: number; col: number; message: string };
+  error?: { kind: string; line: number; col: number; message: string; overridePath?: string };
   /** 自动判定失败后复用这次打分生成格式建议。 */
   formatScores?: DetectResult['scores'];
   /** FR-D13：解析失败且疑似日志前缀时给出一键剥离入口 */

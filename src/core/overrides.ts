@@ -1,9 +1,52 @@
-import type { JVal } from './ir.js';
+import type { JVal, ValueType } from './ir.js';
 import type { OutputLang } from './types.js';
 import type { ValueSlot } from './parse/engine.js';
 import type { TypeOverride } from './serialize/toPython.js';
 import { normalizeNumber } from './escape.js';
 import { ParseError, type Deadline } from './errors.js';
+
+/** 失败时保留内部路径，便于重复键和筛选列表精确定位。 */
+export class OverrideError extends ParseError {
+  readonly path: string;
+
+  constructor(slot: ValueSlot, type: ValueType) {
+    const { span } = slot.node;
+    const label = slot.path.length > 120 ? '…' + slot.path.slice(-120) : slot.path || '$';
+    super('bad_value', span.line, span.col, label + ' 不能转换为' + (type === 'number' ? '数字' : '布尔值'), span);
+    this.path = slot.path;
+  }
+}
+
+/** 预览和实际应用走同一条链路。数字保留精度，不能转换的值由调用者明确提示。 */
+export function overriddenValue(slot: ValueSlot, type: ValueType, outLang: OutputLang): JVal | undefined {
+  const { node } = slot;
+  const { span } = node;
+  switch (type) {
+    case 'infer': return node;
+    case 'string': {
+      // Map 前导零、Python 进制等保留原始拼写。布尔和空值使用目标语言文字。
+      const python = outLang === 'python';
+      let value = slot.raw;
+      if (node.k === 'bool') value = python ? node.value ? 'True' : 'False' : node.value ? 'true' : 'false';
+      else if (node.k === 'null') value = python ? 'None' : 'null';
+      return { k: 'str', value, span };
+    }
+    case 'number':
+      if (node.k === 'num') return node;
+      if (node.k === 'bool') return { k: 'num', raw: node.value ? '1' : '0', span };
+      try {
+        return { k: 'num', raw: normalizeNumber(slot.raw.trim()), span };
+      } catch { return; }
+    case 'boolean': {
+      if (node.k === 'bool') return node;
+      if (node.k === 'num') return { k: 'bool', value: !/^-?0+(?:\.0+)?(?:e[+-]?\d+)?$/i.test(node.raw), span };
+      const raw = slot.raw.trim().toLowerCase();
+      if (raw === 'true' || raw === 'false') return { k: 'bool', value: raw === 'true', span };
+      return;
+    }
+    case 'null': return { k: 'null', span };
+  }
+}
 
 /** 覆盖绑定解析得到的节点，所有目标格式共用；原始 IR 与原始值保持不变。 */
 export function applyOverrides(
@@ -19,46 +62,8 @@ export function applyOverrides(
     deadline?.check();
     const type = overrides.get(slot.path);
     if (!type) continue;
-    const span = slot.node.span;
-    let replacement: JVal;
-    switch (type) {
-      case 'string': {
-        // v1.5.1 / N06：bool/null 原先没有 raw（空串），强制转字符串会静默丢数据。
-        // 现在按节点语义生成，并随目标语言切换 True/False/None ↔ true/false/null；
-        // num/str 仍用 slot.raw 保留原始文本 —— Map 的前导零「0012」不能丢（AC 回归）。
-        const py = outLang === 'python';
-        let text: string;
-        if (slot.node.k === 'bool') {
-          text = py ? (slot.node.value ? 'True' : 'False') : (slot.node.value ? 'true' : 'false');
-        } else if (slot.node.k === 'null') {
-          text = py ? 'None' : 'null';
-        } else {
-          text = slot.raw;
-        }
-        replacement = { k: 'str', value: text, span };
-        break;
-      }
-      case 'number':
-        if (slot.node.k === 'num') { replacement = slot.node; break; }
-        try {
-          replacement = { k: 'num', raw: slot.node.k === 'bool' ? slot.node.value ? '1' : '0' : normalizeNumber(slot.raw.trim()), span };
-        } catch {
-          throw new ParseError('bad_value', span.line, span.col, `${slot.path} 不能转换为数字`);
-        }
-        break;
-      case 'boolean': {
-        // v1.5.1 / N06：已经是布尔值就原样保留，否则「保持原类型」也会报错。
-        if (slot.node.k === 'bool') { replacement = slot.node; break; }
-        const raw = slot.raw.trim().toLowerCase();
-        if (slot.node.k === 'num') replacement = { k: 'bool', value: !/^-?0+(?:\.0+)?(?:e[+-]?\d+)?$/i.test(slot.node.raw), span };
-        else if (raw === 'true' || raw === 'false') replacement = { k: 'bool', value: raw === 'true', span };
-        else throw new ParseError('bad_value', span.line, span.col, `${slot.path} 不能转换为布尔值`);
-        break;
-      }
-      case 'null':
-        replacement = { k: 'null', span };
-        break;
-    }
+    const replacement = overriddenValue(slot, type, outLang);
+    if (!replacement) throw new OverrideError(slot, type);
     if (replacement !== slot.node) replacements.set(slot.node, replacement);
   }
   if (!replacements.size) return ir;

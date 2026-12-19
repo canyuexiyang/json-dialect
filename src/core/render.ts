@@ -7,7 +7,7 @@ import type { Mark } from './lexer.js';
 import { Deadline, ParseError, TimeoutError } from './errors.js';
 import { marksToFixes } from './fixLog.js';
 import { ProcessingLimitError } from './limits.js';
-import { applyOverrides } from './overrides.js';
+import { applyOverrides, OverrideError } from './overrides.js';
 import { toJson } from './serialize/toJson.js';
 import { toJavaEsc } from './serialize/toJavaEsc.js';
 import { toPython } from './serialize/toPython.js';
@@ -56,7 +56,8 @@ export function renderDocument(
       return { output: '', fixes: [], error: { kind: 'timeout', line: 1, col: 0, message: '生成结果超时，请拆分文档后重试' } };
     }
     if (!(e instanceof ParseError || e instanceof ProcessingLimitError)) throw e;
-    return { output: '', fixes: [], error: { kind: e.kind, line: e.line, col: e.col, message: e.message } };
+    const path = e instanceof OverrideError ? { overridePath: e.path } : {};
+    return { output: '', fixes: [], error: { ...path, kind: e.kind, line: e.line, col: e.col, message: e.message } };
   }
 }
 
