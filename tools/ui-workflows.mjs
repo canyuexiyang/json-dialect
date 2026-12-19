@@ -1637,3 +1637,63 @@ export async function verifyBatchFiles(ctx) {
     }, { panel, dark: !panel, height: panel ? 640 : 780 });
   }
 }
+
+export async function verifyTyping(ctx) {
+  const { check } = ctx;
+  await workflow(ctx, '大文档连续输入', 1150, async page => {
+    const suffix = 'z'.repeat(1000012);
+    const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+    await pasteIntoEmpty(page, suffix);
+    await page.waitForSelector('#oversizeBox');
+    await page.focus('#editorIn .cm-content');
+    const read = async () => {
+      const text = await editorClipboardEvent(page);
+      await page.keyboard.press('ArrowLeft');
+      return text;
+    };
+    const command = async key => {
+      await page.keyboard.down(mod);
+      try { await page.keyboard.press(key); } finally { await page.keyboard.up(mod); }
+    };
+    await page.keyboard.type('ab');
+    await page.keyboard.sendCharacter('🪐');
+    const typed = await read();
+    await command('z');
+    const reverted = await read();
+    if (mod === 'Meta') {
+      await page.keyboard.down('Shift');
+      try { await command('KeyZ'); } finally { await page.keyboard.up('Shift'); }
+    } else await command('y');
+    const restored = await read();
+    check('超长行键入、一次撤销与重做逐字一致', typed === 'ab🪐' + suffix && reverted === suffix && restored === typed,
+      [typed, reverted, restored].map(text => [text.length, text.slice(0, 8)]));
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.down('Shift');
+    try { await page.keyboard.press('ArrowRight'); } finally { await page.keyboard.up('Shift'); }
+    await page.keyboard.type('T');
+    const replaced = await read();
+    const session = await page.createCDPSession();
+    try {
+      await session.send('Input.imeSetComposition', { text: 'zhong', selectionStart: 5, selectionEnd: 5 });
+      await session.send('Input.imeSetComposition', { text: '中', selectionStart: 1, selectionEnd: 1 });
+      await session.send('Input.insertText', { text: '中文' });
+    } finally { await session.detach(); }
+    const composed = await read();
+    check('选区替换和输入法组合沿用浏览器语义，不重复提交中间文字',
+      replaced === 'aT🪐' + suffix && composed === '中文' + replaced);
+    await page.keyboard.type('Z');
+    await page.keyboard.sendCharacter('\u200b');
+    const expected = 'Z\u200b' + composed;
+    await page.waitForSelector('#editorIn .cm-specialChar');
+    const properties = await page.evaluate(() => ({
+      name: document.querySelector('#editorIn .cm-specialChar').getAttribute('aria-label'),
+      stats: document.querySelector('#statsIn').textContent,
+      guarded: !!document.querySelector('#oversizeBox') && document.querySelector('#btnCopy').disabled,
+    }));
+    check('零宽字符标记有中文名称，复制保留原文，统计按码点且仍处于手动处理状态',
+      properties.name === 'U+200B · 零宽空格' && properties.stats.includes('字符 1000019') &&
+      properties.guarded && await read() === expected, properties);
+    await page.keyboard.type('{}');
+    check('输入大括号后保留单个开闭对', await read() === '{}' + expected);
+  });
+}

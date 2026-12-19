@@ -21,7 +21,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { withBrowser, preparePage, selectAll } from './ui-harness.mjs';
 import {
-  verifyProcessing, verifyLimits, verifyReview, verifyClipboard, verifyExtraction, verifyTable, verifyRedaction, verifyBatchReview, verifyBatchFiles,
+  verifyProcessing, verifyTyping, verifyLimits, verifyReview, verifyClipboard, verifyExtraction, verifyTable, verifyRedaction, verifyBatchReview, verifyBatchFiles,
   verifyComparison, verifyRefresh, verifyStringExplorer, verifyTypeBatch, verifyEscapes, verifyEscapeFlow, verifyKeyboard, verifyFindPanel, verifyExamples, verifyCharacters, verifyTableProfile,
 } from './ui-workflows.mjs';
 
@@ -1040,6 +1040,7 @@ await withBrowser(async (browser, base) => {
   await verifyDark(browser, base);
   await verifyApp(browser, base);
   await verifyProcessing({ browser, base, check });
+  await verifyTyping({ browser, base, check });
   await verifyLimits({ browser, base, check });
   await verifyReview({ browser, base, check });
   await verifyClipboard({ browser, base, check });

@@ -13,6 +13,7 @@
     "verify:python": "python3 tools/verify_with_python.py",
     "bench": "vitest run tests/bench --reporter=basic",
     "bench:browser": "node tools/bench-browser.mjs",
+    "bench:typing": "node tools/bench-typing.mjs",
     "check:privacy": "node tools/check-privacy.mjs",
     "notices": "node tools/gen-third-party-notices.mjs",
     "check:notices": "node tools/gen-third-party-notices.mjs --check",

@@ -283,15 +283,17 @@ export function pathNodeHit(node: PathNode): PathHit {
   return hit(pathNodeSegments(node), target, node.node);
 }
 
-interface SourceCoordinates {
+export interface SourceCoordinates {
   toEditor(sourceOffset: number): number;
   toSource(editorOffset: number): number;
 }
 
 /** 编辑器将 CRLF 视作单个换行。索引被折叠的字符，保留原文坐标和复制内容。 */
-export function sourceCoordinates(text: string): SourceCoordinates {
+export function sourceCoordinates(text: string, separate?: ReadonlySet<number>): SourceCoordinates {
   const breaks: number[] = [];
-  for (let at = text.indexOf('\r\n'); at >= 0; at = text.indexOf('\r\n', at + 2)) breaks.push(at);
+  for (let at = text.indexOf('\r\n'); at >= 0; at = text.indexOf('\r\n', at + 2)) {
+    if (!separate?.has(at)) breaks.push(at);
+  }
   const before = (offset: number, editor: boolean): number => {
     let low = 0;
     let high = breaks.length;

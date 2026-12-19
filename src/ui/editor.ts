@@ -30,7 +30,6 @@ import {
   lineNumbers,
   highlightActiveLine,
   highlightActiveLineGutter,
-  highlightSpecialChars,
   drawSelection,
   dropCursor,
   gutter,
@@ -39,6 +38,7 @@ import {
 } from '@codemirror/view';
 import {
   EditorState,
+  Annotation,
   Compartment,
   StateEffect,
   StateField,
@@ -62,8 +62,10 @@ import {
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap, invertedEffects, isolateHistory } from '@codemirror/commands';
 import { searchKeymap } from '@codemirror/search';
+import { controlMarks } from './controlMarks.js';
 import { closeFind, findExtension, moveFind, openFind } from './findPanel.js';
 import { originalInsertions } from './findState.js';
+import { editorCoordinates, patchSource, restoreNewlines, snapshot, type EditorCoordinates, type EditorSource } from './editorSource.js';
 import { json } from '@codemirror/lang-json';
 import { python } from '@codemirror/lang-python';
 import { tags } from '@lezer/highlight';
@@ -161,7 +163,50 @@ function collectTopRanges(state: EditorState, from: number, to: number): Array<{
   return out;
 }
 
-function langExt(lang: EditorLang): Extension[] {
+// 超长单行没有可折叠的跨行区间。禁用语法分析，避免每次键入都扫描整个字符串或标识符。
+// 按 UTF-16 长度保守判断，超过 20 万码元必然超过 10 万码点的着色阈值。
+const LONG_LINE_UNITS = 200_000;
+
+function skipParser(doc: { lines: number; length: number }): boolean {
+  return doc.lines === 1 && doc.length > LONG_LINE_UNITS;
+}
+
+/**
+ * Chrome 为普通单字符键入给出精确插入点时直接提交 CM 事务，避免从超长整行的 DOM
+ * 反推一次编辑。选区、组合输入、自动更正、粘贴及位置不确定时沿用原生处理。
+ */
+function insertOnLongLine(event: InputEvent, view: EditorView): boolean {
+  const { state } = view;
+  const text = event.data;
+  if (!skipParser(state.doc) || !text || event.inputType !== 'insertText' || !event.cancelable ||
+      event.defaultPrevented || event.isComposing || view.compositionStarted || state.readOnly ||
+      !view.hasFocus || state.selection.ranges.length !== 1 || !state.selection.main.empty ||
+      text.length > 2 || !/^[^\r\n]$/u.test(text)) return false;
+  if (!event.isTrusted || event.dataTransfer || !event.getTargetRanges) return false;
+  const ranges = event.getTargetRanges();
+  const native = view.contentDOM.ownerDocument.getSelection();
+  if (ranges.length > 1 || native?.rangeCount !== 1 || !native.isCollapsed) return false;
+  const { startContainer, startOffset } = native.getRangeAt(0);
+  if (ranges.length && (!ranges[0].collapsed || ranges[0].startContainer !== startContainer ||
+      ranges[0].startOffset !== startOffset)) return false;
+  const pos = state.selection.main.head;
+  if (!view.contentDOM.contains(startContainer)) return false;
+  try {
+    if (view.posAtDOM(startContainer, startOffset) !== pos) return false;
+  } catch { return false; }
+  const insert = () => state.update(state.replaceSelection(text), { userEvent: 'input.type', scrollIntoView: true });
+  if (!state.facet(EditorView.inputHandler).some(handler => handler(view, pos, pos, text, insert))) {
+    view.dispatch(insert());
+  }
+  return true;
+}
+
+function singleLongLine(text: string): boolean {
+  return text.length > LONG_LINE_UNITS && !/[\r\n]/.test(text);
+}
+
+function langExt(lang: EditorLang, plain = false): Extension[] {
+  if (plain && lang !== 'java') return foldExtensions();
   if (lang === 'json') return [json(), ...foldExtensions()];
   if (lang === 'python') return [python(), ...foldExtensions()];
   return []; // 无高亮档：无折叠点（FR-T1）
@@ -220,6 +265,8 @@ export interface EditorHandle {
   activate(doc: string, state?: EditorState): void;
   setDoc(text: string): void;
   getDoc(): string;
+  getStats(): EditorSource['stats'];
+  coordinates(): EditorCoordinates;
   getSelectedText(): string;
   selectRange(from: number, to: number, focus?: boolean): void;
   /** 动态开关语法高亮（D-4） */
@@ -249,6 +296,7 @@ function lineEndings(text: string): string {
 }
 
 const restoreEndings = StateEffect.define<string>();
+const fullSource = Annotation.define<string>();
 
 export function createEditor(
   parent: HTMLElement,
@@ -301,18 +349,18 @@ export function createEditor(
       return /[rb]/.test(next) ? next : '';
     },
   });
-  function restoreNewlines(text: string, codes: string, index: number): string {
-    return text.replace(/\n/g, () => {
-      const code = codes[index++];
-      return code === 'b' ? '\r\n' : code === 'r' ? '\r' : '\n';
-    });
-  }
-
-  function source(state: EditorState): string {
-    const text = state.doc.toString();
-    const codes = state.field(endings);
-    return codes ? restoreNewlines(text, codes, 0) : text;
-  }
+  // 只跟随当前编辑状态，历史事务不携带整份原文。切换工作区一同恢复。
+  const raw = StateField.define<EditorSource>({
+    create: () => snapshot(opts.doc ?? '', readOnly),
+    update(previous, tr) {
+      if (!tr.docChanged) return previous;
+      const full = tr.annotation(fullSource);
+      if (full !== undefined) return snapshot(full, readOnly);
+      const codes = tr.state.field(endings);
+      return patchSource(previous, tr.startState.doc, tr.newDoc, tr.changes, tr.startState.field(endings), codes)
+        ?? snapshot(restoreNewlines(tr.newDoc.toString(), codes, 0), readOnly);
+    },
+  });
 
   function clipboardText(text: string, state: EditorState): string {
     const codes = state.field(endings);
@@ -330,8 +378,8 @@ export function createEditor(
     // v1.5 / D15 白名单：只装这台仪器真正用到的扩展
     lineNumbers(),
     highlightActiveLineGutter(),
-    highlightSpecialChars(),
-    endings,
+    controlMarks,
+    endings, raw,
     EditorView.clipboardOutputFilter.of(clipboardText),
     // v1.5.1 / N19：只读输出区不需要撤销栈。1M 文本每次 setDoc 都会往 history
     // 里塞一个巨型事务，纯浪费内存；输入区仍保留完整 undo/redo。
@@ -342,6 +390,7 @@ export function createEditor(
         const before = tr.startState.field(endings);
         return before || tr.state.field(endings) ? [restoreEndings.of(before)] : [];
       }),
+      EditorView.domEventHandlers({ beforeinput: insertOnLongLine }),
       EditorView.domEventObservers({
         paste(event) {
           pasted = event.clipboardData?.getData('text/plain') ?? '';
@@ -383,7 +432,11 @@ export function createEditor(
     errorLineField,
     errorLineDeco,
     errorGutter,
-    languageCompartment.of(langExt(lang)),
+    languageCompartment.of(langExt(lang, singleLongLine(opts.doc ?? ''))),
+    EditorState.transactionExtender.of(tr => {
+      if (!tr.docChanged || currentLang === 'java' || skipParser(tr.startState.doc) === skipParser(tr.newDoc)) return null;
+      return { effects: languageCompartment.reconfigure(langExt(currentLang, skipParser(tr.newDoc))) };
+    }),
     editableCompartment.of([EditorView.editable.of(!readOnly), EditorState.readOnly.of(readOnly)]),
     EditorView.lineWrapping,
     EditorView.contentAttributes.of({
@@ -393,7 +446,7 @@ export function createEditor(
     }),
     EditorView.updateListener.of((u) => {
       if (u.docChanged && opts.onChange) {
-        opts.onChange(source(u.state));
+        opts.onChange(u.state.field(raw).text);
       }
       // v1.4：光标移动即报告位置（FR-P3）。键盘方向键、点击、拖选都会触发。
       if (u.selectionSet && opts.onCursor) {
@@ -432,28 +485,35 @@ export function createEditor(
     activate(doc, state) {
       // 恢复整个 EditorState，避免把切页记录进另一个工作区的撤销栈。
       view.setState(state ?? EditorState.create({
-        doc, extensions: [extensions, endings.init(() => lineEndings(doc))],
+        doc, extensions: [extensions, endings.init(() => lineEndings(doc)), raw.init(() => snapshot(doc, readOnly))],
       }));
       currentLang = lang;
       highlightOn = true;
       view.dispatch({ effects: [
-        languageCompartment.reconfigure(langExt(lang)),
+        languageCompartment.reconfigure(langExt(lang, skipParser(view.state.doc))),
         highlightCompartment.reconfigure(syntaxHighlighting(dshHighlight)),
       ] });
     },
     setDoc(text: string) {
-      if (source(view.state) === text) return;
+      if (view.state.field(raw).text === text) return;
       // v1.7 / FR-T5：全量替换文档时折叠态自然重置（折叠区间映射到新文本即失效）。
       // CM6 foldState 是 StateField，事务按 changes 映射；整段替换时旧折叠区间
       // 收缩为零长被清理，无需显式 unfoldAll。
       view.dispatch({
         changes: { from: 0, to: view.state.doc.length, insert: text },
         effects: [restoreEndings.of(lineEndings(text))],
-        annotations: isolateHistory.of('full'),
+        annotations: [isolateHistory.of('full'), fullSource.of(text)],
       });
     },
     getDoc() {
-      return source(view.state);
+      return view.state.field(raw).text;
+    },
+    getStats() {
+      return view.state.field(raw).stats;
+    },
+    coordinates() {
+      const { state } = view;
+      return editorCoordinates(state.field(raw), state.doc, state.field(endings));
     },
     getSelectedText() {
       const { state } = view;
@@ -490,7 +550,7 @@ export function createEditor(
       if (next === currentLang) return;
       currentLang = next;
       view.dispatch({
-        effects: languageCompartment.reconfigure(langExt(next)),
+        effects: languageCompartment.reconfigure(langExt(next, skipParser(view.state.doc))),
       });
     },
     /**

@@ -25,7 +25,8 @@ const NAMES: Record<number, string> = {
   0x205f: '中数学空格', 0x2060: '单词连接符', 0x2066: '从左至右隔离', 0x2067: '从右至左隔离',
   0x2068: '按首个强方向隔离', 0x2069: '结束方向隔离', 0x3000: '全角空格',
   0xfe0e: '文本样式选择符', 0xfe0f: '表情样式选择符', 0xfeff: 'BOM 或零宽不换行空格',
-  0xfffd: '替换字符',
+  0xfff9: '行间注释定位符', 0xfffa: '行间注释分隔符', 0xfffb: '行间注释终止符',
+  0xfffc: '对象替换字符', 0xfffd: '替换字符',
 };
 
 export function categoryOf(cp: number): CharacterCategory | undefined {
@@ -41,7 +42,8 @@ export function categoryOf(cp: number): CharacterCategory | undefined {
       (cp >= 0x2060 && cp <= 0x2064) || (cp >= 0x206a && cp <= 0x206f) ||
       cp === 0xe0001 || (cp >= 0xe0020 && cp <= 0xe007f)) return 'format';
   if (cp >= 0xd800 && cp <= 0xdfff) return 'surrogate';
-  if (cp === 0xfffd) return 'replacement';
+  if (cp >= 0xfff9 && cp <= 0xfffb) return 'format';
+  if (cp === 0xfffc || cp === 0xfffd) return 'replacement';
 }
 
 export function codeLabel(cp: number): string {

@@ -253,7 +253,6 @@ export class AppController {
   private cancelJob?: () => void;
   private enlarging = false;
   private suppressInput = false;
-  private originalText?: string;
   private fileReadId = 0;
   private stripQuotes = true;
   private strictJson = false;
@@ -383,10 +382,9 @@ export class AppController {
       doc: initialInput,
       lang: 'python',
       dark: this.dark,
-      onChange: (text) => {
+      onChange: () => {
         if (this.suppressInput) return;
         this.inputPathDocument = null;
-        this.originalText = text;
         this.inputVersion++;
         this.schedule();
       },
@@ -422,7 +420,6 @@ export class AppController {
 
     // v1.5.1 / N01：首屏继承来的大文本也必须过闸门，统一走 setInput
     if (initialInput) {
-      this.originalText = initialInput;
       this.requestAutoRun();
     }
     else this.renderEmpty();
@@ -504,7 +501,6 @@ export class AppController {
     this.strippedPrefix = '';
     this.applyInherited(inherited);
     this.in.activate(input);
-    this.originalText = input;
     this.inputVersion++;
     if (inherited.wideLayout !== undefined) {
       this.prefsRevision++;
@@ -651,7 +647,7 @@ export class AppController {
 
   private jumpToError(): void {
     if (this.tab === 'escape' && this.escapeRange) {
-      const positions = sourceCoordinates(this.input);
+      const positions = this.in.coordinates();
       const { start, end } = this.escapeRange;
       this.activePane = 'in';
       this.in.selectRange(positions.toEditor(start), positions.toEditor(end));
@@ -664,7 +660,8 @@ export class AppController {
       if (slot) { this.selectTypeValue(this.state, slot); return; }
     }
     const view = this.in.view;
-    const line = view.state.doc.line(Math.max(1, Math.min(error.line, view.state.doc.lines)));
+    const number = this.in.coordinates().toEditorLine(error.line);
+    const line = view.state.doc.line(Math.max(1, Math.min(number, view.state.doc.lines)));
     const at = Math.min(line.to, line.from + Math.max(0, error.col));
     this.activePane = 'in';
     this.in.selectRange(at, Math.min(line.to, at + (error.width ?? 0)));
@@ -1087,7 +1084,7 @@ export class AppController {
         reveal: where => {
           if (!current() || where.line > doc.lines) return;
           // 目标片段从不跨换行。按行取起点可直接适配 CRLF，不需要给大文本建立第二份位置索引。
-          const at = doc.line(where.line).from + where.col;
+          const at = doc.line(handle.coordinates().toEditorLine(where.line)).from + where.col;
           this.activePane = pane;
           handle.selectRange(at, at + where.end - where.start);
         },
@@ -1108,13 +1105,13 @@ export class AppController {
       if (!current() || position.decoded) return;
       this.activePane = 'in';
       if (position.range) {
-        const coordinates = this.inputPathDocument?.coordinates ?? sourceCoordinates(source);
+        const coordinates = this.inputPathDocument?.coordinates ?? this.in.coordinates();
         const { start, end } = position.range;
         this.in.selectRange(coordinates.toEditor(start), coordinates.toEditor(end));
       } else {
         const doc = this.in.view.state.doc;
         if (position.line < 1 || position.line > doc.lines) return;
-        const line = doc.line(position.line);
+        const line = doc.line(this.in.coordinates().toEditorLine(position.line));
         if (position.col < 0 || position.col > line.length) return;
         const from = line.from + position.col;
         // 插入点及经过转义或裁剪的片段只移动光标。仅原文匹配时才选中整个片段。
@@ -1205,7 +1202,7 @@ export class AppController {
       trigger, current, initialFiles, explore: showBatchExplorer,
       reveal: (from, to) => {
         if (!current()) return;
-        const coordinates = sourceCoordinates(this.input);
+        const coordinates = this.in.coordinates();
         this.in.selectRange(coordinates.toEditor(from), coordinates.toEditor(to));
       },
       replace: tab === 'escape' ? undefined : text => {
@@ -1336,7 +1333,7 @@ export class AppController {
     const offset = input ? result?.sourceOffset ?? 0 : 0;
     const previous = this.isPreviousOutput(pane);
     const current = () => seq === this.autoRunSeq && handle.view.state.doc === doc && this.state === result;
-    const coordinates = sourceCoordinates(text);
+    const coordinates = handle.coordinates();
     return decodedSource(text.slice(offset), input ? result?.ir : undefined, {
       label: input ? '输入' : previous ? '上次输出' : '输出',
       previous, current,
@@ -1447,7 +1444,7 @@ export class AppController {
       const offset = result.sourceOffset ?? 0;
       this.inputPathDocument = {
         pane: 'in', doc, source, text: source.slice(offset), ir: result.ir, offset,
-        coordinates: sourceCoordinates(source),
+        coordinates: this.in.coordinates(),
       };
     }
     const handle = this.activePane === 'in' ? this.in : this.out;
@@ -1785,7 +1782,6 @@ export class AppController {
     // v1.7 / FR-T1：转义 tab 是纯文本通道，输入区切「无高亮」档 → 无折叠点；
     // 其余 tab 用 python 档（默认）。折叠能力随 langExt 语言管线分流，不按 tab 特判。
     this.inputVersion++;
-    this.originalText = workspace?.input;
     this.in.activate(workspace?.input ?? '', workspace?.editor);
     this.in.setLang(id === 'escape' ? 'java' : 'python');
     this.setLocked(workspace?.locked ?? null);
@@ -2080,7 +2076,7 @@ export class AppController {
     this.opts.workspaceChanged?.();
     this.invalidateResult();
     const text = this.input;
-    const stats = computeStats(text);
+    const stats = this.in.getStats() ?? computeStats(text);
     if (!text.trim()) {
       this.panel.clear();
       this.setLocked(null);
@@ -2105,7 +2101,7 @@ export class AppController {
     const text = this.input;
     this.autoRunSeq++;
     this.escArmedAt = 0;
-    const stats = computeStats(text);
+    const stats = this.in.getStats() ?? computeStats(text);
     if (this.guardOversize(text, stats)) {
       this.in.setHighlight(false);
       this.out.setHighlight(false);
@@ -2309,7 +2305,7 @@ export class AppController {
       const decoded = result.source === 'java' && e?.overridePath !== undefined;
       this.setStatus(e ? (decoded ? 'Java 解码后 · ' : '') + e.message : '解析失败', 'error');
       if (e && !decoded && !result.valueIndexOmitted && e.kind !== 'output_limit' && e.kind !== 'token_limit' && e.kind !== 'fix_limit') {
-        this.in.highlightLine(e.line);
+        this.in.highlightLine(this.in.coordinates().toEditorLine(e.line));
       } else this.in.clearHighlight();
       renderFixbar(this.dom.fixbar, null);
       this.renderSuggestion(text, result);
@@ -2388,7 +2384,7 @@ export class AppController {
       this.setButtons(false);
       const position = this.escapeRange;
       const message = res.error ?? '转义失败';
-      if (position) this.in.highlightLine(position.line);
+      if (position) this.in.highlightLine(this.in.coordinates().toEditorLine(position.line));
       else this.in.clearHighlight();
       this.setStatus(position ? '第 ' + position.line + ' 行第 ' + position.col + ' 列 · ' + message : message, 'error');
       renderFixbar(this.dom.fixbar, null);
@@ -2424,7 +2420,7 @@ export class AppController {
       start = decoded.origin.at(start);
       end = decoded.origin.at(end);
     }
-    const positions = this.inputPathDocument?.coordinates ?? sourceCoordinates(source);
+    const positions = this.inputPathDocument?.coordinates ?? this.in.coordinates();
     this.activePane = 'in';
     this.in.selectRange(positions.toEditor(offset + start), positions.toEditor(offset + end));
   }
@@ -2719,8 +2715,11 @@ export class AppController {
     this.updateStats(this.input, '');
   }
 
+  private outputCounts?: { text: string; stats: ConvertResult['stats'] };
+
   private updateStats(inText: string, outText: string, a = computeStats(inText)): void {
-    const b = computeStats(outText);
+    if (this.outputCounts?.text !== outText) this.outputCounts = { text: outText, stats: computeStats(outText) };
+    const b = this.outputCounts.stats;
     const highlightNotice = this.tab !== 'escape' && a.chars > T1 ? ' · 已关闭高亮（文本较大）' : '';
     const inStats = `行 ${a.lines} · 字符 ${a.chars}${highlightNotice}`;
     this.dom.statsIn.textContent = inStats;
@@ -2976,13 +2975,11 @@ export class AppController {
     }
     this.suppressInput = true;
     try { this.in.setDoc(text); } finally { this.suppressInput = false; }
-    // CodeMirror 内部按 LF 索引，未编辑时保留传入的原文供转义处理。
-    this.originalText = text;
     this.requestAutoRun();
   }
 
   get input(): string {
-    return this.originalText ?? this.in.getDoc();
+    return this.in.getDoc();
   }
 
   /**

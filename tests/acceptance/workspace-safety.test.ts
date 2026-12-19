@@ -379,3 +379,25 @@ it.each(['in', 'out'] as const)('在 %s 中打开命令默认选择本区查找�
   expect(document.activeElement?.matches('#editor' + name + ' input.cm-textfield')).toBe(true);
   expect(app.input).toBe('{"a":1}');
 });
+
+it('编辑后两个独立换行在原文中组成 CRLF，错误跳转、路径和统计仍对应源文本', async () => {
+  const { app, internal, dom } = await setup('{\r\n"a":1,\r!\n"b":"\\q"}');
+  const { view } = internal.in;
+  const at = view.state.doc.line(3).from;
+  view.dispatch({ changes: { from: at, to: at + 1 } });
+  app.run(app.input);
+  expect(app.input).toBe('{\r\n"a":1,\r\n"b":"\\q"}');
+  expect(view.state.doc.lines).toBe(4);
+  expect(dom.statsIn.textContent).toContain('行 3');
+  document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', key: 'e', altKey: true, bubbles: true }));
+  expect(internal.in.getSelectedText()).toBe('\\q');
+  const { from, to } = view.state.selection.main;
+  view.dispatch({ changes: { from, to, insert: 'OK' } });
+  app.run(app.input);
+  expect(app.input).toBe('{\r\n"a":1,\r\n"b":"OK"}');
+  const positions = internal.in.coordinates();
+  expect(positions.toSource(from)).toBe(app.input.indexOf('OK'));
+  expect(positions.toEditor(app.input.indexOf('OK'))).toBe(from);
+  view.dispatch({ selection: { anchor: from + 1 } });
+  expect(dom.pathText!.textContent).toBe('$.b');
+});
