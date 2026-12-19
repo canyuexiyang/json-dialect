@@ -1,0 +1,217 @@
+/* 窄侧栏分两步核对规则与完整预览，宽屏并排。 */
+.redact {
+  inline-size: min(57rem, calc(100% - 16px));
+  block-size: min(42rem, calc(100dvh - 16px));
+}
+
+/* 预览时完全盖住所属编辑器，避免截取预览窗口时连同旁边的原文一起带出。 */
+.redact::backdrop {
+  background: var(--bg-recess, #fafafa);
+  opacity: 1;
+}
+
+body.theme-dark .redact::backdrop {
+  background: var(--bg-recess, #1b1b1c);
+}
+
+.redact__body {
+  flex: 1;
+  min-block-size: 0;
+  display: grid;
+  grid-template-columns: clamp(18rem, 34%, 21rem) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.redact__rules,
+.redact__result {
+  padding: 10px var(--tool-pad) 12px;
+  min-inline-size: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.redact__rules {
+  border-inline-end: var(--rule) solid var(--dsw-alias-border-l1);
+}
+
+.redact__result {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.redact__line {
+  display: flex;
+  align-items: center;
+  min-block-size: 26px;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.redact h3,
+.redact__custom span,
+.redact-keys h3 {
+  margin: 0 auto 0 0;
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.redact__groups {
+  margin-block-start: 6px;
+}
+
+.redact__groups label {
+  display: grid;
+  grid-template-columns: auto auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 0;
+  border-block-end: var(--rule) solid var(--dsw-alias-border-l1);
+  cursor: pointer;
+}
+
+.redact__groups input {
+  margin: 0;
+  inline-size: 15px;
+  block-size: 15px;
+  accent-color: var(--signal);
+}
+
+.redact__groups strong {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.redact__groups span,
+.redact__counts,
+.redact p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-dim);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.redact b {
+  font-size: 12px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.redact__custom {
+  display: block;
+  margin-block: 12px 5px;
+}
+
+.redact__custom span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-block-end: 5px;
+}
+
+.redact textarea {
+  display: block;
+  inline-size: 100%;
+  min-block-size: 3.5rem;
+  resize: vertical;
+  padding: 7px 9px;
+  font: 12.5px/1.55 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.redact .redact__preview {
+  flex: 1;
+  resize: none;
+  min-block-size: 7rem;
+  background: var(--bg-recess);
+  padding: 10px;
+  font-size: 13px;
+}
+
+.redact .redact__notice {
+  color: var(--warn);
+}
+
+.redact__bottom {
+  flex: none;
+  padding: 8px var(--tool-pad);
+  border-block-start: var(--rule) solid var(--dsw-alias-border-l1);
+}
+
+.redact .redact__status {
+  font-size: 13px;
+  margin-block-end: 3px;
+  color: var(--text);
+}
+
+.redact .redact__status.is-error {
+  color: var(--danger);
+}
+
+.redact__reset,
+.redact__back {
+  margin-inline-end: auto;
+}
+
+.redact :is(.redact__show, .redact__back) {
+  display: none;
+}
+
+.redact-keys {
+  inline-size: min(36rem, calc(100% - 16px));
+  block-size: auto;
+}
+
+.redact-keys__list {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px var(--tool-pad) 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.redact-keys__list p {
+  margin: 8px 0 12px;
+  color: var(--text-dim);
+}
+
+@media (max-width: 660px) {
+  .redact__body {
+    display: flex;
+  }
+
+  .redact__rules,
+  .redact__result {
+    flex: 1;
+    border: 0;
+  }
+
+  .redact:not(.is-preview) :is(.redact__result, .redact__copy, .redact__download),
+  .redact.is-preview :is(.redact__rules, .redact__reset) {
+    display: none;
+  }
+
+  .redact:not(.is-preview) .redact__show,
+  .redact.is-preview .redact__back {
+    display: inline-flex;
+  }
+
+  .redact__groups label {
+    padding-block: 7px;
+  }
+
+  .redact .tool-dialog__foot .btn {
+    padding-inline: 7px;
+    font-size: 12px;
+  }
+}
+
+@media (max-height: 400px) {
+  .redact[open] { overflow: auto; }
+  .redact__body { min-block-size: 9rem; }
+}

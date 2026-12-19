@@ -46,6 +46,7 @@ import { decorateSelect, bindHiddenClose, closeOpenSelect, type SelectHandle } f
 import { setupMoreMenu } from './moreMenu.js';
 import { ActionRegistry, regionOf, type ActionRegion } from './actions.js';
 import { openBatch } from './batch.js';
+import { showRedaction, type RedactionSource } from './redaction.js';
 import { quickExamples, openExamples } from './examples.js';
 import { Snippets } from './snippets.js';
 import { bindDialogKeys } from './dialogs.js';
@@ -526,6 +527,7 @@ export class AppController {
     register('review', '逐项检查修正、重复键与转换冲突', '', () => this.openReview(),
       () => !!this.state && !!(this.state.fixes.length || this.state.duplicates) && !this.dom.fixbar.hidden, 'input');
     register('explore', '结构浏览与 JSONPath / JSON Pointer 查询', 'Alt+J', () => this.openStructureExplorer(), () => this.tab !== 'escape');
+    register('redact', '脱敏预览与分享 JSON', '', () => this.openRedaction(), () => this.tab !== 'escape');
     register('batch', '批量处理 NDJSON 与日志', '', () => {
       const version = this.inputVersion;
       openBatch(this.input, (from, to) => {
@@ -1085,6 +1087,38 @@ export class AppController {
     if (!result.ok && result.method === 'manual' && value) openStructureCopy(value, '手动复制当前值', this.dom.pathCopyValue);
     const label = this.isPreviousOutput(selection.document.pane) ? '上次输出的值' : '当前值';
     this.setStatus(result.ok ? '已复制' + label : result.message, result.ok ? 'ready' : 'error');
+  }
+
+  private openRedaction(): void {
+    if (this.tab === 'escape') return;
+    if (this.timer !== undefined) this.requestAutoRun();
+    if (this.cancelJob) { this.feedback('正在处理，完成后可预览脱敏结果'); return; }
+    const state = this.state;
+    if (!state?.ir || !this.output || this.isPreviousOutput('out')) {
+      this.feedback('请先成功处理当前文档，再预览脱敏结果');
+      return;
+    }
+    const seq = this.autoRunSeq;
+    const current = () => this.state === state && this.autoRunSeq === seq && !!this.output;
+    const notes: string[] = [];
+    if (state.fixes.length || state.sourceOffset || this.strippedPrefix) notes.push('按已解析的主体生成，可能包含修正，日志前缀不会带入。');
+    if (this.panel.overrides().size) notes.push('类型调整仅体现在输出区。');
+    const sources: RedactionSource[] = [{
+      label: state.source === 'java' ? '解码后输入' : '输入',
+      ir: state.ir,
+      current,
+      notice: notes.join(' '),
+    }];
+    const output = this.pathDocumentFor('out');
+    if (output) sources.push({
+      label: '输出',
+      ir: output.ir,
+      current: () => current() && this.pathDocumentFor('out') === output,
+      notice: state.keyConflict ? '转换后存在键名冲突，请在分享前核对。' : undefined,
+    });
+    const more = this.dom.root?.querySelector<HTMLButtonElement>('#moreActions');
+    const trigger = more?.getAttribute('aria-expanded') === 'true' ? more : undefined;
+    showRedaction(sources, this.activePane === 'out' && output ? 1 : 0, trigger);
   }
 
   private openStructureExplorer(): void {
@@ -1672,6 +1706,8 @@ export class AppController {
     }
     const explorer = this.dom.root?.querySelector<HTMLButtonElement>('#btnExplorer');
     if (explorer) explorer.hidden = isEscape;
+    const redact = this.dom.root?.querySelector<HTMLButtonElement>('#btnRedact');
+    if (redact) redact.hidden = isEscape;
     // v1.5.1 / N15：该开关只在 encode 分支生效（escapeText.ts:278），
     // decode 时禁用并说明，别让用户勾了却看不到任何效果。
     if (this.dom.wrapQuotes) {

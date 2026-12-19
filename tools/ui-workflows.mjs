@@ -346,3 +346,93 @@ export async function verifyTable(ctx) {
     }, { panel, dark: panel });
   }
 }
+
+/** 只统计写入次数，不记录正文、字段、命令参数或剪贴板内容。 */
+async function watchWrites(page) {
+  await page.evaluate(() => {
+    const calls = { extensions: 0, webStorage: 0, clipboard: 0 };
+    window.__writeCounts = calls;
+    for (const area of [chrome.storage.local, chrome.storage.session]) {
+      const set = area.set.bind(area);
+      area.set = (...args) => { calls.extensions++; return set(...args); };
+    }
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (...args) {
+      calls.webStorage++;
+      return setItem.apply(this, args);
+    };
+    const writeText = navigator.clipboard.writeText.bind(navigator.clipboard);
+    navigator.clipboard.writeText = (...args) => { calls.clipboard++; return writeText(...args); };
+  });
+}
+
+export async function verifyRedaction(ctx) {
+  const { check } = ctx;
+  for (const width of [320, 1110]) {
+    const panel = width === 320;
+    await workflow(ctx, '本地脱敏 ' + width, width, async page => {
+      const source = '{"project":"本地联调","auth":{"token":"private-A"},"rows":[' +
+        '{"id":9007199254740993,"email":"private-B","name":"private-C","state":"ready"},' +
+        '{"id":9007199254740994,"phone":"private-D","name":"private-E","state":"active"}],' +
+        '"X-API-KEY":"private-F","client_ip":"private-G","customKey":"private-H","price":1.2300e-9}';
+      await pasteIntoEmpty(page, source);
+      await page.waitForSelector('#btnCopy:enabled');
+      await watchWrites(page);
+      await page.click('#moreActions');
+      await page.click('#btnRedact');
+      await page.waitForSelector('.redact__copy:enabled');
+      await page.click('.redact__keys');
+      await page.waitForSelector('.redact-keys[open]');
+      await page.keyboard.press('Escape');
+      check(width + ' · 词表只关闭一层并恢复焦点',
+        await page.evaluate(() => document.activeElement.classList.contains('redact__keys') && !!document.querySelector('.redact[open]')));
+      await page.type('.redact [data-paths]', '$.absent');
+      const pending = await page.evaluate(() => !document.querySelector('.redact__preview').value &&
+        document.querySelector('.redact__copy').disabled && document.querySelector('.redact__download').disabled);
+      await page.waitForSelector('.redact [data-paths][aria-invalid=true]');
+      check(width + ' · 规则变更立即清空预览，未命中无可导出内容',
+        pending && await page.$eval('.redact__status', el => el.textContent.includes('第 1 行')));
+      await selectAll(page);
+      await page.keyboard.type('$.rows[*].name');
+      await page.type('.redact [data-fields]', 'customKey');
+      await page.waitForFunction(() => document.querySelector('.redact__status')?.textContent.includes('已替换 8 处'));
+      if (panel) {
+        await screenshot(page, 'redact-rules-' + width);
+        await page.click('.redact__show');
+      }
+
+      const safe = await page.evaluate(() => {
+        const el = document.querySelector('.redact');
+        const preview = el.querySelector('.redact__preview').value;
+        return {
+          count: preview.split('[已脱敏]').length - 1,
+          noSecrets: !preview.includes('private-') && !el.textContent.includes('private-'),
+          exact: preview.includes('9007199254740993') && preview.includes('1.2300e-9'),
+          fits: el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1,
+          backdrop: getComputedStyle(el, '::backdrop').backgroundColor,
+          writes: window.__writeCounts,
+        };
+      });
+      check(width + ' · 预览遮盖所有指定值和原始编辑器，保留大整数与小数写法',
+        safe.count === 8 && safe.noSecrets && safe.exact && safe.fits && safe.backdrop.startsWith('rgb('), safe);
+      check(width + ' · 预览期间无存储或剪贴板写入', Object.values(safe.writes).every(count => count === 0), safe.writes);
+      await screenshot(page, 'redact-' + width);
+      const expected = await page.$eval('.redact__preview', field => field.value);
+      await page.click('.redact__copy');
+      const clipboard = await page.evaluate(() => navigator.clipboard.readText());
+      const file = await downloaded(page, '.redact__download');
+      check(width + ' · 主动复制与本地下载只得到已审核的完整副本',
+        clipboard === expected && file.text === expected && file.file.startsWith('json-dialect-redacted-'), file.file);
+      await page.keyboard.press('Escape');
+      const after = await page.evaluate(() => ({
+        focus: document.activeElement.id,
+        closed: !document.querySelector('.redact[open]'),
+        writes: window.__writeCounts,
+      }));
+      const original = await copiedOutput(page);
+      check(width + ' · 关闭后回到更多操作，原结果未变且无脱敏规则存储写入',
+        after.focus === 'moreActions' && after.closed && after.writes.clipboard === 1 &&
+        !after.writes.extensions && !after.writes.webStorage && original.replace(/\s/g, '') === source, after);
+    }, { panel, dark: panel, height: panel ? 720 : 780 });
+  }
+}

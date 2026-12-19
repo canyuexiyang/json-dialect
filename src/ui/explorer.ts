@@ -10,6 +10,7 @@ import { copyStructureValue, openStructureCopy } from './copyDialog.js';
 import { createDialog, makeButton, type ToolDialog } from './dialogs.js';
 import { showRecordExport } from './recordExport.js';
 import { showRecordTable } from './table.js';
+import { showRedaction } from './redaction.js';
 import { openBatch } from './batch.js';
 import { nodeLabel, nodePreview, previewPath, previewText, TYPE_LABEL } from './nodeText.js';
 import './explorer.css';
@@ -138,7 +139,8 @@ export function showStructureExplorer(
   const copySelection = makeButton('复制选区');
   copySelection.title = '复制打开结构浏览时的编辑器选区';
   const matching = makeButton('查看同名字段');
-  buttons.append(goTo, copyValue, copyPath, copyPointer, copyNode, copySelection, matching);
+  const redact = makeButton('脱敏预览', 'btn btn--ghost structure-explorer__redact');
+  buttons.append(goTo, copyValue, copyPath, copyPointer, copyNode, copySelection, matching, redact);
   detail.append(crumbs, fields, value, buttons);
   grid.append(browser, detail);
   dialog.el.append(header, form, examples, status, grid);
@@ -256,6 +258,9 @@ export function showStructureExplorer(
     value.textContent = preview + (selection.node.span.end - selection.node.span.start > previewLimit ? '\n…' : '');
     matching.disabled = occurrences < 2;
     copySelection.disabled = !source.selection;
+    redact.disabled = source.previous || !source.current();
+    redact.textContent = results ? '脱敏匹配项' : selection.parent ? '按路径脱敏' : '脱敏预览';
+    redact.title = '将当前路径加入脱敏规则，同一路径下的同名字段会一起处理';
   }
 
   /** 查询结果可以来自不同层级。树视图则取所选节点所在的最近一层对象数组。 */
@@ -545,6 +550,15 @@ export function showStructureExplorer(
   });
   copyNode.addEventListener('click', () => void copy(source.nodeText(selection.node), '节点', copyNode));
   copySelection.addEventListener('click', () => void copy(source.selection, '选区', copySelection));
+  redact.addEventListener('click', () => {
+    if (queryTimer !== undefined || source.previous || selectedIndex < 0 || !source.current()) return;
+    const token = revision;
+    const selected = selection;
+    const path = results ? input.value : !selected.parent ? ''
+      : pointer.ok ? pointer.copyText : formatPath(pathNodeSegments(selected));
+    const current = () => dialog.el.open && token === revision && selected === selection && source.current();
+    showRedaction([{ label: source.label, ir: source.ir, notice: source.notice, current }], 0, redact, path);
+  });
   matching.addEventListener('click', () => {
     const segment = selection.segment;
     if (segment?.kind !== 'key') return;
