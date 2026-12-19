@@ -42,6 +42,19 @@ export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseO
   let cursor = 0;
   let quote = '';
   let canQuote = true;
+  let previous = '';
+  let startOfLine = true;
+  let openContainers = 0;
+  const lastBreak = Math.max(original.lastIndexOf('\n'), original.lastIndexOf('\r'));
+  const lastClose = Math.max(original.lastIndexOf('}'), original.lastIndexOf(']'));
+  function isComment(at: number): boolean {
+    if (previous === '=') return false;
+    if (!openContainers) return true;
+    if (!startOfLine && previous !== ',' && previous !== '{' && previous !== '[') return false;
+    // 最后一行尚有闭合括号时，#id、#fff 等仍是当前条目的内容。
+    if (at > lastBreak && at < lastClose) return false;
+    return /\s/.test(original[at + 1] ?? '');
+  }
   for (let i = 0; i < original.length; i++) {
     opts.deadline?.check();
     const ch = original[i];
@@ -51,14 +64,22 @@ export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseO
     } else if (canQuote && (ch === '"' || ch === "'")) {
       quote = ch;
       canQuote = false;
-    } else if (ch === '#' && (i === 0 || /\s/.test(original[i - 1]))) {
+      previous = ch;
+      startOfLine = false;
+    } else if (ch === '#' && (i === 0 || /\s/.test(original[i - 1])) && isComment(i)) {
       const start = i;
       while (i < original.length && !lineBreakWidth(original, i)) { opts.deadline?.check(); i++; }
       parts.push(original.slice(cursor, start), ' '.repeat(i - start));
       cursor = i;
+      startOfLine = true;
       const p = span(start, i);
       marks.push({ type: 'comment_stripped', line: p.line, col: p.col, before: original.slice(start, i), after: '' });
-    } else if (!/\s/.test(ch)) {
+    } else if (ch === '\n' || ch === '\r') startOfLine = true;
+    else if (!/\s/.test(ch)) {
+      if (ch === '{' || ch === '[') openContainers++;
+      if (ch === '}' || ch === ']') openContainers--;
+      previous = ch;
+      startOfLine = false;
       canQuote = '{[(,='.includes(ch);
     }
   }
@@ -158,7 +179,7 @@ export function parseMap(toks: Token[], opts: Omit<ParseOptions, 'fmt'>): ParseO
       if (normalized !== raw) marks.push({ type: 'number_normalized', line: location.line, col: location.col, before: raw, after: normalized });
     } else if (/^(true|false)$/i.test(raw)) {
       value = { k: 'bool', value: raw.toLowerCase() === 'true', span: location };
-    } else if (/^(null|none)$/i.test(raw)) {
+    } else if (/^null$/i.test(raw)) {
       value = { k: 'null', span: location };
     } else {
       value = { k: 'str', value: unquote(raw), span: location };

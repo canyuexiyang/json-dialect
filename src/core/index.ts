@@ -236,10 +236,13 @@ function convertWithDeadline(
   const primary = opts.force ?? detection?.format ?? 'json';
   const formatScores = detection?.scores;
   const locked = !!opts.force;
+  // Map 的裸值允许井号。其他解析器会把同一行后文当作 Python 注释，
+  // 不能在 Map 本身存在错误时靠丢掉一段原文恢复成功。
+  const mapWithHash = primary === 'map' && tokens.some(t => t.type === 'comment');
 
   // FR-K1 严格档：只跑严格层、不跨格式回退 —— 语法偏差一律报错，不自动修复
   const strictOnly = opts.strictOnly ?? false;
-  const order: SourceFormat[] = locked || strictOnly
+  const order: SourceFormat[] = locked || strictOnly || mapWithHash
     ? [primary]
     : [primary, ...fallbackOrder(primary)];
   let primaryError: ParseError | undefined;

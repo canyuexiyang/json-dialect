@@ -44,15 +44,19 @@ export function detect(tokens: Token[], rawText: string, deadline?: Deadline): D
   // 深度跟踪（用于「深度 1 处出现 = 」）
   let depth = 0;
   let rootSeparator: ':' | '=' | undefined;
+  let objectLevel = 0;
 
   for (let idx = 0; idx < toks.length; idx++) {
     deadline?.check();
     const t = toks[idx];
 
     if (t.type === 'punct') {
-      if (depth === 1 && toks[0].raw === '{' && (t.raw === ':' || t.raw === '=')) {
+      // 根数组也可能是 List<Map<...>>。仅考察实际对象键后的第一个分隔符。
+      if (objectLevel && depth === objectLevel && (t.raw === ':' || t.raw === '=')) {
         rootSeparator ??= t.raw;
       }
+      if (t.raw === '{' && !objectLevel && (idx === 0 || toks[0].raw === '[' && depth > 0)) objectLevel = depth + 1;
+      if (t.raw === '}' && depth === objectLevel) objectLevel = 0;
       if (t.raw === '{' || t.raw === '[') depth++;
       else if (t.raw === '}' || t.raw === ']') depth--;
       else if (t.raw === '(') {
@@ -169,7 +173,7 @@ export function detect(tokens: Token[], rawText: string, deadline?: Deadline): D
 
   if (rootSeparator === '=') {
     format = 'map';
-    reasons.push('根对象首个键值分隔符为 = → Map');
+    reasons.push('对象首个键值分隔符为 = → Map');
   } else if (max === 0) {
     format = 'json'; // 无任何信号 → 默认 JSON（FR-B4）
     reasons.push('无信号 → 默认 JSON');
