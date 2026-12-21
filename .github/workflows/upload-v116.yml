@@ -1,0 +1,37 @@
+name: Upload verified JSON Dialect v1.16.0 archives
+on:
+  push:
+    branches: ['release-assets/v1.16.0-490675769']
+permissions:
+  contents: write
+jobs:
+  upload:
+    if: github.repository == 'canyuexiyang/json-dialect' && github.event.created && github.run_attempt == 1
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read the two archives and verify both SHA-256 digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init -q
+          git fetch --no-tags --depth=1 https://github.com/canyuexiyang/json-dialect.git "$GITHUB_SHA"
+          for archive in json-dialect-dist-v1.16.0.zip json-dialect-offline-v1.16.0.zip; do
+            git show "$GITHUB_SHA:release-files/$archive" > "$archive"
+          done
+          sha256sum -c <<'SUMS'
+          48c259d82b98bfde62ae2d9beb25301172a662c1e0532000700d3abf8887bb3c  json-dialect-dist-v1.16.0.zip
+          6a71986942a2112b047f38ceb7a219550c3a89ae0cac5d683d9537f332dfe505  json-dialect-offline-v1.16.0.zip
+          SUMS
+      - name: Upload only to the existing draft without publishing or overwriting assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          release=repos/canyuexiyang/json-dialect/releases/490675769
+          gh api "$release" | jq -e '.draft and .tag_name=="v1.16.0" and .target_commitish=="2f1eb0517d83a87d6ca7be481c0105fc40dee9ee" and (.assets|length)==0'
+          for archive in json-dialect-dist-v1.16.0.zip json-dialect-offline-v1.16.0.zip; do
+            gh api --method POST "https://uploads.github.com/$release/assets?name=$archive" \
+              -H 'Content-Type: application/zip' --input "$archive" --jq '{name,size,digest,state}'
+          done
